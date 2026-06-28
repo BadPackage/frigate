@@ -36,7 +36,6 @@ from frigate.api.defs.query.media_query_parameters import (
     MediaMjpegFeedQueryParams,
 )
 from frigate.api.defs.tags import Tags
-from frigate.api.plus_util import plus_rate_limited_response
 from frigate.camera.state import CameraState
 from frigate.config import FrigateConfig
 from frigate.config.camera.snapshots import SnapshotsConfig
@@ -52,7 +51,6 @@ from frigate.output.preview import (
     get_most_recent_preview_frame,
     is_camera_preview_frame,
 )
-from frigate.plus import PlusRateLimitError
 from frigate.track.object_processing import TrackedObjectProcessor
 from frigate.util.ffmpeg import terminate_ffmpeg_stream
 from frigate.util.file import (
@@ -430,76 +428,6 @@ async def get_snapshot_from_recording(
             )
         return Response(image_data, headers={"Content-Type": f"image/{mime_type}"})
     else:
-        return JSONResponse(
-            content={
-                "success": False,
-                "message": "Recording not found at {}".format(frame_time),
-            },
-            status_code=404,
-        )
-
-
-@router.post(
-    "/{camera_name}/plus/{frame_time}", dependencies=[Depends(require_role(["admin"]))]
-)
-async def submit_recording_snapshot_to_plus(
-    request: Request, camera_name: str, frame_time: str
-):
-    if camera_name not in request.app.frigate_config.cameras:
-        return JSONResponse(
-            content={"success": False, "message": "Camera not found"},
-            status_code=404,
-        )
-
-    frame_time = float(frame_time)
-    recording_query = (
-        Recordings.select(
-            Recordings.path,
-            Recordings.start_time,
-        )
-        .where(recording_overlap(frame_time, frame_time))
-        .where(Recordings.camera == camera_name)
-        .order_by(Recordings.stream_type.asc(), Recordings.start_time.desc())
-        .limit(1)
-    )
-
-    try:
-        config: FrigateConfig = request.app.frigate_config
-        recording: Recordings = recording_query.get()
-        time_in_segment = frame_time - recording.start_time
-        image_data = await asyncio.to_thread(
-            get_image_from_recording,
-            config.ffmpeg,
-            recording.path,
-            time_in_segment,
-            "png",
-        )
-
-        if not image_data:
-            return JSONResponse(
-                content={
-                    "success": False,
-                    "message": f"Unable to parse frame at time {frame_time}",
-                },
-                status_code=404,
-            )
-
-        nd = cv2.imdecode(np.frombuffer(image_data, dtype=np.int8), cv2.IMREAD_COLOR)
-        try:
-            await asyncio.to_thread(
-                request.app.frigate_config.plus_api.upload_image, nd, camera_name
-            )
-        except PlusRateLimitError as err:
-            return plus_rate_limited_response(err)
-
-        return JSONResponse(
-            content={
-                "success": True,
-                "message": "Successfully submitted image.",
-            },
-            status_code=200,
-        )
-    except DoesNotExist:
         return JSONResponse(
             content={
                 "success": False,

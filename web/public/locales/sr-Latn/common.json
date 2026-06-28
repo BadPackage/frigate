@@ -365,9 +365,5 @@
   "information": {
     "pixels": "{{area}} px"
   },
-  "no_items": "Nema elemenata",
-  "plusRateLimited": {
-    "retryIn": "Frigate+ ograničava broj zahteva. Pokušajte ponovo za {{duration}}.",
-    "retryLater": "Frigate+ ograničava broj zahteva. Pokušajte ponovo kasnije."
-  }
+  "no_items": "Nema elemenata"
 }

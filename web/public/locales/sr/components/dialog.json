@@ -10,26 +10,6 @@
     "description": "Ово ће накратко зауставити Frigate док се поново покреће."
   },
   "explore": {
-    "plus": {
-      "submitToPlus": {
-        "label": "Пошаљи на Frigate+",
-        "desc": "Објекти на локацијама које желите да избегнете нису лажно позитивни резултати. Њихово слање као лажно позитивних збуниће модел."
-      },
-      "review": {
-        "question": {
-          "ask_a": "Да ли је овај објекат <code>{{label}}</code>?",
-          "label": "Потврдите ову ознаку за Frigate+",
-          "ask_an": "Да ли је овај објекат <code>{{label}}</code>?",
-          "ask_full": "Да ли је овај објекат <code>{{untranslatedLabel}}</code> ({{translatedLabel}})?"
-        },
-        "state": {
-          "submitted": "Послато"
-        },
-        "toast": {
-          "error": "Слање на Frigate+ није успело. Проверите мрежну везу и покушајте поново."
-        }
-      }
-    },
     "video": {
       "viewInHistory": "Прикажи у историји"
     }

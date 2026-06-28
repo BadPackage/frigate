@@ -40,7 +40,6 @@ from frigate.api.defs.request.app_body import (
     MediaSyncBody,
 )
 from frigate.api.defs.tags import Tags
-from frigate.api.plus_util import plus_rate_limited_response
 from frigate.config import FrigateConfig, GenAIConfig, GenAIProviderEnum
 from frigate.config.camera.updater import (
     CameraConfigUpdateEnum,
@@ -55,7 +54,6 @@ from frigate.jobs.media_sync import (
     start_media_sync_job,
 )
 from frigate.models import Event, Timeline
-from frigate.plus import PlusKeyStatus, PlusRateLimitError, load_plus_model_info
 from frigate.stats.prometheus import get_metrics, update_metrics
 from frigate.types import JobStatusTypesEnum
 from frigate.util.builtin import (
@@ -418,28 +416,12 @@ def config(request: Request):
             "webrtc": config["go2rtc"].get("webrtc", {}),
         }
 
-    config["plus"] = {"enabled": request.app.frigate_config.plus_api.is_active()}
-
     for index, model in enumerate(config_obj.models):
         model_dict = config["models"][index]
         model_dict["colormap"] = model.colormap
         model_dict["all_attributes"] = model.all_attributes
         model_dict["non_logo_attributes"] = model.non_logo_attributes
         model_dict["labelmap"] = model.merged_labelmap
-
-        # report the configured reference rather than the resolved cache path,
-        # so saving the config back doesn't lose the Frigate+ model
-        if model.plus_id:
-            model_dict["path"] = f"plus://{model.plus_id}"
-
-        if not config["plus"]["enabled"]:
-            continue
-
-        # Add model plus data if plus is enabled
-        model_dict["plus"] = None
-
-        if model.path:
-            model_dict["plus"] = load_plus_model_info(os.path.basename(model.path))
 
     return JSONResponse(content=config)
 
@@ -1671,70 +1653,6 @@ def get_audio_labels(request: Request):
         labels.update(camera.audio.labelmap)
 
     return JSONResponse(content=labels)
-
-
-@router.get("/plus/models", dependencies=[Depends(allow_any_authenticated())])
-def plusModels(request: Request, filterByCurrentModelDetector: bool = False):
-    if not request.app.frigate_config.plus_api.is_active():
-        return JSONResponse(
-            content=({"success": False, "message": "Frigate+ is not enabled"}),
-            status_code=400,
-        )
-
-    try:
-        models: dict[Any, Any] = request.app.frigate_config.plus_api.get_models()
-    except PlusRateLimitError as err:
-        return plus_rate_limited_response(err)
-
-    if not models["list"]:
-        return JSONResponse(
-            content=({"success": False, "message": "No models found"}),
-            status_code=400,
-        )
-
-    modelList = models["list"]
-
-    config: FrigateConfig = request.app.frigate_config
-    primary_model = config.primary_model
-
-    # current model type
-    modelType = primary_model.model_type
-
-    # current detectorType for comparing to supportedDetectors
-    detectorType = config.devices_for_model(primary_model)[0].detector
-
-    validModels = []
-
-    for model in sorted(
-        filter(
-            lambda m: (
-                not filterByCurrentModelDetector
-                or (detectorType in m["supportedDetectors"] and modelType in m["type"])
-            ),
-            modelList,
-        ),
-        key=(lambda m: m["trainDate"]),
-        reverse=True,
-    ):
-        validModels.append(model)
-
-    return JSONResponse(content=validModels)
-
-
-@router.post("/plus/validate", dependencies=[Depends(require_role(["admin"]))])
-async def validate_plus_key(request: Request):
-    """Validate the configured Frigate+ API key with the Frigate+ server."""
-    plus_api = request.app.frigate_config.plus_api
-    status = await plus_api.validate_key()
-    content: dict[str, Any] = {
-        "success": status == PlusKeyStatus.valid,
-        "status": status.value,
-    }
-
-    if status == PlusKeyStatus.rate_limited:
-        content["retry_after"] = plus_api.rate_limit_remaining()
-
-    return JSONResponse(content=content)
 
 
 @router.get(

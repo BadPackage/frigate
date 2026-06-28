@@ -365,9 +365,5 @@
     "action": {
       "toggleTheme": "Commuta el mode clar i fosc"
     }
-  },
-  "plusRateLimited": {
-    "retryIn": "Frigate+ és la limitació de tarifes de sol·licituds. Torneu-ho a provar a {{duration}}.",
-    "retryLater": "Frigate+ és la limitació de tarifes de sol·licituds. Torneu-ho a provar més tard."
   }
 }

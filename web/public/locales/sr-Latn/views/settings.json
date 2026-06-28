@@ -66,7 +66,6 @@
     "notifications": "Obaveštenja",
     "triggers": "Pokretači",
     "debug": "Otklanjanje grešaka",
-    "frigateplus": "Frigate+",
     "maintenance": "Održavanje",
     "mediaSync": "Sinhronizacija medija",
     "regionGrid": "Mreža regiona",
@@ -89,7 +88,6 @@
     "general": "Podešavanja interfejsa - Frigate",
     "globalConfig": "Globalna konfiguracija - Frigate",
     "cameraConfig": "Konfiguracija kamera - Frigate",
-    "frigatePlus": "Frigate+ podešavanja - Frigate",
     "detectorsAndModel": "Detektori i modeli - Frigate",
     "notifications": "Podešavanja obaveštenja - Frigate",
     "maintenance": "Održavanje - Frigate",
@@ -155,13 +153,6 @@
       "description": "Hardver na kojem ovaj model pokreće svoju detekciju.",
       "detectorCountDescription": "Koliko procesa detekcije treba pokrenuti na ovom hardveru. Više detektora može da isprati veći broj kamera, ali po cenu dodatne memorije uređaja.",
       "unitsDescription": "Svaka jedinica pokreće sopstveni proces detekcije. Jedinica koja se ne može deliti, kao što je Coral, može se koristiti samo za jedan model."
-    },
-    "tabs": {
-      "plus": "Frigate+",
-      "custom": "Prilagođeni model"
-    },
-    "plusModel": {
-      "noModelSelected": "Izaberite Frigate+ model"
     },
     "title": "Modeli detekcije",
     "description": "Konfigurišite modele za detekciju objekata i hardver na kojem se svaki od njih pokreće. Dodajte model za scenu samo kada je nekim kamerama potreban drugačije obučen model, kao što su termalne kamere. Kamere biraju model na osnovu svoje scene u podešavanjima detekcije kamere.",
@@ -1963,70 +1954,6 @@
       "error": {
         "registerFailed": "Čuvanje registracije obaveštenja nije uspelo."
       }
-    }
-  },
-  "frigatePlus": {
-    "title": "Frigate+ podešavanja",
-    "description": "Frigate+ je pretplatnički servis koji pruža pristup dodatnim funkcijama i mogućnostima za vašu Frigate instancu, uključujući mogućnost korišćenja prilagođenih modela za detekciju objekata obučenih na vašim sopstvenim podacima. Ovde možete upravljati podešavanjima vašeg Frigate+ modela.",
-    "cardTitles": {
-      "api": "API",
-      "currentModel": "Trenutni model",
-      "otherModels": "Ostali modeli",
-      "configuration": "Konfiguracija"
-    },
-    "apiKey": {
-      "title": "Frigate+ API ključ",
-      "formatValid": "Frigate+ API ključ je detektovan i odgovara očekivanom formatu",
-      "formatInvalid": "Frigate+ API ključ nije detektovan ili ne odgovara očekivanom formatu",
-      "validate": "Proveri putem Frigate+",
-      "validating": "Provera u toku…",
-      "serverValid": "Frigate+ je prihvatio ovaj API ključ",
-      "serverInvalid": "Frigate+ je odbio ovaj API ključ",
-      "serverUnreachable": "Nije moguće povezati se sa Frigate+ radi provere ovog API ključa",
-      "desc": "Frigate+ API ključ omogućava integraciju sa Frigate+ servisom.",
-      "plusLink": "Pročitajte više o Frigate+"
-    },
-    "snapshotConfig": {
-      "title": "Konfiguracija snimaka kadra",
-      "desc": "Slanje podataka na Frigate+ zahteva da snimci kadra budu omogućeni u vašoj konfiguraciji.",
-      "cleanCopyWarning": "Neke kamere imaju onemogućene snimke kadra",
-      "table": {
-        "camera": "Kamera",
-        "snapshots": "Snimci kadra"
-      }
-    },
-    "modelInfo": {
-      "title": "Informacije o modelu",
-      "modelType": "Tip modela",
-      "trainDate": "Datum obuke",
-      "baseModel": "Osnovni model",
-      "plusModelType": {
-        "baseModel": "Osnovni model",
-        "userModel": "Fino podešen"
-      },
-      "supportedDetectors": "Podržani detektori",
-      "cameras": "Kamere",
-      "loading": "Učitavanje informacija o modelu…",
-      "error": "Učitavanje informacija o modelu nije uspelo",
-      "noModelLoaded": "Trenutno nije učitan nijedan Frigate+ model.",
-      "availableModels": "Dostupni Frigate+ modeli",
-      "loadingAvailableModels": "Učitavanje dostupnih modela…",
-      "selectModel": "Izaberite model",
-      "noModelsAvailable": "Nema dostupnih modela",
-      "showIncompatible": "Prikaži nekompatibilne modele",
-      "filter": {
-        "ariaLabel": "Filtriraj modele po tipu",
-        "baseModels": "Osnovni modeli",
-        "fineTunedModels": "Fino podešeni modeli"
-      },
-      "modelSelect": "Ovde možete izabrati svoje dostupne modele na Frigate+. Imajte na umu da se mogu izabrati samo modeli kompatibilni sa vašom trenutnom konfiguracijom detektora."
-    },
-    "changeInDetectorsAndModel": "Promeni model",
-    "unsavedChanges": "Nesačuvane izmene Frigate+ podešavanja",
-    "restart_required": "Potrebno je ponovno pokretanje (Frigate+ model je promenjen)",
-    "toast": {
-      "success": "Frigate+ podešavanja su sačuvana. Ponovo pokrenite Frigate da biste primenili izmene.",
-      "error": "Čuvanje izmena konfiguracije nije uspelo: {{errorMessage}}"
     }
   },
   "triggers": {

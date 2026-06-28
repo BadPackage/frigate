@@ -5,7 +5,6 @@
     "authentication": "Autentiseringsinställningar - Frigate",
     "masksAndZones": "Maskerings- och zonverktyg - Frigate",
     "enrichments": "Berikningsinställningar - Frigate",
-    "frigatePlus": "Frigate+-inställningar - Frigate",
     "notifications": "Aviseringsinställningar - Frigate",
     "motionTuner": "Rörelsejustering - Frigate",
     "object": "Felsökning - Frigate",
@@ -188,7 +187,6 @@
     "masksAndZones": "Masker och zoner",
     "users": "Användare",
     "notifications": "Aviseringar",
-    "frigateplus": "Frigate+",
     "enrichments": "Berikningar",
     "motionTuner": "Rörelsemottagare",
     "debug": "Felsökning",
@@ -788,70 +786,6 @@
       "title": "Hantering av visningsroller",
       "desc": "Hantera anpassade visningsroller och deras behörigheter för kameraåtkomst i den här Frigate-instansen."
     }
-  },
-  "frigatePlus": {
-    "title": "Frigate+-inställningar",
-    "apiKey": {
-      "desc": "Frigate+ API-nyckeln möjliggör integration med Frigate+-tjänsten.",
-      "plusLink": "Läs mer om Frigate+",
-      "title": "Frigate+ API-nyckel",
-      "formatValid": "Frigate+-API-nyckeln har identifierats och matchar det förväntade formatet",
-      "formatInvalid": "Frigate+-API-nyckeln har inte identifierats eller matchar inte det förväntade formatet",
-      "validate": "Validera med Frigate+",
-      "validating": "Validerar…",
-      "serverValid": "Frigate+ godkände den här API-nyckeln",
-      "serverInvalid": "Frigate+ avvisade den här API-nyckeln",
-      "serverUnreachable": "Det går inte att nå Frigate+ för att validera den här API-nyckeln"
-    },
-    "snapshotConfig": {
-      "title": "Konfiguration av ögonblicksbilder",
-      "desc": "För att skicka till Frigate+ måste ögonblicksbilder vara aktiverade i konfigurationen.",
-      "cleanCopyWarning": "Ögonblicksbilder är inaktiverade för vissa kameror",
-      "table": {
-        "camera": "Kamera",
-        "snapshots": "Ögonblicksbilder"
-      }
-    },
-    "modelInfo": {
-      "title": "Modellinformation",
-      "modelType": "Modelltyp",
-      "trainDate": "Träningsdatum",
-      "baseModel": "Basmodell",
-      "plusModelType": {
-        "baseModel": "Basmodell",
-        "userModel": "Finjusterad"
-      },
-      "supportedDetectors": "Detektorer som stöds",
-      "cameras": "Kameror",
-      "loading": "Laddar modellinformation…",
-      "error": "Misslyckades med att ladda modellinformationen",
-      "availableModels": "Tillgängliga modeller",
-      "loadingAvailableModels": "Laddar tillgängliga modeller…",
-      "modelSelect": "Dina tillgängliga modeller på Frigate+ kan väljas här. Observera att endast modeller som är kompatibla med din nuvarande detektorkonfiguration kan väljas.",
-      "noModelLoaded": "Ingen Frigate+-modell är inläst just nu.",
-      "selectModel": "Välj en modell",
-      "noModelsAvailable": "Inga modeller är tillgängliga",
-      "filter": {
-        "ariaLabel": "Filtrera modeller efter typ",
-        "baseModels": "Basmodeller",
-        "fineTunedModels": "Finjusterade modeller"
-      },
-      "showIncompatible": "Visa inkompatibla modeller"
-    },
-    "unsavedChanges": "Osparade ändringar av inställningar för Frigate+",
-    "restart_required": "Omstart krävs eftersom Frigate+-modellen har ändrats",
-    "toast": {
-      "success": "Inställningarna för Frigate+ har sparats. Starta om Frigate för att tillämpa ändringarna.",
-      "error": "Kunde inte spara konfigurationsändringarna: {{errorMessage}}"
-    },
-    "description": "Frigate+ är en prenumerationstjänst som ger åtkomst till ytterligare funktioner för din Frigate-instans, bland annat möjligheten att använda egna objektdetekteringsmodeller som tränats på dina egna data. Du kan hantera inställningarna för dina Frigate+-modeller här.",
-    "cardTitles": {
-      "api": "API",
-      "currentModel": "Aktuell modell",
-      "otherModels": "Övriga modeller",
-      "configuration": "Konfiguration"
-    },
-    "changeInDetectorsAndModel": "Byt modell"
   },
   "triggers": {
     "documentTitle": "Utlösare",
@@ -2099,13 +2033,6 @@
       "unitsDescription": "Varje enhet kör sin egen detekteringsprocess. En enhet som inte kan delas, till exempel en Coral, kan endast användas av en modell.",
       "countRecommended_one": "Rekommenderas för {{count}} kamera",
       "countRecommended_other": "Rekommenderas för {{count}} kameror"
-    },
-    "tabs": {
-      "plus": "Frigate+",
-      "custom": "Anpassad modell"
-    },
-    "plusModel": {
-      "noModelSelected": "Välj en Frigate+-modell"
     },
     "scenes": {
       "default": "Standard"

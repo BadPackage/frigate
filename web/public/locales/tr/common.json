@@ -358,9 +358,5 @@
     "action": {
       "toggleTheme": "Aydınlık veya karanlık moda geç"
     }
-  },
-  "plusRateLimited": {
-    "retryIn": "Frigate+ istek sıklığını sınırlıyor. {{duration}} sonra yeniden deneyin.",
-    "retryLater": "Frigate+ istek sıklığını sınırlıyor. Daha sonra yeniden deneyin."
   }
 }

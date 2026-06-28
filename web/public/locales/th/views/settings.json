@@ -89,7 +89,6 @@
     "authentication": "การตั้งค่าการตรวจสอบสิทธิ์ - Frigate",
     "masksAndZones": "ตัวแก้ไขแมสและโซน - Frigate",
     "general": "การตั้งค่าทั่วไป - Frigate",
-    "frigatePlus": "การตั้งค่า Frigate+ - Frigate",
     "notifications": "การตั้งค่าการแจ้งเตือน - Frigate",
     "cameraManagement": "จัดการกล้อง - Frigate",
     "enrichments": "การตั้งค่าของเพิ่มเติม - Frigate",
@@ -99,7 +98,6 @@
   },
   "menu": {
     "notifications": "การแจ้งเตือน",
-    "frigateplus": "Frigate+",
     "cameras": "ตั้งค่ากล้อง",
     "users": "ผู้ใช้",
     "masksAndZones": "แมส / โซน",
@@ -158,15 +156,6 @@
     },
     "objectMasks": {
       "point_other": "{{count}} จุด"
-    }
-  },
-  "frigatePlus": {
-    "title": "การตั้งค่า Frigate+",
-    "modelInfo": {
-      "cameras": "กล้อง"
-    },
-    "toast": {
-      "error": "ผิดพลาดในการบันทึกการกำหนดค่า: {{errorMessage}}"
     }
   }
 }

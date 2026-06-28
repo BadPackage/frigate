@@ -365,9 +365,5 @@
     "action": {
       "toggleTheme": "Comută între modul luminos și întunecat"
     }
-  },
-  "plusRateLimited": {
-    "retryIn": "Frigate+ limitează rata cererilor. Încearcă din nou în {{duration}}.",
-    "retryLater": "Frigate+ limitează rata cererilor. Încearcă din nou mai târziu."
   }
 }

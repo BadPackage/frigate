@@ -147,5 +147,4 @@ def collect(ctx: ReportContext) -> FeaturesSection:
         users=users(),
         camera_groups=len(config.camera_groups),
         profiles=len(config.profiles),
-        plus_api_key=config.plus_api.is_active(),
     )

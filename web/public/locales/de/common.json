@@ -358,9 +358,5 @@
     "description": "Durchsuche Seiten, Kameras, Einstellungen und Aktionen",
     "placeholder": "Seiten, Kameras, Einstellungen und Aktionen durchsuchen",
     "hint": "{{key}} oder / zum Öffnen, Enter zum Ausführen"
-  },
-  "plusRateLimited": {
-    "retryIn": "Frigate+ begrenzt derzeit die Anfragen. Versuche es in {{duration}} erneut.",
-    "retryLater": "Frigate+ begrenzt derzeit die Anfragen. Versuche es später erneut."
   }
 }

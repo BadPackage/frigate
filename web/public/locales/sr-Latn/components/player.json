@@ -2,11 +2,6 @@
   "noRecordingsFoundForThisTime": "Nema pronađenih snimaka za ovaj vremenski period",
   "noPreviewFound": "Pregled nije pronađen",
   "noPreviewFoundFor": "Pregled nije pronađen za kameru {{cameraName}}",
-  "submitFrigatePlus": {
-    "title": "Pošalji ovaj kadar na Frigate+?",
-    "submit": "Pošalji",
-    "previewError": "Nije moguće učitati pregled snimka kadra. Snimak možda trenutno nije dostupan."
-  },
   "livePlayerRequiredIOSVersion": "Za ovaj tip strima uživo potreban je iOS 17.1 ili noviji.",
   "streamOffline": {
     "title": "Strim je van mreže",
@@ -50,11 +45,7 @@
     "streamAuto": "{{stream}} (automatski)"
   },
   "toast": {
-    "success": {
-      "submittedFrigatePlus": "Kadar je uspešno poslat na Frigate+"
-    },
     "error": {
-      "submitFrigatePlusFailed": "Slanje kadra na Frigate+ nije uspelo",
       "playRecordingsFailed": "Reprodukcija snimaka nije uspela (greška {{code}}): {{message}}"
     }
   }

@@ -358,9 +358,5 @@
     "action": {
       "toggleTheme": "Lülita hele ja tume vaade sisse/välja"
     }
-  },
-  "plusRateLimited": {
-    "retryIn": "Frigate+ piirab päringute arvu. Proovi uuesti {{duration}}.",
-    "retryLater": "Frigate+ piirab päringute arvu. Proovi hiljem uuesti."
   }
 }

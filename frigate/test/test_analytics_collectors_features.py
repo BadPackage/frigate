@@ -99,7 +99,6 @@ class TestFeaturesCollector(unittest.TestCase):
         self.assertTrue(section.proxy_auth)
         self.assertEqual(section.users, {"admin": 1, "viewer": 1, "custom": 1})
         self.assertEqual((section.camera_groups, section.profiles), (1, 0))
-        self.assertFalse(section.plus_api_key)
         self.assertFalse(section.notifications)
 
     def test_camera_notifications_count_as_on(self):

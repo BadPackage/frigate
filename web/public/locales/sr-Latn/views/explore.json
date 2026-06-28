@@ -205,10 +205,6 @@
       "label": "Transkribuj",
       "aria": "Zatraži transkripciju zvuka"
     },
-    "submitToPlus": {
-      "label": "Pošalji u Frigate+",
-      "aria": "Pošalji u Frigate Plus"
-    },
     "viewInHistory": {
       "label": "Prikaži u istoriji",
       "aria": "Prikaži u istoriji"

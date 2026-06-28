@@ -52,14 +52,13 @@ export function deepMerge<T extends Record<string, unknown>>(
 export const BASE_CONFIG = {
   ...configSnapshot,
   version: "0.15.0-test",
-  // injected by the /config endpoint rather than the Pydantic model, so they
-  // are absent from the snapshot, as is each camera's detect_resolution_source
-  plus: { enabled: false },
   cameras: {
     ...configSnapshot.cameras,
     front_door: {
       ...configSnapshot.cameras.front_door,
       friendly_name: "Front Door",
+      // injected by the /config endpoint rather than the Pydantic model, so
+      // it is absent from the snapshot
       detect_resolution_source: "config",
     },
     backyard: {

@@ -10,26 +10,6 @@
     "description": "Tämä pysäyttää Frigaten uudelleenkäynnistyksen ajaksi."
   },
   "explore": {
-    "plus": {
-      "submitToPlus": {
-        "label": "Lähetä Frigate+:lle",
-        "desc": "Välttämissäsi paikoissa olevat kohteet eivät ole vääriä positiivisia. Niiden lähettäminen väärinä positiivisina sekoittaa mallia."
-      },
-      "review": {
-        "question": {
-          "label": "Vahvista tämä nimike Frigate Plussalle",
-          "ask_a": "Onko kohde <code>{{label}}</code>?",
-          "ask_an": "Onko tämä kohde <code>{{label}}</code>?",
-          "ask_full": "Onko tämä kohde <code>{{untranslatedLabel}}</code> ({{translatedLabel}})?"
-        },
-        "state": {
-          "submitted": "Lähetetty"
-        },
-        "toast": {
-          "error": "Frigate+ toimitus epäonnistui. Tarkista verkkoyhteys ja yritä uudelleen."
-        }
-      }
-    },
     "video": {
       "viewInHistory": "Katso historiaa"
     }

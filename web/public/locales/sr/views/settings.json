@@ -9,7 +9,6 @@
     "cameraManagement": "Управљање камерама - Frigate",
     "cameraReview": "Подешавања прегледа камера - Frigate",
     "object": "Отклањање грешака - Frigate",
-    "frigatePlus": "Frigate+ подешавања - Frigate",
     "notifications": "Подешавања обавештења - Frigate",
     "globalConfig": "Глобална конфигурација - Frigate",
     "cameraConfig": "Конфигурација камера - Frigate",
@@ -29,7 +28,6 @@
     "users": "Корисници",
     "roles": "Улоге",
     "notifications": "Обавештења",
-    "frigateplus": "Frigate+",
     "general": "Опште",
     "globalConfig": "Глобална конфигурација",
     "system": "Систем",
@@ -1288,70 +1286,6 @@
       "invalidTime": "Изаберите време у будућности."
     }
   },
-  "frigatePlus": {
-    "title": "Frigate+ подешавања",
-    "description": "Frigate+ је претплатнички сервис који пружа приступ додатним функцијама и могућностима за вашу Frigate инстанцу, укључујући могућност коришћења прилагођених модела за детекцију објеката обучених на вашим сопственим подацима. Овде можете управљати подешавањима вашег Frigate+ модела.",
-    "cardTitles": {
-      "api": "API",
-      "currentModel": "Тренутни модел",
-      "otherModels": "Остали модели",
-      "configuration": "Конфигурација"
-    },
-    "apiKey": {
-      "title": "Frigate+ API кључ",
-      "desc": "Frigate+ API кључ омогућава интеграцију са Frigate+ сервисом.",
-      "plusLink": "Прочитајте више о Frigate+",
-      "formatValid": "Frigate+ API кључ је детектован и одговара очекиваном формату",
-      "formatInvalid": "Frigate+ API кључ није детектован или не одговара очекиваном формату",
-      "validate": "Провери путем Frigate+",
-      "validating": "Провера у току…",
-      "serverValid": "Frigate+ је прихватио овај API кључ",
-      "serverInvalid": "Frigate+ је одбио овај API кључ",
-      "serverUnreachable": "Није могуће повезати се са Frigate+ ради провере овог API кључа"
-    },
-    "snapshotConfig": {
-      "title": "Конфигурација снимака кадра",
-      "desc": "Слање података на Frigate+ захтева да снимци каадра буду омогућени у вашој конфигурацији.",
-      "cleanCopyWarning": "Неке камере имају онемогућене снимке",
-      "table": {
-        "camera": "Камера",
-        "snapshots": "Снимци екрана"
-      }
-    },
-    "modelInfo": {
-      "title": "Информације о моделу",
-      "modelType": "Тип модела",
-      "trainDate": "Датум обуке",
-      "baseModel": "Основни модел",
-      "plusModelType": {
-        "baseModel": "Основни модел",
-        "userModel": "Фино подешен"
-      },
-      "supportedDetectors": "Подржани детектори",
-      "cameras": "Камере",
-      "loading": "Учитавање информација о моделу…",
-      "error": "Неуспешно учитавање информација о моделу",
-      "noModelLoaded": "Ниједан Frigate+ модел тренутно није учитан.",
-      "availableModels": "Доступни Frigate+ модели",
-      "loadingAvailableModels": "Учитавање доступних модела…",
-      "selectModel": "Изаберите модел",
-      "noModelsAvailable": "Нема доступних модела",
-      "filter": {
-        "ariaLabel": "Филтрирај моделе по типу",
-        "baseModels": "Основни модели",
-        "fineTunedModels": "Фино подешени модели"
-      },
-      "modelSelect": "Овде можете одабрати доступне моделе на Frigate+. Имајте на уму да се могу одабрати само модели компатибилни са тренутном конфигурацијом детектора.",
-      "showIncompatible": "Прикажи некомпатибилне моделе"
-    },
-    "changeInDetectorsAndModel": "Промени модел",
-    "unsavedChanges": "Несачуване измене подешавања Frigate+",
-    "restart_required": "Потребно је рестартовање (промењен Frigate+ модел)",
-    "toast": {
-      "success": "Подешавања Frigate+ су сачувана. Рестартујте Frigate за примену измена.",
-      "error": "Неуспешно чување измена конфигурације: {{errorMessage}}"
-    }
-  },
   "triggers": {
     "documentTitle": "Окидачи",
     "semanticSearch": {
@@ -2136,13 +2070,6 @@
       "description": "Хардвер на ком овај модел покреће своју детекцију.",
       "detectorCountDescription": "Колико процеса детекције треба покренути на овом хардверу. Већи број детектора може да обради више камера, али по цену веће потрошње меморије уређаја.",
       "unitsDescription": "Свака јединица покреће сопствени процес детекције. Јединица која не може да се дели, као што је Coral, може да се користи само за један модел."
-    },
-    "tabs": {
-      "plus": "Frigate+",
-      "custom": "Прилагођени модел"
-    },
-    "plusModel": {
-      "noModelSelected": "Изаберите Frigate+ модел"
     }
   },
   "notificationTtl": {

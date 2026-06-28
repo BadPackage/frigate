@@ -4,7 +4,6 @@
     "masksAndZones": "Maske ve Alan Düzenleyici - Frigate",
     "authentication": "Kimlik Doğrulama Ayarları - Frigate",
     "motionTuner": "Hareket İnce Ayarları - Frigate",
-    "frigatePlus": "Frigate+ Ayarları - Frigate",
     "object": "Hata Ayıklama - Frigate",
     "general": "Kullanıcı Arayüzü Ayarları – Frigate",
     "notifications": "Bildirim Ayarları - Frigate",
@@ -20,7 +19,6 @@
   "menu": {
     "masksAndZones": "Maskeler / Alanlar",
     "users": "Kullanıcılar",
-    "frigateplus": "Frigate+",
     "ui": "Arayüz",
     "notifications": "Bildirimler",
     "motionTuner": "Hareket ince ayarları",
@@ -666,70 +664,6 @@
       "untilLabel": "Şu zamana kadar askıya al:",
       "invalidTime": "Gelecekte bir zaman seçin."
     }
-  },
-  "frigatePlus": {
-    "title": "Frigate+ Ayarları",
-    "apiKey": {
-      "title": "Frigate+ API Anahtarı",
-      "plusLink": "Frigate+ hakkında daha fazla bilgi edinin",
-      "desc": "Frigate+ API anahtarı, Frigate+ hizmetiyle entegrasyonu sağlar.",
-      "formatValid": "Frigate+ API anahtarı algılandı ve beklenen biçime uyuyor",
-      "formatInvalid": "Frigate+ API anahtarı algılanmadı veya beklenen biçime uymuyor",
-      "validate": "Frigate+ ile doğrula",
-      "validating": "Doğrulanıyor…",
-      "serverValid": "Frigate+ bu API anahtarını kabul etti",
-      "serverInvalid": "Frigate+ bu API anahtarını reddetti",
-      "serverUnreachable": "Bu API anahtarını doğrulamak için Frigate+'ya ulaşılamadı"
-    },
-    "snapshotConfig": {
-      "title": "Anlık Fotoğraf Yapılandırması",
-      "table": {
-        "camera": "Kamera",
-        "snapshots": "Anlık Fotoğraflar"
-      },
-      "desc": "Frigate+'ya göndermek için yapılandırmanızda anlık fotoğrafların etkinleştirilmiş olması gerekir.",
-      "cleanCopyWarning": "Bazı kameralarda anlık fotoğraflar etkinleştirilmemiş"
-    },
-    "modelInfo": {
-      "error": "Model bilgileri yüklenemedi",
-      "loadingAvailableModels": "Kullanılabilir modeller yükleniyor…",
-      "loading": "Model bilgileri yükleniyor…",
-      "modelType": "Model Türü",
-      "availableModels": "Kullanılabilir Frigate+ modelleri",
-      "modelSelect": "Frigate+'daki kullanılabilir modelleriniz buradan seçilebilir. Yalnızca mevcut algılayıcı yapılandırmanızla uyumlu modellerin seçilebileceğini unutmayın.",
-      "baseModel": "Temel Model",
-      "title": "Model Bilgileri",
-      "trainDate": "Eğitim Tarihi",
-      "supportedDetectors": "Desteklenen Algılayıcılar",
-      "cameras": "Kameralar",
-      "plusModelType": {
-        "userModel": "İnce Ayarlanmış",
-        "baseModel": "Temel Model"
-      },
-      "noModelLoaded": "Herhangi bir Frigate+ modeli yüklenmemiş.",
-      "selectModel": "Bir model seçin",
-      "noModelsAvailable": "Hiç model yok",
-      "filter": {
-        "ariaLabel": "Modelleri türe göre filtrele",
-        "baseModels": "Temel Modeller",
-        "fineTunedModels": "İnce Ayarlanmış Modeller"
-      },
-      "showIncompatible": "Uyumsuz modelleri göster"
-    },
-    "toast": {
-      "success": "Frigate+ ayarları kaydedildi. Değişiklikleri uygulamak için Frigate'i yeniden başlatın.",
-      "error": "Yapılandırma değişiklikleri kaydedilemedi: {{errorMessage}}"
-    },
-    "restart_required": "Yeniden başlatma gerekli (Frigate+ modeli değiştirildi)",
-    "unsavedChanges": "Kaydedilmemiş Frigate+ ayar değişiklikleri",
-    "description": "Frigate+, Frigate kurulumunuz için ek özellikler ve becerilere erişim sağlayan bir abonelik hizmetidir. Kendi verinizle eğitilmiş nesne algılama modellerini kullanabilmek bu özelliklere dahildir. Frigate+ model ayarlarını buradan yönetebilirsiniz.",
-    "cardTitles": {
-      "api": "API",
-      "currentModel": "Mevcut Model",
-      "otherModels": "Diğer Modeller",
-      "configuration": "Yapılandırma"
-    },
-    "changeInDetectorsAndModel": "Modeli değiştir"
   },
   "enrichments": {
     "birdClassification": {
@@ -2101,13 +2035,6 @@
       "description": "Bu modelin algılama işlemlerini çalıştırdığı donanım.",
       "detectorCountDescription": "Bu donanımda çalışan algılama işlemi (process) sayısı. Daha fazla algılayıcı daha fazla kameraya yetişir; karşılığında fazladan aygıt hafızası harcar.",
       "unitsDescription": "Her birim kendi algılama işlemini çalıştırır. Paylaşılamayacak bir birim (örn. Coral) yalnızca tek bir model tarafından kullanılabilir."
-    },
-    "tabs": {
-      "plus": "Frigate+",
-      "custom": "Özelleştirilmiş Model"
-    },
-    "plusModel": {
-      "noModelSelected": "Bir Frigate+ modeli seçin"
     },
     "scenes": {
       "default": "Varsayılan"

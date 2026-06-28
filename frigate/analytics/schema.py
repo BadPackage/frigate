@@ -96,7 +96,6 @@ class HardwareKey(StrEnum):
 
 class ModelSource(StrEnum):
     default = "default"
-    plus = "plus"
     custom = "custom"
 
 
@@ -384,7 +383,6 @@ class FeaturesSection(AnalyticsModel):
     users: dict[UserRole, int] = metric("Users by role")
     camera_groups: int = count("Camera groups")
     profiles: int = count("Profiles")
-    plus_api_key: bool = metric("Whether a Frigate+ API key is set", public=False)
 
 
 class NoticeCounts(AnalyticsModel):

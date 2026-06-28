@@ -5,7 +5,6 @@
     "masksAndZones": "Masken- und Zoneneditor – Frigate",
     "object": "Debug - Frigate",
     "general": "Benutzeroberflächen-Einstellungen - Frigate",
-    "frigatePlus": "Frigate+ Einstellungen – Frigate",
     "motionTuner": "Bewegungserkennungs-Optimierer – Frigate",
     "notifications": "Benachrichtigungseinstellungen",
     "enrichments": "Erweiterte Statistiken - Frigate",
@@ -23,7 +22,6 @@
     "masksAndZones": "Maskierungen / Zonen",
     "motionTuner": "Bewegungserkennungs-Optimierer",
     "debug": "Debug",
-    "frigateplus": "Frigate+",
     "users": "Benutzer",
     "notifications": "Benachrichtigungen",
     "enrichments": "Erkennungsfunktionen",
@@ -666,70 +664,6 @@
       "untilLabel": "Pausieren bis",
       "invalidTime": "Wähle einen Zeitpunkt in der Zukunft."
     }
-  },
-  "frigatePlus": {
-    "title": "Frigate+ Einstellungen",
-    "apiKey": {
-      "title": "Frigate+ API Key",
-      "desc": "Der Frigate+ API Key aktiviert die Integration des Frigate+ Dienstes.",
-      "plusLink": "Lese mehr zu Frigate+",
-      "serverValid": "Frigate+ hat diesen API-Schlüssel akzeptiert",
-      "serverInvalid": "Frigate+ hat diesen API-Schlüssel abgelehnt",
-      "serverUnreachable": "Frigate+ ist zur Überprüfung dieses API-Schlüssels nicht erreichbar",
-      "formatValid": "Frigate+-API-Schlüssel erkannt und entspricht dem erwarteten Format",
-      "formatInvalid": "Frigate+-API-Schlüssel nicht erkannt oder entspricht nicht dem erwarteten Format",
-      "validate": "Mit Frigate+ überprüfen",
-      "validating": "Wird überprüft…"
-    },
-    "snapshotConfig": {
-      "desc": "Für die Übermittlung an Frigate+ müssen Snapshots in Ihrer Konfiguration aktiviert sein.",
-      "cleanCopyWarning": "Bei einigen Kameras ist die Schnappschussfunktion deaktiviert",
-      "table": {
-        "camera": "Kamera",
-        "snapshots": "Snapshots"
-      },
-      "title": "Snapshot Einstellungen"
-    },
-    "modelInfo": {
-      "modelType": "Model Typ",
-      "trainDate": "Trainings Datum",
-      "supportedDetectors": "Unterstützte Detektoren",
-      "modelSelect": "Die verfügbaren Modelle auf Frigate+ können hier ausgewählt werden. Beachte, dass nur Modelle kompatibel mit deiner aktuellen Detektorkonfiguration zur Auswahl stehen.",
-      "plusModelType": {
-        "baseModel": "Basis Model",
-        "userModel": "Feinabgestimmt"
-      },
-      "cameras": "Kameras",
-      "loading": "Lade Model Informationen…",
-      "error": "Model Informationen laden fehlgeschlagen",
-      "availableModels": "Verfügbare Frigate+ Modelle",
-      "loadingAvailableModels": "Lade verfügbare Modelle…",
-      "baseModel": "Basis Model",
-      "title": "Model Informationen",
-      "noModelLoaded": "Derzeit ist kein „Frigate+“-Modell geladen.",
-      "selectModel": "Wählen Sie ein Modell aus",
-      "noModelsAvailable": "Keine Modelle verfügbar",
-      "filter": {
-        "ariaLabel": "Modelle nach Typ filtern",
-        "baseModels": "Basismodelle",
-        "fineTunedModels": "Optimierte Modelle"
-      },
-      "showIncompatible": "Inkompatible Modelle anzeigen"
-    },
-    "toast": {
-      "error": "Speichern der Konfigurationsänderungen fehlgeschlagen: {{errorMessage}}",
-      "success": "Frigate+ Einstellungen wurden gespeichert. Starte Frigate neu um Änderungen anzuwenden."
-    },
-    "restart_required": "Neustart erforderlich (Frigate+ Model geändert)",
-    "unsavedChanges": "Nicht gespeicherte Änderungen an den Frigate+-Einstellungen",
-    "description": "Frigate+ ist ein Abonnementdienst, der Ihnen Zugriff auf zusätzliche Funktionen und Möglichkeiten für Ihre Frigate-Instanz bietet, darunter die Möglichkeit, benutzerdefinierte Objekterkennungsmodelle zu verwenden, die auf Ihren eigenen Daten trainiert wurden. Hier können Sie Ihre Frigate+-Modelleinstellungen verwalten.",
-    "cardTitles": {
-      "api": "API",
-      "currentModel": "Aktuelles Modell",
-      "otherModels": "Anderes Modell",
-      "configuration": "Konfiguration"
-    },
-    "changeInDetectorsAndModel": "Modell wechseln"
   },
   "enrichments": {
     "birdClassification": {
@@ -2100,13 +2034,6 @@
       "description": "Die Hardware, auf der dieses Modell die Erkennung ausführt.",
       "detectorCountDescription": "Wie viele Erkennungsprozesse auf dieser Hardware laufen sollen. Mehr Detektoren bewältigen mehr Kameras, benötigen aber zusätzlichen Gerätespeicher.",
       "unitsDescription": "Jede Einheit führt ihren eigenen Erkennungsprozess aus. Eine Einheit, die nicht geteilt werden kann, z. B. ein Coral, kann nur von einem Modell verwendet werden."
-    },
-    "tabs": {
-      "plus": "Frigate+",
-      "custom": "Benutzerdefiniertes Modell"
-    },
-    "plusModel": {
-      "noModelSelected": "Frigate+-Modell auswählen"
     },
     "scenes": {
       "default": "Standard"

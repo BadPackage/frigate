@@ -49,11 +49,7 @@
   "features": {
     "label": "Funkcije",
     "hasSnapshot": "Postoji snimak kadra",
-    "hasVideoClip": "Postoji video-snimak",
-    "submittedToFrigatePlus": {
-      "label": "Poslato na Frigate+",
-      "tips": "Prvo morate da filtrirate praćene objekte koji imaju snimak kadra.<br /><br />Praćeni objekti bez snimka kadra ne mogu biti poslati u Frigate+."
-    }
+    "hasVideoClip": "Postoji video-snimak"
   },
   "sort": {
     "label": "Sortiranje",

@@ -1,9 +1,6 @@
 """Tests for the detection collector."""
 
-import os
-import tempfile
 import unittest
-from unittest.mock import patch
 
 from frigate.analytics.collectors import detection
 from frigate.analytics.schema import ModelSource
@@ -67,17 +64,6 @@ class TestDetectionCollector(unittest.TestCase):
         self.assertIsNone(section.models[0].inference_ms)
 
     def test_model_source(self):
-        with tempfile.TemporaryDirectory() as cache:
-            plus_model = os.path.join(cache, "abc123")
-            open(f"{plus_model}.json", "w").close()
-
-            with patch.object(detection, "MODEL_CACHE_DIR", cache):
-                self.assertEqual(detection.model_source(plus_model), ModelSource.plus)
-                self.assertEqual(
-                    detection.model_source(os.path.join(cache, "no_info")),
-                    ModelSource.custom,
-                )
-
         self.assertEqual(detection.model_source(None), ModelSource.default)
         self.assertEqual(
             detection.model_source("/cpu_model.tflite"), ModelSource.default

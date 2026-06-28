@@ -10,26 +10,6 @@
     }
   },
   "explore": {
-    "plus": {
-      "submitToPlus": {
-        "label": "Pošalji na Frigate+",
-        "desc": "Objekti na lokacijama koje želite da izbegnete nisu lažno pozitivni rezultati. Njihovo slanje kao lažno pozitivnih zbuniće model."
-      },
-      "review": {
-        "question": {
-          "label": "Potvrdite ovu oznaku za Frigate Plus",
-          "ask_a": "Da li je ovaj objekat <code>{{label}}</code>?",
-          "ask_an": "Da li je ovaj objekat <code>{{label}}</code>?",
-          "ask_full": "Da li je ovaj objekat <code>{{untranslatedLabel}}</code> ({{translatedLabel}})?"
-        },
-        "state": {
-          "submitted": "Poslato"
-        },
-        "toast": {
-          "error": "Slanje na Frigate+ nije uspelo. Proverite mrežnu vezu i pokušajte ponovo."
-        }
-      }
-    },
     "video": {
       "viewInHistory": "Prikaži u istoriji"
     }

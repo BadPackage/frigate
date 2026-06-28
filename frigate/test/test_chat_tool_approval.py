@@ -260,7 +260,6 @@ class DatabaseTestCase(unittest.TestCase):
             box=[0, 0, 1, 1],
             area=1,
             ratio=1.0,
-            plus_id="",
             model_hash="",
             detector_type="",
             model_type="",

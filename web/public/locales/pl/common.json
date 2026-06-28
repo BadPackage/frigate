@@ -364,9 +364,5 @@
     },
     "title": "Menu poleceń",
     "description": "Szukaj stron, kamer, ustawień i akcji"
-  },
-  "plusRateLimited": {
-    "retryIn": "Frigate+ ogranicza liczbę żądań. Spróbuj ponownie za {{duration}}.",
-    "retryLater": "Frigate+ ogranicza liczbę żądań. Spróbuj ponownie później."
   }
 }
