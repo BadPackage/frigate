@@ -393,7 +393,7 @@ export function SummaryTimeline({
   return (
     <div
       className={cn(
-        "no-scrollbar relative h-full touch-none select-none overflow-hidden border-l-[1px] border-neutral-700 bg-secondary",
+        "no-scrollbar relative h-full touch-none overflow-hidden border-l border-neutral-700 bg-secondary select-none",
         isDragging ? "cursor-grabbing" : "cursor-pointer",
       )}
       role="scrollbar"
