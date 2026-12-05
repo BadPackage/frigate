@@ -1,8 +1,9 @@
 from enum import Enum
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from frigate.const import MAX_PRE_CAPTURE, STREAM_TYPE_SUB
+from frigate.ffmpeg_presets import validate_hwaccel_preset
 from frigate.review.types import SeverityEnum
 
 from ..base import FrigateBaseModel
@@ -109,6 +110,11 @@ class RecordExportConfig(FrigateBaseModel):
         default=ChaptersEnum.review_items,
         title="Chapter metadata to embed in exported recordings",
     )
+
+    @field_validator("hwaccel_args")
+    @classmethod
+    def validate_hwaccel_args(cls, v: str | list[str]) -> str | list[str]:
+        return validate_hwaccel_preset(v)
 
 
 class RecordSubConfig(FrigateBaseModel):

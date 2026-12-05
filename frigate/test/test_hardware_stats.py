@@ -43,9 +43,6 @@ class HardwareStatsTestCase(unittest.TestCase):
         self.device_nodes = device_nodes.start()
         self.addCleanup(device_nodes.stop)
 
-        hardware._is_amd_vaapi.cache_clear()
-        self.addCleanup(hardware._is_amd_vaapi.cache_clear)
-
     def make_config(self, hwaccel_args: str = "", **overrides) -> FrigateConfig:
         config = {
             "mqtt": {"host": "mqtt"},
@@ -84,30 +81,15 @@ class TestHwaccelHardware(HardwareStatsTestCase):
         cases = {
             "preset-nvidia": "nvidia",
             "-c:v h264_cuvid": "nvidia",
-            "preset-jetson-h264": "jetson",
-            "-c:v h264_nvmpi": "jetson",
-            "preset-intel-qsv-h264": "intel_gpu",
-            "-hwaccel qsv": "intel_gpu",
             "preset-amd-amf": "amd_gpu",
-            "preset-rk-h264": "rockchip",
-            "preset-rkmpp": "rockchip",
-            "preset-rpi-64-h264": "rpi",
-            "-c:v h264_v4l2m2m": "rpi",
+            "preset-vaapi": "amd_gpu",
+            "-hwaccel vaapi": "amd_gpu",
             "": None,
             "-hwaccel none": None,
         }
 
         for args, expected in cases.items():
             self.assertEqual(_hwaccel_hardware(args), expected, args)
-
-    def test_vaapi_driver_disambiguation(self):
-        with patch("frigate.stats.hardware.is_vaapi_amd_driver", return_value=True):
-            self.assertEqual(_hwaccel_hardware("preset-vaapi"), "amd_gpu")
-
-        hardware._is_amd_vaapi.cache_clear()
-
-        with patch("frigate.stats.hardware.is_vaapi_amd_driver", return_value=False):
-            self.assertEqual(_hwaccel_hardware("-hwaccel vaapi"), "intel_gpu")
 
     def test_vulkan_resolves_to_present_gpu(self):
         with patch.object(
@@ -126,22 +108,20 @@ class TestHwaccelHardware(HardwareStatsTestCase):
 class TestGpuDeviceNodes(HardwareStatsTestCase):
     def test_host_gpu_without_device_nodes_is_skipped(self):
         # /proc and /sys show the host's nvidia card even when it is not
-        # passed into the container, so resolution falls to the intel GPU
+        # passed into the container, so resolution falls to the AMD GPU
         self.device_nodes.side_effect = lambda name: name != "nvidia"
 
         with patch.object(
             hardware.hardware_prober,
             "probe",
-            return_value=[found("onnx:nvidia"), found("openvino:GPU")],
+            return_value=[found("onnx:nvidia"), found("onnx:amd")],
         ):
-            self.assertEqual(hardware._present_gpu(), "intel_gpu")
+            self.assertEqual(hardware._present_gpu(), "amd_gpu")
 
     def test_device_node_globs(self):
         with patch("frigate.stats.hardware.glob", return_value=[]):
             self.assertFalse(_gpu_device_nodes_exist("nvidia"))
-            self.assertFalse(_gpu_device_nodes_exist("intel_gpu"))
             self.assertFalse(_gpu_device_nodes_exist("amd_gpu"))
-            self.assertTrue(_gpu_device_nodes_exist("jetson"))
 
         with patch(
             "frigate.stats.hardware.glob", return_value=["/dev/nvidia0"]
@@ -153,10 +133,10 @@ class TestGpuDeviceNodes(HardwareStatsTestCase):
 class TestScanFfmpeg(HardwareStatsTestCase):
     def test_camera_and_input_args(self):
         config = self.make_config("preset-nvidia")
-        config.cameras["back"].ffmpeg.inputs[0].hwaccel_args = "-hwaccel qsv"
+        config.cameras["back"].ffmpeg.inputs[0].hwaccel_args = "-hwaccel vaapi"
         stats = self.make_stats(config)
 
-        self.assertEqual(stats._scan_ffmpeg(), {"nvidia", "intel_gpu"})
+        self.assertEqual(stats._scan_ffmpeg(), {"nvidia", "amd_gpu"})
 
     def test_no_hwaccel(self):
         stats = self.make_stats(self.make_config())
@@ -230,7 +210,7 @@ class TestScanEnrichments(HardwareStatsTestCase):
 
     def test_lpr_defaults_to_auto(self):
         config = self.make_config(lpr={"enabled": True})
-        self.assertEqual(self.scan(config, ("openvino:GPU",)), {"intel_gpu"})
+        self.assertEqual(self.scan(config, ("onnx:amd",)), {"amd_gpu"})
 
     def test_no_gpu_present_means_no_demand(self):
         config = self.make_config(
@@ -253,8 +233,8 @@ class TestUpdateConfig(HardwareStatsTestCase):
 
     def test_telemetry_gates(self):
         config = self.make_config(
-            "preset-intel-qsv-h264",
-            telemetry={"stats": {"intel_gpu_stats": False}},
+            "preset-vaapi",
+            telemetry={"stats": {"amd_gpu_stats": False}},
         )
         stats = self.make_stats(config)
         self.assertEqual(set(stats._monitored), set())
@@ -264,7 +244,7 @@ class TestUpdateConfig(HardwareStatsTestCase):
         stats = self.make_stats(config)
         self.assertEqual(set(stats._monitored), set())
 
-        config.cameras["back"].ffmpeg.hwaccel_args = "preset-rk-h264"
+        config.cameras["back"].ffmpeg.hwaccel_args = "preset-vaapi"
         self.subscriber.return_value.check_for_updates.return_value = {
             "ffmpeg": ["back"]
         }
@@ -272,16 +252,16 @@ class TestUpdateConfig(HardwareStatsTestCase):
         with patch("frigate.stats.hardware.get_cpu_stats", return_value={}):
             stats.update_stats({})
 
-        self.assertEqual(set(stats._monitored), {"rockchip"})
+        self.assertEqual(set(stats._monitored), {"amd_gpu"})
 
     def test_follows_a_runtime_config_swap(self):
         stats = self.make_stats(self.make_config())
         self.assertEqual(set(stats._monitored), set())
 
-        swapped = self.make_config("preset-rk-h264")
+        swapped = self.make_config("preset-vaapi")
         stats.set_config(swapped)
 
-        self.assertEqual(set(stats._monitored), {"rockchip"})
+        self.assertEqual(set(stats._monitored), {"amd_gpu"})
         self.assertIs(self.subscriber.return_value.config, swapped)
         self.assertIs(self.subscriber.return_value.camera_configs, swapped.cameras)
 
@@ -345,29 +325,6 @@ class TestUpdateStats(HardwareStatsTestCase):
             self.run_stats(stats)
             self.assertEqual(nvidia.call_count, 2)
 
-    def test_rockchip_fills_both_buckets(self):
-        stats = self.make_stats(self.make_config("preset-rk-h264"))
-
-        with (
-            patch(
-                "frigate.stats.hardware.get_rockchip_gpu_stats",
-                return_value={"gpu": "12.5%", "mem": "-%"},
-            ),
-            patch(
-                "frigate.stats.hardware.get_rockchip_npu_stats",
-                return_value={"npu": 42.0, "mem": "-%"},
-            ),
-        ):
-            all_stats = self.run_stats(stats)
-
-        self.assertEqual(
-            all_stats["gpu_usages"],
-            {"rockchip": {"vendor": "rockchip", "gpu": "12.5%", "mem": "-%"}},
-        )
-        self.assertEqual(
-            all_stats["npu_usages"], {"rockchip": {"npu": 42.0, "mem": "-%"}}
-        )
-
     def test_pollers_run_concurrently(self):
         stats = self.make_stats(self.make_config())
 
@@ -375,7 +332,7 @@ class TestUpdateStats(HardwareStatsTestCase):
             time.sleep(0.2)
             return HardwarePollResult()
 
-        stats._monitored = {"nvidia": slow_poll, "intel_gpu": slow_poll}
+        stats._monitored = {"nvidia": slow_poll, "amd_gpu": slow_poll}
         start = time.monotonic()
         self.run_stats(stats)
 

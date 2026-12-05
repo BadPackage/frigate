@@ -11,20 +11,10 @@ class StatsConfig(FrigateBaseModel):
         title="AMD GPU stats",
         description="Enable collection of AMD GPU statistics if an AMD GPU is present.",
     )
-    intel_gpu_stats: bool = Field(
-        default=True,
-        title="Intel GPU stats",
-        description="Enable collection of Intel GPU statistics if an Intel GPU is present.",
-    )
     network_bandwidth: bool = Field(
         default=False,
         title="Network bandwidth",
         description="Enable per-process network bandwidth monitoring for camera ffmpeg processes and detectors (requires capabilities).",
-    )
-    intel_gpu_device: str | None = Field(
-        default=None,
-        title="Intel GPU device",
-        description="PCI bus address or DRM device path (e.g. /dev/dri/card1) used to pin Intel GPU stats to a specific device when multiple are present.",
     )
 
 
