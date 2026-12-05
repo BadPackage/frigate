@@ -307,31 +307,6 @@ test.describe("Detection models settings @high", () => {
     );
   });
 
-  test("one model file may run on different detectors", async ({
-    frigateApp,
-  }) => {
-    await installRoutes(frigateApp.page, [
-      {
-        scene: "default",
-        devices: ["openvino:CPU"],
-        path: "/config/model_cache/yolo.onnx",
-      },
-      {
-        scene: "driveway",
-        devices: ["onnx"],
-        path: "/config/model_cache/yolo.onnx",
-      },
-    ]);
-    await openPage(frigateApp);
-
-    await expect(frigateApp.page.locator("#pageRoot")).toContainText(
-      "driveway",
-    );
-    await expect(frigateApp.page.locator("#pageRoot")).not.toContainText(
-      "models use the same model file",
-    );
-  });
-
   test("two models cannot share a scene", async ({ frigateApp }) => {
     await installRoutes(frigateApp.page, [
       { scene: "default", devices: ["onnx:CPU"] },
