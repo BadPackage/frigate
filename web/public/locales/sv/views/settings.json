@@ -1503,15 +1503,8 @@
       "none": "Ingen",
       "useGlobalSetting": "Ärv från global inställning",
       "presetLabels": {
-        "preset-rpi-64-h264": "Raspberry Pi (H.264)",
-        "preset-rpi-64-h265": "Raspberry Pi (H.265)",
-        "preset-vaapi": "VAAPI (Intel/AMD GPU)",
-        "preset-intel-qsv-h264": "Intel QuickSync (H.264)",
-        "preset-intel-qsv-h265": "Intel QuickSync (H.265)",
+        "preset-vaapi": "VAAPI (AMD GPU)",
         "preset-nvidia": "NVIDIA GPU",
-        "preset-jetson-h264": "NVIDIA Jetson (H.264)",
-        "preset-jetson-h265": "NVIDIA Jetson (H.265)",
-        "preset-rkmpp": "Rockchip RKMPP",
         "preset-http-jpeg-generic": "HTTP JPEG (generisk)",
         "preset-http-mjpeg-generic": "HTTP MJPEG (generisk)",
         "preset-http-reolink": "HTTP - Reolink-kameror",
@@ -1526,9 +1519,7 @@
         "preset-record-generic-audio-aac": "Spela in (generisk + ljud till AAC)",
         "preset-record-mjpeg": "Spela in - MJPEG-kameror",
         "preset-record-jpeg": "Spela in - JPEG-kameror",
-        "preset-record-ubiquiti": "Spela in - Ubiquiti-kameror",
-        "preset-apple-silicon-h264": "Apple Silicon (H.264)",
-        "preset-apple-silicon-h265": "Apple Silicon (H.265)"
+        "preset-record-ubiquiti": "Spela in - Ubiquiti-kameror"
       },
       "sameAsRecord": "Samma som argument för inspelningsutdata"
     },
@@ -1820,7 +1811,6 @@
       "hardwareAuto": "Automatisk (rekommenderas)",
       "hardwareVaapi": "VAAPI",
       "hardwareCuda": "CUDA",
-      "hardwareV4l2m2m": "V4L2 M2M",
       "hardwareDxva2": "DXVA2",
       "hardwareVideotoolbox": "VideoToolbox",
       "addVideoCodec": "Lägg till videokodek",
@@ -2030,7 +2020,6 @@
       "unrecognized": "Den här modellen är konfigurerad för maskinvara som inte hittades på systemet: {{devices}}",
       "description": "Maskinvaran som den här modellen kör sin detektering på.",
       "detectorCountDescription": "Hur många detekteringsprocesser som ska köras på den här maskinvaran. Fler detektorer hinner med fler kameror, på bekostnad av extra enhetsminne.",
-      "unitsDescription": "Varje enhet kör sin egen detekteringsprocess. En enhet som inte kan delas, till exempel en Coral, kan endast användas av en modell.",
       "countRecommended_one": "Rekommenderas för {{count}} kamera",
       "countRecommended_other": "Rekommenderas för {{count}} kameror"
     },

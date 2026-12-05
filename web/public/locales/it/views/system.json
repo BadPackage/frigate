@@ -92,18 +92,13 @@
       "gpuEncoder": "Codificatore GPU",
       "gpuUsage": "Utilizzo GPU",
       "gpuMemory": "Memoria GPU",
-      "npuUsage": "Utilizzo NPU",
-      "npuMemory": "Memoria NPU",
-      "gpuTemperature": "Temperatura GPU",
-      "npuTemperature": "Temperatura NPU",
-      "gpuCompute": "Calcolo / Codifica GPU"
+      "gpuTemperature": "Temperatura GPU"
     },
     "detector": {
       "inferenceSpeed": "Velocità inferenza rilevatore",
       "title": "Rilevatori",
       "cpuUsage": "Utilizzo CPU rilevatore",
       "memoryUsage": "Utilizzo memoria rilevatore",
-      "temperature": "Temperatura del rilevatore",
       "cpuUsageInformation": "CPU utilizzata nella preparazione dei dati di ingresso e uscita da/verso i modelli di rilevamento. Questo valore non misura l'utilizzo dell'inferenza, anche se si utilizza una GPU o un acceleratore."
     },
     "title": "Generale",

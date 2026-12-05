@@ -69,7 +69,6 @@
     "detector": {
       "title": "Detektorer",
       "inferenceSpeed": "Detektorns inferenshastighet",
-      "temperature": "Detektortemperatur",
       "cpuUsage": "Detektorns CPU-användning",
       "memoryUsage": "Detektorns minnesanvändning",
       "cpuUsageInformation": "CPU-användning för att förbereda in- och utdata till och från detekteringsmodeller. Värdet mäter inte inferensbelastningen, även om en GPU eller accelerator används."
@@ -104,11 +103,7 @@
           "processError": "Processfel:"
         }
       },
-      "npuUsage": "NPU-användning",
-      "npuMemory": "NPU-minne",
-      "gpuCompute": "GPU-beräkning/kodning",
-      "gpuTemperature": "GPU-temperatur",
-      "npuTemperature": "NPU-temperatur"
+      "gpuTemperature": "GPU-temperatur"
     },
     "otherProcesses": {
       "title": "Övriga processer",

@@ -14,8 +14,6 @@
   },
   "general": {
     "hardwareInfo": {
-      "npuUsage": "Utilizare NPU",
-      "npuMemory": "Memorie NPU",
       "gpuUsage": "Utilizare GPU",
       "gpuMemory": "Memorie GPU",
       "title": "Informații Hardware",
@@ -45,12 +43,9 @@
           "label": "Închide info GPU"
         }
       },
-      "gpuTemperature": "Temperatură GPU",
-      "npuTemperature": "Temperatură NPU",
-      "gpuCompute": "Calcul / Codare GPU"
+      "gpuTemperature": "Temperatură GPU"
     },
     "detector": {
-      "temperature": "Temperatură detector",
       "title": "Detectoare",
       "cpuUsage": "Utilizare CPU detector",
       "inferenceSpeed": "Viteză inferență detector",

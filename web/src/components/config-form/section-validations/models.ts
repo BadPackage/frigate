@@ -5,12 +5,8 @@ import { DEFAULT_SCENE, getSceneLabel } from "@/utils/modelUtil";
 
 /** The model the backend loads for a detector when no path is configured. */
 function defaultModelPath(detector: string): string | undefined {
-  if (detector === "cpu" || detector.endsWith("_tfl")) {
+  if (detector === "cpu") {
     return "/cpu_model.tflite";
-  }
-
-  if (detector === "edgetpu") {
-    return "/edgetpu_model.tflite";
   }
 
   if (detector === "openvino") {

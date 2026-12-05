@@ -30,11 +30,7 @@
       "gpuMemory": "Grafikspeicher",
       "gpuDecoder": "GPU Decoder",
       "gpuEncoder": "GPU Encoder",
-      "npuUsage": "NPU Verwendung",
-      "npuMemory": "NPU Speicher",
-      "gpuTemperature": "GPU Temperatur",
-      "npuTemperature": "NPU Temperatur",
-      "gpuCompute": "GPU Compute / Encode"
+      "gpuTemperature": "GPU Temperatur"
     },
     "title": "Allgemein",
     "detector": {
@@ -42,7 +38,6 @@
       "cpuUsage": "CPU-Auslastung des Detektors",
       "memoryUsage": "Arbeitsspeichernutzung des Detektors",
       "inferenceSpeed": "Detektoren Inferenzgeschwindigkeit",
-      "temperature": "Temperatur des Detektors",
       "cpuUsageInformation": "CPU, die zur Vorbereitung von Eingabe- und Ausgabedaten für/aus Erkennungsmodellen verwendet wird. Dieser Wert misst nicht die Inferenzauslastung, selbst wenn eine GPU oder ein Beschleuniger verwendet wird."
     },
     "otherProcesses": {

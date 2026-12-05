@@ -237,17 +237,9 @@
         "label": "AMD GPU stats",
         "description": "Enable collection of AMD GPU statistics if an AMD GPU is present."
       },
-      "intel_gpu_stats": {
-        "label": "Intel GPU stats",
-        "description": "Enable collection of Intel GPU statistics if an Intel GPU is present."
-      },
       "network_bandwidth": {
         "label": "Network bandwidth",
         "description": "Enable per-process network bandwidth monitoring for camera ffmpeg processes and detectors (requires capabilities)."
-      },
-      "intel_gpu_device": {
-        "label": "Intel GPU device",
-        "description": "PCI bus address or DRM device path (e.g. /dev/dri/card1) used to pin Intel GPU stats to a specific device when multiple are present."
       }
     },
     "version_check": {
@@ -288,7 +280,7 @@
     },
     "devices": {
       "label": "Detection hardware",
-      "description": "Hardware this model runs on, as '<detector>' or '<detector>:<device>' (for example 'edgetpu:pci:0' or 'openvino:GPU'). Listing the same device more than once runs additional inference processes on it."
+      "description": "Hardware this model runs on, as '<detector>' or '<detector>:<device>' (for example 'onnx:0' or 'openvino:CPU'). Listing the same device more than once runs additional inference processes on it."
     },
     "path": {
       "label": "Custom object detector model path",

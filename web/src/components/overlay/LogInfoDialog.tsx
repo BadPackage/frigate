@@ -130,27 +130,11 @@ function useHelpfulLinks(content: string | undefined) {
     }
 
     if (
-      content.includes(
-        "/usr/lib/x86_64-linux-gnu/dri/iHD_drv_video.so init failed",
-      ) ||
-      content.includes(
-        "/usr/lib/x86_64-linux-gnu/dri/i965_drv_video.so init failed",
-      ) ||
-      content.includes(
-        "/usr/lib/x86_64-linux-gnu/dri/i965_drv_video.so init failed",
-      ) ||
       content.includes("No VA display found for device /dev/dri/renderD128")
     ) {
       links.push({
         link: getLocaleDocUrl("configuration/hardware_acceleration_video"),
         text: "Verify Hardware Acceleration Setup",
-      });
-    }
-
-    if (content.includes("No EdgeTPU was detected")) {
-      links.push({
-        link: getLocaleDocUrl("troubleshooting/edgetpu"),
-        text: "Troubleshoot Coral",
       });
     }
 

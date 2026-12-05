@@ -1538,15 +1538,8 @@
       "selectPreset": "Pilih preset",
       "manualPlaceholder": "Masukkan argumen FFmpeg",
       "presetLabels": {
-        "preset-rpi-64-h264": "Raspberry Pi (H.264)",
-        "preset-rpi-64-h265": "Raspberry Pi (H.265)",
-        "preset-vaapi": "VAAPI (GPU Intel/AMD)",
-        "preset-intel-qsv-h264": "Intel QuickSync (H.264)",
-        "preset-intel-qsv-h265": "Intel QuickSync (H.265)",
+        "preset-vaapi": "VAAPI (GPU AMD)",
         "preset-nvidia": "GPU NVIDIA",
-        "preset-jetson-h264": "NVIDIA Jetson (H.264)",
-        "preset-jetson-h265": "NVIDIA Jetson (H.265)",
-        "preset-rkmpp": "Rockchip RKMPP",
         "preset-http-jpeg-generic": "HTTP JPEG (Generik)",
         "preset-http-mjpeg-generic": "HTTP MJPEG (Generik)",
         "preset-http-reolink": "HTTP - Kamera Reolink",
@@ -1858,7 +1851,6 @@
       "hardwareAuto": "Otomatis (direkomendasikan)",
       "hardwareVaapi": "VAAPI",
       "hardwareCuda": "CUDA",
-      "hardwareV4l2m2m": "V4L2 M2M",
       "hardwareDxva2": "DXVA2",
       "hardwareVideotoolbox": "VideoToolbox",
       "addVideoCodec": "Tambah codec video",
@@ -1952,8 +1944,7 @@
       "countRecommended_other": "Direkomendasikan untuk {{count}} kamera",
       "unrecognized": "Model ini dikonfigurasi untuk perangkat keras yang tidak ditemukan pada sistem ini: {{devices}}",
       "description": "Perangkat keras tempat model ini menjalankan proses deteksi.",
-      "detectorCountDescription": "Jumlah proses deteksi yang dijalankan pada perangkat keras ini. Lebih banyak detektor dapat menangani lebih banyak kamera, dengan konsekuensi penggunaan memori perangkat tambahan.",
-      "unitsDescription": "Setiap unit menjalankan proses deteksinya sendiri. Unit yang sudah digunakan oleh model lain tidak dapat dipilih."
+      "detectorCountDescription": "Jumlah proses deteksi yang dijalankan pada perangkat keras ini. Lebih banyak detektor dapat menangani lebih banyak kamera, dengan konsekuensi penggunaan memori perangkat tambahan."
     }
   }
 }

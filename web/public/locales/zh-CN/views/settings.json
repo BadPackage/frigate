@@ -1406,15 +1406,8 @@
       "none": "无",
       "useGlobalSetting": "继承全局设置",
       "presetLabels": {
-        "preset-rpi-64-h264": "树莓派（H.264）",
-        "preset-rpi-64-h265": "树莓派（H.265）",
-        "preset-vaapi": "VAAPI (Intel/AMD GPU)",
-        "preset-intel-qsv-h264": "Intel QuickSync (H.264)",
-        "preset-intel-qsv-h265": "Intel QuickSync (H.265)",
+        "preset-vaapi": "VAAPI (AMD GPU)",
         "preset-nvidia": "NVIDIA GPU",
-        "preset-jetson-h264": "NVIDIA Jetson (H.264)",
-        "preset-jetson-h265": "NVIDIA Jetson (H.265)",
-        "preset-rkmpp": "瑞芯微 RKMPP",
         "preset-http-jpeg-generic": "HTTP JPEG（通用）",
         "preset-http-mjpeg-generic": "HTTP MJPEG（通用）",
         "preset-http-reolink": "HTTP - Reolink 摄像头",
@@ -1429,9 +1422,7 @@
         "preset-record-generic-audio-aac": "录制（通用并将音频转码为 AAC）",
         "preset-record-mjpeg": "录制 - MJPEG 流摄像头",
         "preset-record-jpeg": "录制 - JPEG 流摄像头",
-        "preset-record-ubiquiti": "录制 - 优必飞摄像头",
-        "preset-apple-silicon-h264": "Apple Silicon（H.264）",
-        "preset-apple-silicon-h265": "Apple Silicon（H.265）"
+        "preset-record-ubiquiti": "录制 - 优必飞摄像头"
       },
       "sameAsRecord": "与录制输出参数相同"
     },
@@ -1827,7 +1818,6 @@
       "hardwareAuto": "自动模式（推荐）",
       "hardwareVaapi": "VAAPI",
       "hardwareCuda": "CUDA",
-      "hardwareV4l2m2m": "V4L2 M2M",
       "hardwareDxva2": "DXVA2",
       "hardwareVideotoolbox": "VideoToolbox",
       "addVideoCodec": "添加视频编码器",
@@ -2012,8 +2002,7 @@
       "countRecommended_other": "推荐用于 {{count}} 个摄像头",
       "unrecognized": "此模型配置的硬件在当前系统中未找到：{{devices}}",
       "description": "此模型运行检测所使用的硬件。",
-      "detectorCountDescription": "在此硬件上运行多少个检测进程。检测器越多，能同时处理的摄像头越多，但会占用更多设备内存。",
-      "unitsDescription": "每个单元都会运行自己的检测进程。无法共享的单元（例如 Coral）只能供一个模型使用。"
+      "detectorCountDescription": "在此硬件上运行多少个检测进程。检测器越多，能同时处理的摄像头越多，但会占用更多设备内存。"
     }
   }
 }

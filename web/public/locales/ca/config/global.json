@@ -1084,17 +1084,9 @@
                 "label": "Estadístiques de GPU AMD",
                 "description": "Habilita la col·lecció d'estadístiques de GPU AMD si hi ha una GPU AMD present."
             },
-            "intel_gpu_stats": {
-                "label": "Estadístiques de la GPU d'Intel",
-                "description": "Habilita la col·lecció d'estadístiques de GPU d'Intel si hi ha una GPU d'Intel."
-            },
             "network_bandwidth": {
                 "label": "Amplada de banda de la xarxa",
                 "description": "Habilita el monitoratge d'amplada de banda per procés per als processos i detectors de ffmpeg de càmera (requereix capacitats)."
-            },
-            "intel_gpu_device": {
-                "label": "Dispositiu GPU d'Intel",
-                "description": "Adreça de bus PCI o camí del dispositiu DRM (p. ex. /dev/dri/card1) utilitzat per fixar les estadístiques de GPU d'Intel a un dispositiu específic quan hi ha múltiples."
             }
         },
         "version_check": {
@@ -1513,7 +1505,7 @@
         },
         "devices": {
             "label": "hardware de detecció",
-            "description": "Aquest model funciona com a '<detector>' o '<detector>:<device>' (per exemple 'edgetpu:pci:0' o 'openvino:GPU'). La llista del mateix dispositiu més d'una vegada executa processos d'inferència addicionals."
+            "description": "Aquest model funciona com a '<detector>' o '<detector>:<device>' (per exemple 'onnx:0' o 'openvino:CPU'). La llista del mateix dispositiu més d'una vegada executa processos d'inferència addicionals."
         },
         "path": {
             "label": "Ruta del model de detector d'objectes personalitzat"

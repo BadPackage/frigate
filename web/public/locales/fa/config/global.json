@@ -1194,17 +1194,9 @@
                 "label": "آمار GPU ای‌ام‌دی",
                 "description": "فعال‌سازی جمع‌آوری آمار GPU AMD در صورت وجود GPU AMD."
             },
-            "intel_gpu_stats": {
-                "label": "آمار GPU اینتل",
-                "description": "فعال‌سازی جمع‌آوری آمار GPU اینتل در صورت وجود GPU اینتل."
-            },
             "network_bandwidth": {
                 "label": "پهنای باند شبکه",
                 "description": "فعال‌سازی پایش پهنای باند شبکه به ازای هر فرآیند برای فرآیندهای ffmpeg دوربین و آشکارسازها (نیازمند قابلیت‌ها)."
-            },
-            "intel_gpu_device": {
-                "label": "دستگاه GPU اینتل",
-                "description": "PCI bus address or DRM device path (e.g. /dev/dri/card1) used to pin آمار GPU اینتل to a specific device when multiple are present."
             }
         },
         "version_check": {

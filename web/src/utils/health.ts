@@ -53,18 +53,7 @@ export function runnerNames(models: DetectionModelConfig[]): string[] {
 }
 
 /** detectors the probe reports; anything else cannot be checked for presence */
-export const PROBED_DETECTORS = new Set([
-  "cpu",
-  "edgetpu",
-  "hailo",
-  "memryx",
-  "openvino",
-  "onnx",
-  "tensorrt",
-  "rknn",
-  "axengine",
-  "synaptics",
-]);
+export const PROBED_DETECTORS = new Set(["cpu", "openvino", "onnx"]);
 
 /** detectors that fall back to the CPU when no accelerator is present */
 const CPU_FALLBACK_DETECTORS = new Set(["onnx", "openvino"]);
@@ -74,7 +63,7 @@ export type DevicePresence = "present" | "unverified" | "absent";
 /**
  * Whether a configured device string was found by the hardware probe.
  * "unverified" means the detector's hardware is present but the probe does
- * not enumerate this particular device (openvino:AUTO, rknn:0), so it must
+ * not enumerate this particular device (openvino:AUTO, onnx:0), so it must
  * not be reported as missing.
  */
 export function devicePresence(
@@ -254,14 +243,7 @@ export function detectionRows({
 
 // ------------------------------------------------------------------ hwaccel
 
-export type HwaccelFamilyKey =
-  | "nvidia"
-  | "vaapi"
-  | "intel-qsv"
-  | "rkmpp"
-  | "jetson"
-  | "rpi"
-  | "apple-silicon";
+export type HwaccelFamilyKey = "nvidia" | "vaapi";
 
 export type HwaccelClass =
   | { kind: "none" }
@@ -271,11 +253,6 @@ export type HwaccelClass =
 const PRESET_FAMILIES: [string, HwaccelFamilyKey][] = [
   ["preset-nvidia", "nvidia"],
   ["preset-vaapi", "vaapi"],
-  ["preset-intel-qsv", "intel-qsv"],
-  ["preset-rk", "rkmpp"],
-  ["preset-jetson", "jetson"],
-  ["preset-rpi", "rpi"],
-  ["preset-apple-silicon", "apple-silicon"],
 ];
 
 export function hwaccelFamily(value: string | string[]): HwaccelClass {
@@ -295,13 +272,7 @@ export function hwaccelFamily(value: string | string[]): HwaccelClass {
 
 const FAMILY_VENDORS: Record<HwaccelFamilyKey, GpuVendor[]> = {
   nvidia: ["nvidia"],
-  jetson: ["nvidia"],
-  "intel-qsv": ["intel"],
-  vaapi: ["intel", "amd"],
-  rkmpp: ["rockchip"],
-  rpi: ["rpi"],
-  // lighter reports no decoder usage
-  "apple-silicon": [],
+  vaapi: ["amd"],
 };
 
 function decoderUsage(
@@ -458,14 +429,7 @@ export function hwaccelRows({
 
 // -------------------------------------------------------------- enrichments
 
-const ANY_ACCELERATOR = [
-  "onnx:nvidia",
-  "onnx:amd",
-  "openvino:GPU",
-  "openvino:NPU",
-  "rknn",
-  "tensorrt",
-];
+const ANY_ACCELERATOR = ["onnx:nvidia", "onnx:amd"];
 
 /**
  * Probe keys that satisfy a requested device string. AUTO and the implicit
@@ -486,18 +450,15 @@ export function acceleratorKeysFor(
     return ANY_ACCELERATOR;
   }
 
-  // ONNX Runtime puts a plain GPU request on whichever GPU it has; only an
-  // indexed GPU.n names OpenVINO specifically
+  // ONNX Runtime puts a plain GPU request on whichever GPU it has
   if (upper === "GPU") {
-    return ["openvino:GPU", "onnx:nvidia", "onnx:amd"];
+    return ANY_ACCELERATOR;
   }
 
-  if (/^GPU\.\d+$/.test(upper)) {
-    return ["openvino:GPU"];
-  }
-
-  if (upper === "NPU") {
-    return ["openvino:NPU"];
+  // an indexed GPU.n or NPU names an OpenVINO device, and the image ships no
+  // driver for OpenVINO GPUs or NPUs, so nothing can satisfy it
+  if (/^GPU\.\d+$/.test(upper) || upper === "NPU") {
+    return [];
   }
 
   if (upper.startsWith("CUDA") || upper.startsWith("TENSORRT")) {

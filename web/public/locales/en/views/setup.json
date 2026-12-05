@@ -43,12 +43,7 @@
       "recommendFailed": "Hardware detection is unavailable. Frigate will decide at startup.",
       "families": {
         "nvidia": "CUDA (NVIDIA)",
-        "vaapi": "VAAPI (Intel/AMD)",
-        "intel-qsv": "QuickSync (Intel)",
-        "rkmpp": "RKMPP (Rockchip)",
-        "jetson": "NVIDIA Jetson",
-        "rpi": "V4L2 (Raspberry Pi)",
-        "apple-silicon": "Media engine (Apple Silicon)",
+        "vaapi": "VAAPI (AMD)",
         "none": "None (software decoding)"
       }
     },

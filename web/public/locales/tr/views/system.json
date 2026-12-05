@@ -44,10 +44,6 @@
       "gpuMemory": "GPU Belleği",
       "gpuEncoder": "GPU Kodlayıcı",
       "title": "Donanım Bilgisi",
-      "npuUsage": "NPU Kullanımı",
-      "npuMemory": "NPU Belleği",
-      "npuTemperature": "NPU Sıcaklığı",
-      "gpuCompute": "GPU Hesaplama / Kodlama",
       "gpuTemperature": "GPU Sıcaklığı"
     },
     "otherProcesses": {
@@ -67,7 +63,6 @@
       "inferenceSpeed": "Algılayıcı Çıkarım Hızı",
       "memoryUsage": "Algılayıcı Bellek Kullanımı",
       "cpuUsage": "Algılayıcı CPU Kullanımı",
-      "temperature": "Algılayıcı Sıcaklığı",
       "cpuUsageInformation": "Algılama modellerine girdi ve çıktı verilerini hazırlarken kullanılan CPU. Bu değer, bir GPU veya hızlandırıcı kullanılsa bile çıkarım kullanımını ölçmez."
     },
     "title": "Genel"

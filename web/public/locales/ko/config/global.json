@@ -1294,17 +1294,9 @@
                 "label": "AMD GPU 통계",
                 "description": "AMD GPU가 장착된 경우 통계 수집을 활성화합니다."
             },
-            "intel_gpu_stats": {
-                "label": "Intel GPU 통계",
-                "description": "Intel GPU가 장착된 경우 통계 수집을 활성화합니다."
-            },
             "network_bandwidth": {
                 "label": "네트워크 대역폭",
                 "description": "카메라 FFmpeg 프로세스 및 감지기에 대한 프로세스별 네트워크 대역폭 모니터링을 활성화합니다 (권한 필요)."
-            },
-            "intel_gpu_device": {
-                "label": "Intel GPU 디바이스",
-                "description": "여러 대의 GPU가 있을 때 통계를 특정 장치에 고정하기 위한 PCI 버스 주소 또는 DRM 디바이스 경로(예: /dev/dri/card1)입니다."
             }
         },
         "version_check": {
@@ -1509,7 +1501,7 @@
         },
         "devices": {
             "label": "감지 하드웨어",
-            "description": "이 모델이 실행되는 하드웨어로, '<detector>' 또는 '<detector>:<device>' 형식으로 지정합니다 (예: 'edgetpu:pci:0' 또는 'openvino:GPU'). 동일한 장치를 여러 번 나열하면 해당 장치에서 추론 프로세스를 추가로 실행합니다."
+            "description": "이 모델이 실행되는 하드웨어로, '<detector>' 또는 '<detector>:<device>' 형식으로 지정합니다 (예: 'onnx:0' 또는 'openvino:CPU'). 동일한 장치를 여러 번 나열하면 해당 장치에서 추론 프로세스를 추가로 실행합니다."
         },
         "path": {
             "label": "사용자 지정 객체 감지기 모델 경로"
