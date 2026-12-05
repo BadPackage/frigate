@@ -61,9 +61,8 @@ future==1.0.*
 netaddr==1.3.*
 netifaces==0.11.*
 prometheus-client == 0.26.*
-# TFLite
-tflite_runtime @ https://github.com/frigate-nvr/TFlite-builds/releases/download/v2.17.1/tflite_runtime-2.17.1-cp311-cp311-linux_x86_64.whl; platform_machine == 'x86_64'
-tflite_runtime @ https://github.com/feranick/TFlite-builds/releases/download/v2.17.1/tflite_runtime-2.17.1-cp311-cp311-linux_aarch64.whl; platform_machine == 'aarch64'
+# TFLite (LiteRT is the renamed tflite_runtime, which stopped at Python 3.12)
+ai-edge-litert == 2.4.*
 # audio transcription
 sherpa-onnx==2.0.*
 faster-whisper==1.2.*
