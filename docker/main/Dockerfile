@@ -338,9 +338,7 @@ COPY web/package.json web/package-lock.json ./
 RUN npm install
 
 COPY web/ ./
-RUN npm run build \
-    && mv dist/BASE_PATH/monacoeditorwork/* dist/assets/ \
-    && rm -rf dist/BASE_PATH
+RUN npm run build
 
 # Collect final files in a single layer
 FROM scratch AS rootfs

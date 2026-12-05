@@ -1,4 +1,19 @@
 import * as monaco from "monaco-editor";
+import EditorWorker from "monaco-editor/editor/editor.worker?worker";
+import YamlWorker from "monaco-yaml/yaml.worker?worker";
+
+/**
+ * Point monaco at the workers Vite bundles for us: the yaml language worker
+ * for monaco-yaml and the base editor worker for everything else.
+ */
+export function installMonacoWorkers(): void {
+  (
+    globalThis as { MonacoEnvironment?: MonacoEnvironmentWorkers }
+  ).MonacoEnvironment = {
+    getWorker: (_moduleId, label) =>
+      label === "yaml" ? new YamlWorker() : new EditorWorker(),
+  };
+}
 
 /**
  * Options for the `createWebWorker` API that monaco-editor removed in 0.55.
