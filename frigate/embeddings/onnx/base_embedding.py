@@ -7,8 +7,8 @@ from abc import ABC, abstractmethod
 from io import BytesIO
 from typing import Any
 
+import httpx
 import numpy as np
-import requests
 from PIL import Image
 from tokenizers import Tokenizer
 
@@ -130,7 +130,7 @@ class BaseEmbedding(ABC):
     def _process_image(self, image, output: str = "RGB") -> Image.Image:
         if isinstance(image, str):
             if image.startswith("http"):
-                response = requests.get(image)
+                response = httpx.get(image, timeout=None, follow_redirects=True)
                 image = Image.open(BytesIO(response.content)).convert(output)
         elif isinstance(image, bytes):
             image = Image.open(BytesIO(image)).convert(output)

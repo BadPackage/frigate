@@ -3,7 +3,7 @@
 import time
 from unittest.mock import patch
 
-import requests
+import httpx
 from fastapi.testclient import TestClient
 from joserfc.jwk import OctKey
 
@@ -36,8 +36,8 @@ class TestGo2rtcProxyAuth(BaseTestHttp):
         self.app.user_sessions = {"admin": ("admin", None), "viewer": ("viewer", None)}
 
         get_patch = patch(
-            "frigate.api.auth.requests.get",
-            side_effect=requests.ConnectionError("go2rtc unavailable"),
+            "frigate.api.auth.httpx.get",
+            side_effect=httpx.ConnectError("go2rtc unavailable"),
         )
         get_patch.start()
         self.addCleanup(get_patch.stop)

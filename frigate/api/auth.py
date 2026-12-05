@@ -14,7 +14,7 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import parse_qs
 
-import requests
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
 from joserfc import jwt
@@ -1294,12 +1294,14 @@ def _is_existing_go2rtc_stream(request: Request, stream_name: str) -> bool:
 
     # streams added at runtime through PUT /go2rtc/streams only exist in go2rtc
     try:
-        r = requests.get("http://127.0.0.1:1984/api/streams", timeout=2)
-    except requests.RequestException:
+        r = httpx.get(
+            "http://127.0.0.1:1984/api/streams", timeout=2, follow_redirects=True
+        )
+    except httpx.HTTPError:
         logger.warning("Unable to fetch streams from go2rtc to authorize request")
         return False
 
-    if not r.ok:
+    if r.is_error:
         return False
 
     try:

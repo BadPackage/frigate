@@ -19,7 +19,7 @@ from frigate.util.env import (
 class TestGo2RtcAddStreamSubstitution(unittest.TestCase):
     """Covers the API path: PUT /go2rtc/streams/{stream_name}.
 
-    The route shells out to go2rtc via `requests.put`; we mock the HTTP call
+    The route shells out to go2rtc via `httpx.put`; we mock the HTTP call
     and assert that the substituted `src` parameter handles the same mixed
     {FRIGATE_*} + literal-brace strings as the config-loading path.
     """
@@ -37,15 +37,15 @@ class TestGo2RtcAddStreamSubstitution(unittest.TestCase):
 
         captured = {}
 
-        def fake_put(url, params=None, timeout=None):
+        def fake_put(url, params=None, timeout=None, follow_redirects=None):
             captured["params"] = params
             resp = MagicMock()
-            resp.ok = True
+            resp.is_error = False
             resp.text = ""
             resp.status_code = 200
             return resp
 
-        with patch.object(camera_api.requests, "put", side_effect=fake_put):
+        with patch.object(camera_api.httpx, "put", side_effect=fake_put):
             camera_api.go2rtc_add_stream(
                 request=MagicMock(), stream_name="cam1", src=src
             )

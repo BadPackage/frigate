@@ -18,9 +18,9 @@ from enum import Enum
 from typing import Any
 
 import cv2
+import httpx
 import psutil
 import pynvml as nvml
-import requests
 
 from frigate.const import (
     DRIVER_AMD,
@@ -1620,7 +1620,11 @@ def auto_detect_hwaccel() -> str:
     try:
         cuda = False
         vaapi = False
-        resp = requests.get("http://127.0.0.1:1984/api/ffmpeg/hardware", timeout=3)
+        resp = httpx.get(
+            "http://127.0.0.1:1984/api/ffmpeg/hardware",
+            timeout=3,
+            follow_redirects=True,
+        )
 
         if resp.status_code == 200:
             data: dict[str, list[dict[str, str]]] = resp.json()
@@ -1630,7 +1634,9 @@ def auto_detect_hwaccel() -> str:
 
                 if "vaapi" in source.get("url", "") and source.get("name") == "OK":
                     vaapi = True
-    except requests.RequestException:
+    # requests raised its JSON errors as request exceptions, so a bad body was
+    # ignored here as well
+    except (httpx.HTTPError, json.JSONDecodeError):
         pass
 
     if cuda:
