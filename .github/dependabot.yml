@@ -43,11 +43,6 @@ updates:
       # cap numpy below 2
       - dependency-name: "numpy"
         versions: [">=2"]
-      # Every OpenCV wheel from 4.12 requires numpy 2
-      - dependency-name: "opencv-python-headless"
-        versions: [">=4.12"]
-      - dependency-name: "opencv-contrib-python"
-        versions: [">=4.12"]
       # aarch64 only. Rockchip rknn-toolkit2 caps protobuf at 4.25.4 and
       # TensorFlow 2.21 needs protobuf 6.31 or newer.
       - dependency-name: "tensorflow"
