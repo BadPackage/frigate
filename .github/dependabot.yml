@@ -39,16 +39,9 @@ updates:
         applies-to: security-updates
         patterns: ["*"]
     ignore:
-      # aarch64 only. Rockchip rknn-toolkit2 caps protobuf at 4.25.4 and
-      # TensorFlow 2.21 needs protobuf 6.31 or newer.
-      - dependency-name: "tensorflow"
-        versions: [">=2.20"]
       # Newer stubs report false errors against peewee 4
       - dependency-name: "types-peewee"
         versions: [">=4.1"]
-      # sdist only and imported by HailoRT; needs a Hailo device to test
-      - dependency-name: "netifaces"
-        versions: [">=0.11"]
 
   - package-ecosystem: "pip"
     directory: "/docker/tensorrt"
@@ -62,18 +55,11 @@ updates:
         applies-to: security-updates
         patterns: ["*"]
     ignore:
-      # onnx 1.17 and newer write a newer IR and opset than TensorRT 8.6 on
-      # JetPack 6 is known to parse
-      - dependency-name: "onnx"
-        versions: [">=1.17"]
       # 1.27 moved to CUDA 13, and the image ships the CUDA 12.8 wheel set
       - dependency-name: "onnxruntime-gpu"
         versions: [">=1.27"]
       # Hand-matched CUDA 12.8 set (2c9a25e67); move as a block
       - dependency-name: "nvidia-*"
-      # Must match the JetPack CUDA runtime
-      - dependency-name: "cuda-python"
-        versions: [">=12.9"]
 
   - package-ecosystem: "npm"
     directory: "/web"

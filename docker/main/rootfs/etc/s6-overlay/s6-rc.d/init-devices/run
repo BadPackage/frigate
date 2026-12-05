@@ -24,21 +24,9 @@ shopt -s nullglob
 
 device_globs=(
     "/dev/dri/*"
-    "/dev/accel/*"
-    "/dev/apex_*"
-    "/dev/hailo*"
     "/dev/video*"
     "/dev/kfd"
-    "/dev/rknpu*"
-    "/dev/mpp_service"
-    "/dev/rga"
-    "/dev/dma_heap/*"
-    "/dev/nvhost*"
-    "/dev/nvmap"
     "/dev/nvidia*"
-    "/dev/memx*"
-    "/dev/dxrt*"
-    "/dev/metis*"
 )
 
 IFS=',' read -ra extra_globs <<< "${DEVICE_ACL_PATHS:-}"
@@ -100,22 +88,6 @@ for glob in "${device_globs[@]}"; do
         grant "$node"
     done
 done
-
-# USB devices re-enumerate (the Coral uploads firmware and reattaches as a new
-# node), so the directories also get a default ACL new nodes inherit. The
-# inherited grant is clamped by the creating mode's group bits, which is rw on
-# udev hosts (0664) and nothing on raw devtmpfs (0600); hardware-verified.
-# The tree may be a host devtmpfs bind mount the runtime users can write, so
-# only real directories and device nodes are granted and links are never followed
-if [[ -d /dev/bus/usb ]]; then
-    while IFS= read -r -d '' node; do
-        grant "$node"
-    done < <(find /dev/bus/usb -mindepth 1 \( -type c -o -type d \) -print0)
-    while IFS= read -r -d '' dir; do
-        setfacl -P -d -m "u:frigate:rw,u:go2rtc:rw" "$dir" 2>/dev/null || \
-            echo "[WARN] could not set a default ACL on ${dir}; a re-enumerating USB device may lose access"
-    done < <(find /dev/bus/usb -type d -print0)
-fi
 
 if [[ "$failed" -gt 0 ]]; then
     echo "[INFO] device access: granted ${granted} node(s), ${failed} failed"
