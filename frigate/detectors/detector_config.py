@@ -59,7 +59,7 @@ class ModelConfig(BaseModel):
     devices: list[str] = Field(
         default_factory=list,
         title="Detection hardware",
-        description="Hardware this model runs on, as '<detector>' or '<detector>:<device>' (for example 'edgetpu:pci:0' or 'openvino:GPU'). Listing the same device more than once runs additional inference processes on it.",
+        description="Hardware this model runs on, as '<detector>' or '<detector>:<device>' (for example 'onnx:0' or 'openvino:CPU'). Listing the same device more than once runs additional inference processes on it.",
     )
     path: str | None = Field(
         None,
@@ -197,7 +197,7 @@ class BaseDetectorConfig(BaseModel):
     type: str = Field(
         default="cpu",
         title="Detector Type",
-        description="Type of detector to use for object detection (for example 'cpu', 'edgetpu', 'openvino').",
+        description="Type of detector to use for object detection (for example 'cpu', 'onnx', 'openvino').",
     )
     model: ModelConfig | None = Field(
         default=None,

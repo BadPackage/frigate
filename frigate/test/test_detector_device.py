@@ -19,26 +19,33 @@ class TestParseDevice(unittest.TestCase):
         self.assertIsNone(spec.device)
 
     def test_device_is_everything_after_the_first_colon(self):
-        spec = parse_device("edgetpu:pci:0")
+        spec = parse_device("zmq:tcp://host:5555")
 
-        self.assertEqual(spec.detector, "edgetpu")
-        self.assertEqual(spec.device, "pci:0")
+        self.assertEqual(spec.detector, "zmq")
+        self.assertEqual(spec.device, "tcp://host:5555")
 
     def test_trailing_colon_keeps_an_empty_device(self):
-        # an empty edgetpu device selects a native Coral
-        spec = parse_device("edgetpu:")
+        spec = parse_device("onnx:")
 
-        self.assertEqual(spec.detector, "edgetpu")
+        self.assertEqual(spec.detector, "onnx")
         self.assertEqual(spec.device, "")
 
     def test_unknown_detector_is_rejected(self):
         with self.assertRaises(DeviceParseError):
             parse_device("not_a_detector:0")
 
+    def test_removed_detectors_are_rejected_by_name(self):
+        for detector in ("edgetpu", "hailo", "rknn", "tensorrt", "memryx"):
+            with (
+                self.subTest(detector=detector),
+                self.assertRaisesRegex(DeviceParseError, f"'{detector}:0'"),
+            ):
+                parse_device(f"{detector}:0")
+
     def test_device_that_the_detector_cannot_use_is_rejected(self):
-        # tensorrt takes a gpu index
+        # cpu takes a thread count
         with self.assertRaises(DeviceParseError):
-            parse_device("tensorrt:the-fast-one")
+            parse_device("cpu:the-fast-one")
 
 
 class TestBuildDetectorConfig(unittest.TestCase):
@@ -47,32 +54,27 @@ class TestBuildDetectorConfig(unittest.TestCase):
 
     def test_device_lands_on_the_detector_field(self):
         for raw, expected in (
-            ("edgetpu:usb", "usb"),
-            ("edgetpu:pci:1", "pci:1"),
-            ("openvino:GPU.1", "GPU.1"),
+            ("openvino:CPU", "CPU"),
             ("onnx:CPU", "CPU"),
-            ("memryx:PCIe:0", "PCIe:0"),
+            ("onnx:1", "1"),
         ):
             with self.subTest(raw=raw):
                 self.assertEqual(self._build(raw).device, expected)
 
     def test_detectors_that_name_the_field_something_else(self):
         self.assertEqual(self._build("cpu:4").num_threads, 4)
-        self.assertEqual(self._build("rknn:2").num_cores, 2)
         self.assertEqual(
             self._build("zmq:tcp://host.docker.internal:5555").endpoint,
             "tcp://host.docker.internal:5555",
         )
 
     def test_device_is_coerced_to_the_detector_field_type(self):
-        self.assertEqual(self._build("tensorrt:1").device, 1)
+        self.assertEqual(self._build("cpu:2").num_threads, 2)
 
     def test_omitted_device_falls_back_to_the_detector_default(self):
         self.assertEqual(self._build("cpu").num_threads, 3)
-        self.assertEqual(self._build("rknn").num_cores, 0)
         self.assertEqual(self._build("zmq").endpoint, "ipc:///tmp/cache/zmq_detector")
         self.assertEqual(self._build("openvino").device, "AUTO")
-        self.assertIsNone(self._build("edgetpu").device)
 
     def test_the_model_is_attached(self):
         model = ModelConfig(path="/cpu_model.tflite")
@@ -82,16 +84,16 @@ class TestBuildDetectorConfig(unittest.TestCase):
 
 class TestRunnerNames(unittest.TestCase):
     def test_unique_devices_keep_their_name(self):
-        devices = [parse_device("edgetpu:pci:0"), parse_device("edgetpu:pci:1")]
+        devices = [parse_device("onnx:0"), parse_device("onnx:1")]
 
-        self.assertEqual(runner_names(devices), ["edgetpu:pci:0", "edgetpu:pci:1"])
+        self.assertEqual(runner_names(devices), ["onnx:0", "onnx:1"])
 
     def test_repeated_devices_are_numbered(self):
-        devices = [parse_device("openvino:GPU")] * 3
+        devices = [parse_device("openvino:CPU")] * 3
 
         self.assertEqual(
             runner_names(devices),
-            ["openvino:GPU", "openvino:GPU#2", "openvino:GPU#3"],
+            ["openvino:CPU", "openvino:CPU#2", "openvino:CPU#3"],
         )
 
 

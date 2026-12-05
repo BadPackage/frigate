@@ -88,7 +88,6 @@ class TestConfig(unittest.TestCase):
 
         for devices, expected in (
             (["cpu"], "/cpu_model.tflite"),
-            (["edgetpu:pci:0"], "/edgetpu_model.tflite"),
             (["openvino:CPU"], "/openvino-model/ssdlite_mobilenet_v2.xml"),
         ):
             config = {"models": [{"devices": devices}]}
@@ -392,14 +391,6 @@ class TestConfig(unittest.TestCase):
         devices = frigate_config.devices_for_model(frigate_config.primary_model)
 
         assert runner_names(devices) == ["openvino:GPU", "openvino:GPU#2"]
-
-    @patch("frigate.detectors.detector_config.load_labels")
-    def test_exclusive_devices_may_not_repeat(self, mock_labels):
-        mock_labels.return_value = {}
-        config = {"models": [{"devices": ["edgetpu:pci:0", "edgetpu:pci:0"]}]}
-
-        with self.assertRaises(ValidationError):
-            FrigateConfig(**(deep_merge(config, self.minimal)))
 
     def test_invalid_mqtt_config(self):
         config = {

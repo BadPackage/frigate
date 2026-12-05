@@ -1,9 +1,7 @@
 import logging
 import queue
-import threading
 import time
 from abc import ABC, abstractmethod
-from collections import deque
 from multiprocessing import Queue, Value
 from multiprocessing.synchronize import Event as MpEvent
 from typing import Any
@@ -43,7 +41,6 @@ class BaseLocalDetector(ObjectDetector):
         self,
         detector_config: BaseDetectorConfig | None = None,
         labels: str | None = None,
-        stop_event: MpEvent | None = None,
     ) -> None:
         self.fps = EventsPerSecond()
         if labels is None:
@@ -59,10 +56,6 @@ class BaseLocalDetector(ObjectDetector):
             self.dtype = InputDTypeEnum.int
 
         self.detect_api = create_detector(detector_config)
-
-        # If the detector supports stop_event, pass it
-        if hasattr(self.detect_api, "set_stop_event") and stop_event:
-            self.detect_api.set_stop_event(stop_event)
 
     def _transform_input(self, tensor_input: np.ndarray) -> np.ndarray:
         # If the detector supports input transform offloading, return the frame unmodified
@@ -102,15 +95,6 @@ class LocalObjectDetector(BaseLocalDetector):
     def detect_raw(self, tensor_input: np.ndarray) -> np.ndarray:
         tensor_input = self._transform_input(tensor_input)
         return self.detect_api.detect_raw(tensor_input=tensor_input)  # type: ignore[no-any-return]
-
-
-class AsyncLocalObjectDetector(BaseLocalDetector):
-    def async_send_input(self, tensor_input: np.ndarray, connection_id: str) -> None:
-        tensor_input = self._transform_input(tensor_input)
-        self.detect_api.send_input(connection_id, tensor_input)
-
-    def async_receive_output(self) -> Any:
-        return self.detect_api.receive_output()
 
 
 def map_input_frame(
@@ -201,129 +185,6 @@ class DetectorRunner(FrigateProcess):
         logger.info("Exited detection process...")
 
 
-class AsyncDetectorRunner(FrigateProcess):
-    def __init__(
-        self,
-        name: str,
-        detection_queue: Queue,
-        cameras: list[str],
-        avg_speed: Any,
-        start_time: Any,
-        config: FrigateConfig,
-        detector_config: BaseDetectorConfig,
-        stop_event: MpEvent,
-    ) -> None:
-        super().__init__(stop_event, PROCESS_PRIORITY_HIGH, name=name, daemon=True)
-        self.detection_queue = detection_queue
-        self.cameras = cameras
-        self.avg_speed = InferenceSpeed(avg_speed)
-        self.start_time = start_time
-        self.config = config
-        self.detector_config = detector_config
-        self.outputs: dict[str, Any] = {}
-        self._frame_manager: SharedMemoryFrameManager | None = None
-        self._publisher: ObjectDetectorPublisher | None = None
-        self._detector: AsyncLocalObjectDetector | None = None
-        self.send_times: deque[float] = deque()
-
-    def create_output_shm(self, name: str) -> None:
-        out_shm = UntrackedSharedMemory(name=f"out-{name}", create=False)
-        out_np: np.ndarray = np.ndarray((20, 6), dtype=np.float32, buffer=out_shm.buf)
-        self.outputs[name] = {"shm": out_shm, "np": out_np}
-
-    def _detect_worker(self) -> None:
-        logger.info("Starting Detect Worker Thread")
-        while not self.stop_event.is_set():
-            try:
-                connection_id = self.detection_queue.get(timeout=1)
-            except queue.Empty:
-                continue
-
-            assert self._frame_manager is not None
-            input_frame = map_input_frame(
-                self._frame_manager,
-                connection_id,
-                self.detector_config.model,  # type: ignore[arg-type]
-            )
-
-            if input_frame is None:
-                logger.warning(f"Failed to get frame {connection_id} from SHM")
-                continue
-
-            # mark start time and send to accelerator
-            self.send_times.append(time.perf_counter())
-            assert self._detector is not None
-            self._detector.async_send_input(input_frame, connection_id)
-
-    def _result_worker(self) -> None:
-        logger.info("Starting Result Worker Thread")
-        while not self.stop_event.is_set():
-            assert self._detector is not None
-            connection_id, detections = self._detector.async_receive_output()
-
-            # Handle timeout case (queue.Empty) - just continue
-            if connection_id is None:
-                continue
-
-            if not self.send_times:
-                # guard; shouldn't happen if send/recv are balanced
-                continue
-            ts = self.send_times.popleft()
-            duration = time.perf_counter() - ts
-
-            if connection_id not in self.outputs:
-                self.create_output_shm(connection_id)
-
-            # write results and publish
-            if detections is not None:
-                self.outputs[connection_id]["np"][:] = detections[:]
-            assert self._publisher is not None
-            self._publisher.publish(connection_id)
-
-            # update timers
-            self.avg_speed.update(duration)
-            self.start_time.value = 0.0
-
-    def run(self) -> None:
-        self.pre_run_setup(self.config.logger)
-
-        self._frame_manager = SharedMemoryFrameManager()
-        self._publisher = ObjectDetectorPublisher()
-        self._detector = AsyncLocalObjectDetector(
-            detector_config=self.detector_config,
-            stop_event=self.stop_event,
-        )
-
-        for name in self.cameras:
-            self.create_output_shm(name)
-
-        t_detect = threading.Thread(target=self._detect_worker, daemon=False)
-        t_result = threading.Thread(target=self._result_worker, daemon=False)
-        t_detect.start()
-        t_result.start()
-
-        try:
-            while not self.stop_event.is_set():
-                time.sleep(0.5)
-
-            logger.info(
-                "Stop event detected, waiting for detector threads to finish..."
-            )
-
-            # Wait for threads to finish processing
-            t_detect.join(timeout=5)
-            t_result.join(timeout=5)
-
-            # Shutdown the AsyncDetector
-            self._detector.detect_api.shutdown()
-
-            self._publisher.stop()
-        except Exception as e:
-            logger.error(f"Error during async detector shutdown: {e}")
-        finally:
-            logger.info("Exited Async detection process...")
-
-
 class ObjectDetectProcess:
     def __init__(
         self,
@@ -381,29 +242,16 @@ class ObjectDetectProcess:
 
         self.detection_start.value = 0.0
 
-        # Async path for MemryX and Axelera (send/receive contract)
-        if self.detector_config.type in ("memryx", "axelera"):
-            self.detect_process = AsyncDetectorRunner(
-                f"frigate.detector:{self.name}",
-                self.detection_queue,
-                self.cameras,
-                self.avg_inference_speed,
-                self.detection_start,
-                self.config,
-                self.detector_config,
-                self.stop_event,
-            )
-        else:
-            self.detect_process = DetectorRunner(
-                f"frigate.detector:{self.name}",
-                self.detection_queue,
-                self.cameras,
-                self.avg_inference_speed,
-                self.detection_start,
-                self.config,
-                self.detector_config,
-                self.stop_event,
-            )
+        self.detect_process = DetectorRunner(
+            f"frigate.detector:{self.name}",
+            self.detection_queue,
+            self.cameras,
+            self.avg_inference_speed,
+            self.detection_start,
+            self.config,
+            self.detector_config,
+            self.stop_event,
+        )
         self.detect_process.start()
 
 

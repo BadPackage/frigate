@@ -14,7 +14,6 @@ from frigate.stats.hardware import (
     HardwareStats,
     _gpu_device_nodes_exist,
     _hwaccel_hardware,
-    get_hardware_temperatures,
 )
 
 
@@ -179,28 +178,15 @@ class TestScanDetectors(HardwareStatsTestCase):
         ):
             return stats._scan_detectors()
 
-    def test_detector_mapping(self):
-        self.assertEqual(self.scan([DeviceSpec("rknn", "rknn", None)]), {"rockchip"})
+    def test_cpu_detectors_demand_no_gpu(self):
         self.assertEqual(
-            self.scan([DeviceSpec("axengine", "axengine", None)]), {"axengine"}
-        )
-        self.assertEqual(
-            self.scan([DeviceSpec("tensorrt:0", "tensorrt", "0")]), {"jetson"}
-        )
-        self.assertEqual(
-            self.scan([DeviceSpec("openvino:NPU", "openvino", "NPU")]), {"intel_npu"}
-        )
-        self.assertEqual(
-            self.scan([DeviceSpec("openvino:GPU", "openvino", "GPU")]), {"intel_gpu"}
-        )
-        self.assertEqual(
-            self.scan([DeviceSpec("openvino", "openvino", None)]), {"intel_gpu"}
+            self.scan([DeviceSpec("openvino", "openvino", None)], ("onnx:nvidia",)),
+            set(),
         )
         self.assertEqual(
             self.scan([DeviceSpec("openvino:CPU", "openvino", "CPU")]), set()
         )
         self.assertEqual(self.scan([DeviceSpec("cpu", "cpu", None)]), set())
-        self.assertEqual(self.scan([DeviceSpec("hailo", "hailo", None)]), set())
 
     def test_onnx_resolves_to_present_gpu(self):
         spec = DeviceSpec("onnx", "onnx", None)
@@ -359,20 +345,6 @@ class TestUpdateStats(HardwareStatsTestCase):
             self.run_stats(stats)
             self.assertEqual(nvidia.call_count, 2)
 
-    def test_npu_failure_latches_cooldown(self):
-        stats = self.make_stats(self.make_config())
-        stats._monitored = {"axengine": lambda: hardware._poll_axengine(stats.config)}
-
-        with patch(
-            "frigate.stats.hardware.get_axcl_npu_stats", return_value=None
-        ) as axcl:
-            all_stats = self.run_stats(stats)
-            self.assertNotIn("npu_usages", all_stats)
-            self.assertIn("axengine", stats._errors)
-
-            self.run_stats(stats)
-            axcl.assert_called_once()
-
     def test_rockchip_fills_both_buckets(self):
         stats = self.make_stats(self.make_config("preset-rk-h264"))
 
@@ -408,22 +380,3 @@ class TestUpdateStats(HardwareStatsTestCase):
         self.run_stats(stats)
 
         self.assertLess(time.monotonic() - start, 0.35)
-
-
-class TestHardwareTemperatures(unittest.TestCase):
-    @patch("frigate.stats.hardware.read_temperature", side_effect=[45.0, 55.0])
-    @patch("frigate.stats.hardware.os.listdir", return_value=["apex_1", "apex_0"])
-    @patch("frigate.stats.hardware.os.path.isdir", return_value=True)
-    def test_edgetpu_sorted_by_device(self, isdir, listdir, read):
-        self.assertEqual(get_hardware_temperatures("edgetpu"), [45.0, 55.0])
-        read.assert_any_call("/sys/class/apex/apex_0/temp")
-
-    @patch(
-        "frigate.stats.hardware.get_hailo_temps",
-        return_value={"hailo8l-1": 52.0, "hailo8l-0": 51.0},
-    )
-    def test_hailo_sorted_by_name(self, temps):
-        self.assertEqual(get_hardware_temperatures("hailo"), [51.0, 52.0])
-
-    def test_unsupported_type(self):
-        self.assertEqual(get_hardware_temperatures("rknn"), [])

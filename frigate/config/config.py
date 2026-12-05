@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import logging
@@ -43,7 +44,6 @@ from frigate.util.live_streams import (
     transcode_stream_name,
     transcode_streams,
 )
-from frigate.util.runtime_deps import sha256_of
 from frigate.util.services import auto_detect_hwaccel
 
 from .auth import AuthConfig
@@ -827,10 +827,8 @@ class FrigateConfig(FrigateBaseModel):
         model_config = model.model_dump(exclude_unset=True, warnings="none")
 
         if "path" not in model_config:
-            if detector == "cpu" or detector.endswith("_tfl"):
+            if detector == "cpu":
                 model_config["path"] = "/cpu_model.tflite"
-            elif detector == "edgetpu":
-                model_config["path"] = "/edgetpu_model.tflite"
             elif detector == "openvino":
                 for default_key, default_value in DEFAULT_MODEL.items():
                     model_config.setdefault(default_key, default_value)
@@ -935,7 +933,11 @@ class FrigateConfig(FrigateBaseModel):
 
         def file_hash(path: str) -> str | None:
             if path not in hashes:
-                hashes[path] = sha256_of(path) if os.path.isfile(path) else None
+                if os.path.isfile(path):
+                    with open(path, "rb") as f:
+                        hashes[path] = hashlib.file_digest(f, "sha256").hexdigest()
+                else:
+                    hashes[path] = None
 
             return hashes[path]
 
