@@ -7,35 +7,14 @@ variable "BASE_IMAGE" {
 variable "SLIM_BASE" {
   default = null
 }
-variable "TRT_BASE" {
-  default = null
-}
 variable "COMPUTE_LEVEL" {
   default = ""
 }
-variable "BASE_HOOK" {
-  # Ensure an up-to-date python 3.11 is available in jetson images
-  default = <<EOT
-if grep -iq \"ubuntu\" /etc/os-release; then
-  . /etc/os-release
-
-  # Add the deadsnakes PPA repository
-  echo "deb https://ppa.launchpadcontent.net/deadsnakes/ppa/ubuntu $VERSION_CODENAME main" >> /etc/apt/sources.list.d/deadsnakes.list
-  echo "deb-src https://ppa.launchpadcontent.net/deadsnakes/ppa/ubuntu $VERSION_CODENAME main" >> /etc/apt/sources.list.d/deadsnakes.list
-
-  # Add deadsnakes signing key
-  apt-key adv --keyserver keyserver.ubuntu.com --recv-keys F23C5A6CF475977595C89F51BA6932366A755776
-fi
-EOT
-}
-
 target "_build_args" {
   args = {
     BASE_IMAGE = BASE_IMAGE,
     SLIM_BASE = SLIM_BASE,
-    TRT_BASE = TRT_BASE,
-    COMPUTE_LEVEL = COMPUTE_LEVEL,
-    BASE_HOOK = BASE_HOOK
+    COMPUTE_LEVEL = COMPUTE_LEVEL
   }
   platforms = ["linux/${ARCH}"]
 }
@@ -70,15 +49,6 @@ target devcontainer {
   target = "devcontainer"
 }
 
-target "trt-deps" {
-  dockerfile = "docker/tensorrt/Dockerfile.base"
-  context = "."
-  contexts = {
-    deps = "target:deps",
-  }
-  inherits = ["_build_args"]
-}
-
 target "tensorrt" {
   dockerfile = "docker/tensorrt/Dockerfile.${ARCH}"
   context = "."
@@ -97,7 +67,6 @@ target "devcontainer-trt" {
   context = "."
   contexts = {
     wheels = "target:wheels",
-    trt-deps = "target:trt-deps",
     devcontainer = "target:devcontainer"
   }
   platforms = ["linux/amd64"]
