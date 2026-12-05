@@ -14,7 +14,7 @@ import threading
 import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Optional, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from frigate.config import FrigateConfig
 from frigate.config.camera.updater import CameraConfigUpdatePublisher
@@ -46,17 +46,17 @@ STEP_PREPARING_CLIP = "preparing_clip"
 STEP_STARTING_CAMERA = "starting_camera"
 
 
-_active_runner: Optional["DebugReplayJobRunner"] = None
+_active_runner: DebugReplayJobRunner | None = None
 _runner_lock = threading.Lock()
 
 
-def _set_active_runner(runner: Optional["DebugReplayJobRunner"]) -> None:
+def _set_active_runner(runner: DebugReplayJobRunner | None) -> None:
     global _active_runner
     with _runner_lock:
         _active_runner = runner
 
 
-def get_active_runner() -> Optional["DebugReplayJobRunner"]:
+def get_active_runner() -> DebugReplayJobRunner | None:
     with _runner_lock:
         return _active_runner
 
@@ -255,7 +255,7 @@ class DebugReplayJobRunner(threading.Thread):
         source: DebugReplaySource,
         frigate_config: FrigateConfig,
         config_publisher: CameraConfigUpdatePublisher,
-        replay_manager: "DebugReplayManager",
+        replay_manager: DebugReplayManager,
         publisher: JobStatePublisher | None = None,
     ) -> None:
         super().__init__(daemon=True, name=f"debug_replay_{job.id}")
@@ -432,7 +432,7 @@ def start_debug_replay_job(
     source: DebugReplaySource,
     frigate_config: FrigateConfig,
     config_publisher: CameraConfigUpdatePublisher,
-    replay_manager: "DebugReplayManager",
+    replay_manager: DebugReplayManager,
 ) -> str:
     """Validate, create job, start runner. Returns the job id.
 

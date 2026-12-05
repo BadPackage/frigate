@@ -135,7 +135,7 @@ def raw_transcode_streams(config: dict[str, Any]) -> dict[str, str]:
     return streams
 
 
-def generated_transcode_streams(config: "FrigateConfig") -> dict[str, str]:
+def generated_transcode_streams(config: FrigateConfig) -> dict[str, str]:
     """Build transcoded go2rtc streams for every enabled camera."""
     streams: dict[str, str] = {}
 

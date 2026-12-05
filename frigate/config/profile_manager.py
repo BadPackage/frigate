@@ -466,7 +466,7 @@ class ProfileManager:
                 raw = PERSISTENCE_FILE.read_text().strip()
                 if raw:
                     return json.loads(raw)
-        except (OSError, json.JSONDecodeError):
+        except OSError, json.JSONDecodeError:
             logger.exception("Failed to load persisted profile data")
         return {"active": None, "last_activated": {}}
 

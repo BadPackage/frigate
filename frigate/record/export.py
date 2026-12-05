@@ -881,7 +881,7 @@ class RecordingExporter(threading.Thread):
         if tz_name:
             try:
                 tz = ZoneInfo(get_normalized_tz_name(tz_name))
-            except (ValueError, ZoneInfoNotFoundError):
+            except ValueError, ZoneInfoNotFoundError:
                 tz = None
             if tz is not None:
                 return datetime.datetime.fromtimestamp(timestamp, tz=tz).strftime(
@@ -1045,7 +1045,7 @@ class RecordingExporter(threading.Thread):
         if tz_name:
             try:
                 tz = ZoneInfo(get_normalized_tz_name(tz_name))
-            except (ValueError, ZoneInfoNotFoundError):
+            except ValueError, ZoneInfoNotFoundError:
                 tz = None
         if tz is None:
             tz = datetime.UTC

@@ -51,7 +51,7 @@ def cpu_average(cpu_usages: dict[str, Any], pid: int | None) -> float | None:
 
     try:
         return float(usage["cpu_average"]) if usage else None
-    except (KeyError, TypeError, ValueError):
+    except KeyError, TypeError, ValueError:
         return None
 
 

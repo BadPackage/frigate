@@ -54,7 +54,7 @@ class ConfigSubscriber:
                 return (topic, obj)
             else:
                 return (None, None)
-        except (zmq.ZMQError, UnicodeDecodeError, UnpicklingError):
+        except zmq.ZMQError, UnicodeDecodeError, UnpicklingError:
             return (None, None)
 
     def stop(self) -> None:

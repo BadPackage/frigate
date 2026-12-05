@@ -17,7 +17,7 @@ class StatsTrackingTypes(TypedDict):
     latest_frigate_version: str
     last_updated: int
     processes: dict[str, int]
-    storage_maintainer: "StorageMaintainer | None"
+    storage_maintainer: StorageMaintainer | None
 
 
 class ModelStatusTypesEnum(str, Enum):

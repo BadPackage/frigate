@@ -169,7 +169,7 @@ def _run_vod_decode(
     skip_nonkey: bool,
     fps_rate: float | None,
     software_retry: bool,
-) -> Generator[np.ndarray, None, None]:
+) -> Generator[np.ndarray]:
     """Run one VOD decode, yielding raw frames; retry in software if empty."""
     cmd = build_vod_decode_command(
         ffmpeg_path,
@@ -241,7 +241,7 @@ def iter_vod_frames(
     *,
     skip_nonkey: bool,
     fps_rate: float | None,
-) -> Generator[np.ndarray, None, None]:
+) -> Generator[np.ndarray]:
     """Decode a VOD HLS URL and yield raw frames in order.
 
     Pair keyframe-mode output with probed keyframe PTS; pair fallback output with
@@ -351,7 +351,7 @@ def probe_video_dimensions(
     ]
     try:
         completed = sp.run(cmd, capture_output=True, text=True, timeout=30)
-    except (OSError, sp.SubprocessError):
+    except OSError, sp.SubprocessError:
         return None
 
     if completed.returncode != 0 or not completed.stdout:
@@ -372,7 +372,7 @@ def probe_video_dimensions(
     try:
         num, _, den = rate.partition("/")
         fps = float(num) / float(den) if float(den) != 0 else 0.0
-    except (ValueError, ZeroDivisionError):
+    except ValueError, ZeroDivisionError:
         fps = 0.0
 
     if width <= 0 or height <= 0:

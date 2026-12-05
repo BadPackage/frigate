@@ -115,7 +115,7 @@ def get_most_recent_preview_frame(
 
                 if timestamp <= before:
                     return os.path.join(PREVIEW_CACHE_DIR, file_name)
-            except (ValueError, IndexError):
+            except ValueError, IndexError:
                 continue
 
         return None

@@ -43,7 +43,7 @@ def _decode_thought_signature(value: Any) -> bytes | None:
     if isinstance(value, str):
         try:
             return base64.b64decode(value)
-        except (binascii.Error, ValueError):
+        except binascii.Error, ValueError:
             return None
     return None
 
@@ -63,7 +63,7 @@ def _decode_data_uri(url: str) -> tuple[str, bytes] | None:
         header, b64 = url.split(",", 1)
         mime = header[len("data:") :].split(";")[0] or "image/jpeg"
         return mime, base64.b64decode(b64)
-    except (ValueError, binascii.Error):
+    except ValueError, binascii.Error:
         return None
 
 
@@ -192,7 +192,7 @@ class GeminiClient(GenAIClient):
             if response.text is None:
                 return None
             description = response.text.strip()
-        except (ValueError, AttributeError):
+        except ValueError, AttributeError:
             # No description was generated
             return None
         return description
@@ -243,7 +243,7 @@ class GeminiClient(GenAIClient):
                 return None
 
             transcript = response.text.strip()
-        except (ValueError, AttributeError):
+        except ValueError, AttributeError:
             # No transcript was generated
             return None
 
@@ -502,7 +502,7 @@ class GeminiClient(GenAIClient):
                         if isinstance(tc_args, str):
                             try:
                                 tc_args = json.loads(tc_args)
-                            except (json.JSONDecodeError, TypeError):
+                            except json.JSONDecodeError, TypeError:
                                 tc_args = {}
                         if not isinstance(tc_args, dict):
                             tc_args = {}
@@ -716,7 +716,7 @@ class GeminiClient(GenAIClient):
         tools: list[dict[str, Any]] | None = None,
         tool_choice: str | None = "auto",
         enable_thinking: bool | None = None,
-    ) -> AsyncGenerator[tuple[str, Any], None]:
+    ) -> AsyncGenerator[tuple[str, Any]]:
         """
         Stream chat with tools; yields content deltas then final message.
 
@@ -760,7 +760,7 @@ class GeminiClient(GenAIClient):
                         if isinstance(tc_args, str):
                             try:
                                 tc_args = json.loads(tc_args)
-                            except (json.JSONDecodeError, TypeError):
+                            except json.JSONDecodeError, TypeError:
                                 tc_args = {}
                         if not isinstance(tc_args, dict):
                             tc_args = {}

@@ -96,7 +96,7 @@ class DetectConfig(FrigateBaseModel):
     )
 
     @model_validator(mode="after")
-    def validate_dimensions(self) -> "DetectConfig":
+    def validate_dimensions(self) -> DetectConfig:
         if (self.width is None) != (self.height is None):
             raise ValueError(
                 "detect -> both width and height must be specified together, or both omitted"

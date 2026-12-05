@@ -799,7 +799,7 @@ class AxeleraDetector(DetectionApi):
     ]
     runtime_manifest = AXELERA_MANIFEST
 
-    def __init__(self, detector_config: "AxeleraDetectorConfig"):
+    def __init__(self, detector_config: AxeleraDetectorConfig):
         model = detector_config.model
         if model is None:
             raise ValueError(

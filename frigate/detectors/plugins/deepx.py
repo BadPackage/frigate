@@ -496,7 +496,7 @@ def read_ppu_layout(path: str) -> PpuLayout | None:
                         try:
                             for entry in (data.get(DXNN_GRAPH_SECTION) or {}).values():
                                 nodes += _onnx_nodes(section(entry))
-                        except (OSError, ValueError, IndexError, KeyError, TypeError):
+                        except OSError, ValueError, IndexError, KeyError, TypeError:
                             nodes = []
 
                         centre_boxes = ppu_boxes_are_centres(nodes, bbox_node)

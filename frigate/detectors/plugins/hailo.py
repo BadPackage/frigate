@@ -262,7 +262,7 @@ class HailoDetector(DetectionApi):
     type_key = DETECTOR_KEY
     runtime_manifest = HAILORT_MANIFEST
 
-    def __init__(self, detector_config: "HailoDetectorConfig"):
+    def __init__(self, detector_config: HailoDetectorConfig):
         global ARCH
         self.activate_dependencies()
         ARCH = detect_hailo_arch()

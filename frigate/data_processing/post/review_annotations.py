@@ -159,7 +159,7 @@ def path_points(path_data: list[Any]) -> list[Point]:
     """Flatten path_data into (x, y, timestamp) tuples, or [] if malformed."""
     try:
         return [(p[0][0], p[0][1], p[1]) for p in path_data or []]
-    except (IndexError, TypeError):
+    except IndexError, TypeError:
         logger.debug("Malformed path_data, skipping trajectory notes")
         return []
 

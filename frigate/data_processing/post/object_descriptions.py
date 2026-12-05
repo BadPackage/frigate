@@ -38,7 +38,7 @@ class ObjectDescriptionProcessor(PostProcessorApi):
     def __init__(
         self,
         config: FrigateConfig,
-        embeddings: "Embeddings",
+        embeddings: Embeddings,
         requestor: InterProcessRequestor,
         metrics: DataProcessorMetrics,
         genai_manager: GenAIClientManager,

@@ -343,7 +343,7 @@ class OnvifController:
                     ),
                     None,
                 )
-            except (AttributeError, TypeError):
+            except AttributeError, TypeError:
                 fov_space_id = None
 
         autotracking_config = camera_config.onvif.autotracking
@@ -448,7 +448,7 @@ class OnvifController:
             # round-tripping through latin-1 -> utf-8.
             try:
                 preset_name = preset_name.encode("latin-1").decode("utf-8")
-            except (UnicodeEncodeError, UnicodeDecodeError):
+            except UnicodeEncodeError, UnicodeDecodeError:
                 pass
             cam["presets"][preset_name.lower()] = preset["token"]
 

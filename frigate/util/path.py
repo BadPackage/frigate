@@ -28,7 +28,7 @@ def sanitize_path_component(value: str | None) -> str | None:
 
     try:
         component = sanitize_filename(value)
-    except (ValidationError, ValueError):
+    except ValidationError, ValueError:
         return None
 
     if component.strip() in RELATIVE_COMPONENTS:

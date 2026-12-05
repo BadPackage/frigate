@@ -51,7 +51,7 @@ class SqliteVecQueueDatabase(SqliteQueueDatabase):
                 return (
                     regex.search(expr, item, timeout=REGEXP_TIMEOUT_SECONDS) is not None
                 )
-            except (regex.error, TimeoutError):
+            except regex.error, TimeoutError:
                 return False
 
         conn.create_function("REGEXP", 2, regexp)

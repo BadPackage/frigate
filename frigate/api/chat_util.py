@@ -26,7 +26,7 @@ VISUAL_WEIGHT = 0.65
 DESCRIPTION_WEIGHT = 0.35
 
 
-def chunk_content(content: str, chunk_size: int = 80) -> Generator[str, None, None]:
+def chunk_content(content: str, chunk_size: int = 80) -> Generator[str]:
     """Yield content in word-aware chunks for streaming."""
     if not content:
         return
@@ -66,7 +66,7 @@ def format_events_with_local_time(
                 copy_evt["start_time_local"] = format_local_time(start_ts)
             if end_ts is not None:
                 copy_evt["end_time_local"] = format_local_time(end_ts)
-        except (TypeError, ValueError, OSError):
+        except TypeError, ValueError, OSError:
             pass
         result.append(copy_evt)
     return result
@@ -118,7 +118,7 @@ def parse_iso_to_timestamp(value: str | None) -> float | None:
         s = value.replace("Z", "").strip()[:19]
         dt = datetime.strptime(s, "%Y-%m-%dT%H:%M:%S")
         return time.mktime(dt.timetuple())
-    except (ValueError, AttributeError, TypeError):
+    except ValueError, AttributeError, TypeError:
         logger.warning("Invalid timestamp format: %s", value)
         return None
 

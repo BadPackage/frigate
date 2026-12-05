@@ -67,7 +67,7 @@ class BatchExportBody(BaseModel):
     )
 
     @model_validator(mode="after")
-    def validate_case_target(self) -> "BatchExportBody":
+    def validate_case_target(self) -> BatchExportBody:
         for item in self.items:
             if item.end_time <= item.start_time:
                 raise ValueError("end_time must be after start_time")

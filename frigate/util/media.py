@@ -833,7 +833,7 @@ class MediaSyncResults:
 
 
 def write_orphan_report(
-    results: "MediaSyncResults",
+    results: MediaSyncResults,
     path: str,
     job_id: str = "",
     dry_run: bool = False,
@@ -963,7 +963,7 @@ async def get_playback_index(path: str) -> tuple[list[int] | None, float | None]
             stderr=asyncio.subprocess.DEVNULL,
         )
         stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=5)
-    except (TimeoutError, FileNotFoundError):
+    except TimeoutError, FileNotFoundError:
         if proc is not None and proc.returncode is None:
             with contextlib.suppress(ProcessLookupError):
                 proc.kill()

@@ -630,7 +630,7 @@ def reolink_detect(host: str = "", username: str = "", password: str = ""):
         )
     # an unreadable JSON body counts as a failed connection, as it did with
     # requests, whose JSON error was one of its request exceptions
-    except (httpx.HTTPError, httpx.InvalidURL, json.JSONDecodeError):
+    except httpx.HTTPError, httpx.InvalidURL, json.JSONDecodeError:
         return JSONResponse(
             content={
                 "success": False,
@@ -656,7 +656,7 @@ def _extract_fps(r_frame_rate: str) -> float | None:
     try:
         num, den = r_frame_rate.split("/")
         return round(float(num) / float(den), 2)
-    except (ValueError, ZeroDivisionError):
+    except ValueError, ZeroDivisionError:
         return None
 
 

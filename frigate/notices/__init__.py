@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_registry: "NoticeRegistry | None" = None
+_registry: NoticeRegistry | None = None
 
 # zmq sockets are not thread safe, so every thread in a process shares one
 # requestor behind a lock
@@ -27,7 +27,7 @@ _requestor: InterProcessRequestor | None = None
 _requestor_lock = threading.Lock()
 
 
-def install_registry(registry: "NoticeRegistry | None") -> None:
+def install_registry(registry: NoticeRegistry | None) -> None:
     """Send this process's notices straight to the registry.
 
     Only the main process installs one. Children start from the forkserver,

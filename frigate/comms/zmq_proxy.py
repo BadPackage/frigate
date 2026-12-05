@@ -2,7 +2,6 @@
 
 import json
 import threading
-from typing import Generic, TypeVar
 
 import zmq
 
@@ -47,10 +46,7 @@ class ZmqProxy:
         self.runner.join()
 
 
-T = TypeVar("T")
-
-
-class Publisher(Generic[T]):
+class Publisher[T]:
     """Publishes messages."""
 
     topic_base: str = ""
@@ -70,7 +66,7 @@ class Publisher(Generic[T]):
         self.context.destroy(linger=0)
 
 
-class Subscriber(Generic[T]):
+class Subscriber[T]:
     """Receives messages."""
 
     topic_base: str = ""

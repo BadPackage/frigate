@@ -454,7 +454,7 @@ class OllamaClient(GenAIClient):
                     if isinstance(args, str):
                         try:
                             args = json.loads(args)
-                        except (json.JSONDecodeError, TypeError):
+                        except json.JSONDecodeError, TypeError:
                             args = {}
                     ollama_tool_calls.append(
                         {"function": {"name": func.get("name", ""), "arguments": args}}
@@ -563,7 +563,7 @@ class OllamaClient(GenAIClient):
         tools: list[dict[str, Any]] | None = None,
         tool_choice: str | None = "auto",
         enable_thinking: bool | None = None,
-    ) -> AsyncGenerator[tuple[str, Any], None]:
+    ) -> AsyncGenerator[tuple[str, Any]]:
         """Stream chat with tools; yields content deltas then final message.
 
         When tools are provided, Ollama streaming does not include tool_calls

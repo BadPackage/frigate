@@ -1,11 +1,7 @@
 [tool.ruff]
-# The image runs Python 3.14, but py314 makes ruff format drop the parentheses
-# around multi-exception except clauses (PEP 758), and that syntax does not
-# parse on any older interpreter.
-target-version = "py313"
+target-version = "py314"
 
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F"]
-# UP043 and UP046 only restyle annotations and generics
-ignore = ["E501","E711","E712","UP031","UP032","UP042","UP043","UP046","G004"]
+ignore = ["E501","E711","E712","UP031","UP032","UP042","G004"]
 extend-select = ["I", "UP", "G", "ASYNC210", "B904"]

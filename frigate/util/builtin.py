@@ -197,7 +197,7 @@ DEFAULT_RECORD_SEGMENT_TIME = 10
 
 
 def get_record_segment_time(
-    config: "CameraConfig", stream_type: str = STREAM_TYPE_MAIN
+    config: CameraConfig, stream_type: str = STREAM_TYPE_MAIN
 ) -> int:
     """Extract -segment_time from the camera's record output args for a stream."""
     output_args = (
@@ -213,7 +213,7 @@ def get_record_segment_time(
     try:
         idx = record_args.index("-segment_time")
         return int(record_args[idx + 1])
-    except (ValueError, IndexError):
+    except ValueError, IndexError:
         return DEFAULT_RECORD_SEGMENT_TIME
 
 
@@ -279,7 +279,7 @@ def process_config_query_string(query_string: dict[str, list]) -> dict[str, Any]
             try:
                 # no need to convert if we have a mask/zone string
                 value = ast.literal_eval(value) if "," not in value else value
-            except (ValueError, SyntaxError):
+            except ValueError, SyntaxError:
                 pass
             updates[key_path_str] = value
     return updates
@@ -459,7 +459,7 @@ def empty_and_close_queue(q):
     while True:
         try:
             q.get(block=True, timeout=0.5)
-        except (queue.Empty, EOFError):
+        except queue.Empty, EOFError:
             break
         except Exception as e:
             logger.debug(f"Error while emptying queue: {e}")
