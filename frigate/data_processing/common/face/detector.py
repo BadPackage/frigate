@@ -263,7 +263,12 @@ class FaceDetector:
         if not success or not len(faces):
             return None
 
-        points = faces[0][0]
+        # OpenCV 4 returns each face's points as (1, 68, 2) and OpenCV 5 as
+        # (68, 1, 2), so flatten to one row per point before indexing
+        points = np.asarray(faces[0], dtype=np.float32).reshape(-1, 2)
+
+        if len(points) < 68:
+            return None
 
         # each eye is the mean of the 6 points around it
         return tuple(
