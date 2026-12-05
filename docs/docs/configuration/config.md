@@ -222,12 +222,12 @@ cameras:
 </TabItem>
 </ConfigTabs>
 
-### Home Assistant integrated AMD Mini PC with OpenVINO
+### Home Assistant integrated AMD Mini PC
 
 - Single camera with 720p, 5fps stream for detect
 - MQTT connected to same MQTT server as Home Assistant
 - VAAPI hardware acceleration for decoding video
-- OpenVINO detector on the CPU
+- Object detection on the CPU, with the bundled default model
 - Save all video with any detectable motion for 7 days regardless of whether any objects were detected or not
 - Continue to keep all video if it qualified as an alert or detection for 30 days
 - Save snapshots for 30 days
@@ -238,12 +238,11 @@ cameras:
 
 1. Navigate to <NavPath path="Settings > System > MQTT" /> and configure the connection to your MQTT broker
 2. Navigate to <NavPath path="Settings > Global configuration > FFmpeg" /> and set **Hardware acceleration arguments** to `VAAPI (AMD GPU)`
-3. OpenVINO is not offered in the **Hardware** dropdown, so set the model's device to `openvino:CPU` in the YAML config
-4. Navigate to <NavPath path="Settings > System > Detection models" />, open that model's **Custom Model** tab, and configure the OpenVINO model path and settings
-5. Navigate to <NavPath path="Settings > Global configuration > Recording" /> and set **Enable recording** to on, **Motion retention > Retention days** to `7`, **Alert retention > Event retention > Retention days** to `30`, **Alert retention > Event retention > Retention mode** to `motion`, **Detection retention > Event retention > Retention days** to `30`, **Detection retention > Event retention > Retention mode** to `motion`
-6. Navigate to <NavPath path="Settings > Global configuration > Snapshots" /> and set **Enable snapshots** to on, **Snapshot retention > Default retention** to `30`
-7. Navigate to <NavPath path="Settings > Global configuration > Camera management" /> and add your camera with the appropriate RTSP stream URL
-8. Navigate to <NavPath path="Settings > Camera configuration > Masks / Zones" /> to add a motion mask for the camera timestamp
+3. Navigate to <NavPath path="Settings > System > Detection models" /> and select the CPU from the **Hardware** dropdown
+4. Navigate to <NavPath path="Settings > Global configuration > Recording" /> and set **Enable recording** to on, **Motion retention > Retention days** to `7`, **Alert retention > Event retention > Retention days** to `30`, **Alert retention > Event retention > Retention mode** to `motion`, **Detection retention > Event retention > Retention days** to `30`, **Detection retention > Event retention > Retention mode** to `motion`
+5. Navigate to <NavPath path="Settings > Global configuration > Snapshots" /> and set **Enable snapshots** to on, **Snapshot retention > Default retention** to `30`
+6. Navigate to <NavPath path="Settings > Global configuration > Camera management" /> and add your camera with the appropriate RTSP stream URL
+7. Navigate to <NavPath path="Settings > Camera configuration > Masks / Zones" /> to add a motion mask for the camera timestamp
 
 </TabItem>
 <TabItem value="yaml">
@@ -259,13 +258,7 @@ ffmpeg:
 
 models:
   - devices:
-      - openvino:CPU
-    width: 300
-    height: 300
-    input_tensor: nhwc
-    input_pixel_format: bgr
-    path: /openvino-model/ssdlite_mobilenet_v2.xml
-    labelmap_path: /openvino-model/coco_91cl_bkgr.txt
+      - onnx:CPU
 
 record:
   enabled: True

@@ -240,16 +240,16 @@ cameras:
 
 **Step 4: Configure detectors**
 
-By default, Frigate will use a single OpenVINO detector running on the CPU.
+By default, Frigate runs a single detector with the bundled YOLOX nano model on the best hardware it finds: the GPU in the `-tensorrt` or `-rocm` image, otherwise the CPU (through OpenVINO on x86_64). Without a GPU, nothing needs to be configured.
 
-If you have an Nvidia or AMD GPU, the ONNX detector runs object detection on it.
+If you have an Nvidia or AMD GPU, you can run a larger model on it.
 
 <details>
   <summary>Use the ONNX detector on an Nvidia or AMD GPU</summary>
 
 :::note
 
-Use the `-tensorrt` image for an Nvidia GPU or the `-rocm` image for an AMD GPU, and pass the GPU to the container as described in the [object detectors](../configuration/object_detectors.md#onnx) docs. The ONNX detector does not ship a default model, see the [ONNX model docs](../configuration/object_detectors.md#configuration-onnx) for how to get one.
+Use the `-tensorrt` image for an Nvidia GPU or the `-rocm` image for an AMD GPU, and pass the GPU to the container as described in the [object detectors](../configuration/object_detectors.md#onnx) docs. See the [ONNX model docs](../configuration/object_detectors.md#configuration-onnx) for how to get a larger model.
 
 :::
 
@@ -288,56 +288,6 @@ cameras:
 
 </details>
 
-Without a GPU, the OpenVINO detector is the most efficient way to run object detection on the CPU.
-
-<details>
-  <summary>Use the OpenVINO detector on the CPU</summary>
-
-<ConfigTabs>
-<TabItem value="ui">
-
-1. OpenVINO is not offered in the **Hardware** dropdown, so set the model's device to `openvino:CPU` in the YAML config
-2. Navigate to <NavPath path="Settings > System > Detection models" />, open that model's **Custom Model** tab, and configure the model settings for OpenVINO:
-
-| Field                                    | Value                                      |
-| ---------------------------------------- | ------------------------------------------ |
-| **Object detection model input width**   | `300`                                      |
-| **Object detection model input height**  | `300`                                      |
-| **Model Input Tensor Shape**             | `nhwc`                                     |
-| **Model Input Pixel Color Format**       | `bgr`                                      |
-| **Custom object detector model path**    | `/openvino-model/ssdlite_mobilenet_v2.xml` |
-| **Label map for custom object detector** | `/openvino-model/coco_91cl_bkgr.txt`       |
-
-</TabItem>
-<TabItem value="yaml">
-
-```yaml {3-11}
-mqtt: ...
-
-models: # <---- add models
-  - devices:
-      - openvino:CPU # <---- use the openvino detector on the CPU
-    # We will use the default MobileNet_v2 model from OpenVINO.
-    width: 300
-    height: 300
-    input_tensor: nhwc
-    input_pixel_format: bgr
-    path: /openvino-model/ssdlite_mobilenet_v2.xml
-    labelmap_path: /openvino-model/coco_91cl_bkgr.txt
-
-cameras:
-  name_of_your_camera:
-    ffmpeg: ...
-    detect:
-      enabled: True # <---- turn on detection
-      ...
-```
-
-</TabItem>
-</ConfigTabs>
-
-</details>
-
 More details on available detectors can be found [here](../configuration/object_detectors.md).
 
 Restart Frigate and you should start seeing detections for `person`. If you want to track other objects, they can be configured in <NavPath path="Settings > Global configuration > Objects" /> or via the [configuration file reference](../configuration/advanced/reference.md).
@@ -362,7 +312,7 @@ mqtt:
 
 models:
   - devices:
-      - openvino:CPU
+      - onnx
 
 cameras:
   name_of_your_camera:

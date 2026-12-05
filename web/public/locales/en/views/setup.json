@@ -52,9 +52,7 @@
       "description": "Choose the hardware Frigate uses to detect people and objects.",
       "detecting": "Checking for detection hardware...",
       "probeFailed": "Hardware detection is unavailable. You can configure detection later in Settings.",
-      "recommended": "Recommended",
-      "modelRequired": "{{name}} needs a detection model before it can run. Finish setup and add one under Settings > Detection models.",
-      "continueWithout": "Continue without detection"
+      "recommended": "Recommended"
     },
     "recording": {
       "title": "Recordings",

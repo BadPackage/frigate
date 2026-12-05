@@ -140,9 +140,15 @@ ONNX Runtime CUDA errors. `999` (`cudaErrorUnknown`) is a general, unrecoverable
 
 </FaqItem>
 
-<FaqItem id="openvino-no-supported-devices" question="Can't get OPTIMIZATION_CAPABILITIES property as no supported devices found">
+<FaqItem id="only-onnx-models" question="Model uses a .tflite or .xml file, but only ONNX models are supported">
 
-OpenVINO could not find the configured device. Frigate does not ship the Intel GPU or NPU drivers, so OpenVINO can only use the CPU. Set the model's device to `openvino:CPU` (or `openvino`), or use the [ONNX detector](/configuration/object_detectors#onnx) with an Nvidia or AMD GPU.
+Object detection runs every model with ONNX Runtime, so TensorFlow Lite (`.tflite`) and OpenVINO IR (`.xml`) models can no longer be used. Convert the model to ONNX, or remove the model's `path` to run the bundled default model. Configs that used the default CPU or OpenVINO model are moved to the new default model automatically. See [Object Detectors](/configuration/object_detectors).
+
+</FaqItem>
+
+<FaqItem id="device-not-available" question="Device ... is not available, running on CPU instead">
+
+The model's device names hardware that this image or host can't provide, such as `onnx:0` without a GPU passed to the container or in the standard image, or `onnx:Tensorrt` outside the `-tensorrt` image, so detection fell back to the CPU. Check that the right image is used and the GPU is passed through. See [Object Detectors](/configuration/object_detectors#configuring-models-and-hardware).
 
 </FaqItem>
 
