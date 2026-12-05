@@ -5,7 +5,7 @@ import time
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
-from functools import cache, partial
+from functools import partial
 from glob import glob
 from typing import Any
 
@@ -20,12 +20,7 @@ from frigate.detectors.hardware import DEV_ROOT, hardware_prober
 from frigate.util.services import (
     get_amd_gpu_stats,
     get_cpu_stats,
-    get_intel_gpu_stats,
-    get_jetson_stats,
     get_nvidia_gpu_stats,
-    get_rockchip_gpu_stats,
-    get_rockchip_npu_stats,
-    is_vaapi_amd_driver,
 )
 
 logger = logging.getLogger(__name__)
@@ -36,26 +31,16 @@ POLL_TIMEOUT_SECONDS = 10
 # hardware names polled here, in the order used to resolve a generic GPU demand
 GPU_HARDWARE_KEYS = {
     "onnx:nvidia": "nvidia",
-    "tensorrt": "jetson",
     "onnx:amd": "amd_gpu",
-    "openvino:GPU": "intel_gpu",
-    "rknn": "rockchip",
 }
 
 
 @dataclass
 class HardwarePollResult:
-    """Usage entries from one hardware poll, split by stats bucket."""
+    """Usage entries from one hardware poll."""
 
     gpu: dict[str, dict[str, Any]] = field(default_factory=dict)
-    npu: dict[str, dict[str, Any]] = field(default_factory=dict)
     ok: bool = True
-
-
-@cache
-def _is_amd_vaapi() -> bool:
-    """Cached vaapi driver check, the driver cannot change at runtime."""
-    return is_vaapi_amd_driver()
 
 
 def _present_hardware() -> set[str]:
@@ -71,7 +56,7 @@ def _gpu_device_nodes_exist(name: str) -> bool:
     """
     if name == "nvidia":
         return bool(glob(f"{DEV_ROOT}/nvidia*"))
-    elif name in ("amd_gpu", "intel_gpu"):
+    elif name == "amd_gpu":
         return bool(glob(f"{DEV_ROOT}/dri/*"))
 
     return True
@@ -111,34 +96,6 @@ def _poll_nvidia(config: FrigateConfig) -> HardwarePollResult:
     return HardwarePollResult(gpu=gpu)
 
 
-def _poll_jetson(config: FrigateConfig) -> HardwarePollResult:
-    jetson_usage = get_jetson_stats()
-
-    if not jetson_usage:
-        return HardwarePollResult(
-            gpu={"jetson-gpu": {"vendor": "nvidia", "gpu": "", "mem": ""}}, ok=False
-        )
-
-    return HardwarePollResult(gpu={"jetson-gpu": {"vendor": "nvidia", **jetson_usage}})
-
-
-def _poll_intel_gpu(config: FrigateConfig) -> HardwarePollResult:
-    intel_usage = get_intel_gpu_stats(config.telemetry.stats.intel_gpu_device)
-
-    if not intel_usage:
-        return HardwarePollResult(
-            gpu={"intel-gpu": {"vendor": "intel", "gpu": "", "mem": ""}}, ok=False
-        )
-
-    gpu: dict[str, dict[str, Any]] = {}
-
-    for entry in intel_usage.values():
-        name = entry.pop("name")
-        gpu[name] = entry
-
-    return HardwarePollResult(gpu=gpu)
-
-
 def _poll_amd_gpu(config: FrigateConfig) -> HardwarePollResult:
     amd_usage = get_amd_gpu_stats()
 
@@ -150,36 +107,9 @@ def _poll_amd_gpu(config: FrigateConfig) -> HardwarePollResult:
     return HardwarePollResult(gpu={"amd-vaapi": {"vendor": "amd", **amd_usage}})
 
 
-def _poll_rockchip(config: FrigateConfig) -> HardwarePollResult:
-    result = HardwarePollResult()
-    rga_usage = get_rockchip_gpu_stats()
-
-    if rga_usage:
-        result.gpu["rockchip"] = {"vendor": "rockchip", **rga_usage}
-
-    npu_usage = get_rockchip_npu_stats()
-
-    if npu_usage:
-        result.npu["rockchip"] = npu_usage
-
-    result.ok = bool(rga_usage or npu_usage)
-    return result
-
-
-def _poll_rpi(config: FrigateConfig) -> HardwarePollResult:
-    # RPi v4l2m2m is currently not able to get usage stats
-    return HardwarePollResult(
-        gpu={"rpi-v4l2m2m": {"vendor": "rpi", "gpu": "", "mem": ""}}
-    )
-
-
 POLLERS: dict[str, Callable[[FrigateConfig], HardwarePollResult]] = {
     "nvidia": _poll_nvidia,
-    "jetson": _poll_jetson,
-    "intel_gpu": _poll_intel_gpu,
     "amd_gpu": _poll_amd_gpu,
-    "rockchip": _poll_rockchip,
-    "rpi": _poll_rpi,
 }
 
 
@@ -187,18 +117,9 @@ def _hwaccel_hardware(args: str) -> str | None:
     """Map an ffmpeg hwaccel arg string (preset or raw args) to a hardware name."""
     if "cuvid" in args or "nvidia" in args:
         return "nvidia"
-    elif "nvmpi" in args or "jetson" in args:
-        return "jetson"
-    elif "qsv" in args:
-        return "intel_gpu"
-    elif FFMPEG_HWACCEL_AMF in args or "amf" in args:
+    elif FFMPEG_HWACCEL_AMF in args or "amf" in args or "vaapi" in args:
+        # AMD is the only vaapi driver this image ships
         return "amd_gpu"
-    elif "vaapi" in args:
-        return "amd_gpu" if _is_amd_vaapi() else "intel_gpu"
-    elif "preset-rk" in args or "rkmpp" in args:
-        return "rockchip"
-    elif "v4l2m2m" in args or "rpi" in args:
-        return "rpi"
     elif FFMPEG_HWACCEL_VULKAN in args or "vulkan" in args:
         # vulkan is vendor neutral, attribute it to whichever GPU is present
         return _present_gpu()
@@ -249,9 +170,6 @@ class HardwareStats:
         monitored: dict[str, Callable[[], HardwarePollResult]] = {}
 
         for name in sorted(names):
-            if name == "intel_gpu" and not self.config.telemetry.stats.intel_gpu_stats:
-                continue
-
             if name == "amd_gpu" and not self.config.telemetry.stats.amd_gpu_stats:
                 continue
 
@@ -284,7 +202,6 @@ class HardwareStats:
         done, _ = wait(futures, timeout=POLL_TIMEOUT_SECONDS)
 
         gpu_usages: dict[str, dict[str, Any]] = {}
-        npu_usages: dict[str, dict[str, Any]] = {}
 
         for future, name in hardware_futures.items():
             if future not in done:
@@ -300,16 +217,12 @@ class HardwareStats:
                 continue
 
             gpu_usages.update(result.gpu)
-            npu_usages.update(result.npu)
 
             if not result.ok:
                 self._errors[name] = time.monotonic()
 
         if gpu_usages:
             all_stats["gpu_usages"] = gpu_usages
-
-        if npu_usages:
-            all_stats["npu_usages"] = npu_usages
 
         if cpu_future in done:
             try:

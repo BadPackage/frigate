@@ -33,11 +33,11 @@ class TestResolveMotionDecodeArgs(unittest.TestCase):
         self.assertIn("vaapi", args)
 
     def test_non_nv12_preset_falls_back_to_software(self):
-        # rkmpp produces drm_prime surfaces that do not download to nv12, so it
-        # must resolve to software decode (empty args) rather than risk corrupt
+        # vulkan produces surfaces that do not download to nv12, so it must
+        # resolve to software decode (empty args) rather than risk corrupt
         # frames.
         self.assertEqual(
-            resolve_motion_decode_args(_fake_camera_config("preset-rkmpp")), []
+            resolve_motion_decode_args(_fake_camera_config("preset-vulkan")), []
         )
 
     def test_custom_args_fall_back_to_software(self):
@@ -55,13 +55,6 @@ class TestResolveMotionDecodeArgs(unittest.TestCase):
         args = resolve_motion_decode_args(_fake_camera_config("preset-nvidia-h264"))
         self.assertIn("-hwaccel_output_format", args)
         self.assertIn("cuda", args)
-
-    def test_software_only_preset_falls_back_to_software(self):
-        # A preset with no -hwaccel_output_format (decoder-based, no GPU surface)
-        # cannot use the nv12 download step, so it decodes in software.
-        self.assertEqual(
-            resolve_motion_decode_args(_fake_camera_config("preset-rpi-64-h264")), []
-        )
 
 
 class TestKeyframeEligibility(unittest.TestCase):
