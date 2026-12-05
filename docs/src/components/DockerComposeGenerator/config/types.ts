@@ -36,16 +36,16 @@ export interface NvidiaDeployConfig {
 
 /** Full device type definition */
 export interface DeviceConfig {
-  /** Unique identifier, e.g. "intel" */
+  /** Unique identifier, e.g. "stable-rocm" */
   id: string;
-  /** Display name, e.g. "Intel GPU" */
+  /** Display name, e.g. "AMD GPU" */
   name: string;
   /** Short description */
   description: string;
   /**
    * Icon for the device card. Supports:
    * - Emoji string (e.g. "🖥️")
-   * - Image URL or static path (e.g. "/img/intel.svg", "https://example.com/icon.png")
+   * - Image URL or static path (e.g. "/img/amd.svg", "https://example.com/icon.png")
    * - Inline SVG markup (e.g. "<svg>...</svg>")
    */
   icon: string;
@@ -98,10 +98,6 @@ export interface DeviceConfig {
   env?: Record<string, string>;
   /** NVIDIA deploy config (only for tensorrt) */
   nvidiaDeploy?: NvidiaDeployConfig;
-  /** Runtime setting, e.g. "nvidia" for Jetson */
-  runtime?: string;
-  /** Extra hosts entries, e.g. "host.docker.internal:host-gateway" */
-  extraHosts?: string[];
   /** Security options, e.g. ["apparmor=unconfined"] */
   securityOpt?: string[];
   /** Set only when this device type cannot work without full privileged mode */
@@ -114,7 +110,7 @@ export interface DeviceConfig {
 
 /** Generic hardware acceleration option definition */
 export interface HardwareOption {
-  /** Unique identifier, e.g. "usbCoral" */
+  /** Unique identifier, e.g. "gpu" */
   id: string;
   /** Display label */
   label: string;

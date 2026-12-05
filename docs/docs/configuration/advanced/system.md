@@ -93,7 +93,7 @@ Names prefixed with `FRIGATE_` can also be referenced elsewhere in your configur
 
 ```yaml
 environment_vars:
-  LIBVA_DRIVER_NAME: i965
+  LIBVA_DRIVER_NAME: radeonsi
 ```
 
 </TabItem>

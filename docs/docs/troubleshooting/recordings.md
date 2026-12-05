@@ -395,7 +395,7 @@ On the host machine, check `dmesg` for GPU-related errors:
 dmesg | grep -i -E "gpu|drm|reset|hang"
 ```
 
-Messages like `trying reset from guc_exec_queue_timedout_job` or similar GPU reset/hang messages indicate a driver or hardware issue. Ensure your kernel and GPU drivers (especially Intel) are up to date.
+GPU reset or hang messages (for example `amdgpu: GPU reset begin!`) indicate a driver or hardware issue. Ensure your kernel and GPU drivers are up to date.
 
 #### Step 6: Verify go2rtc stream configuration
 

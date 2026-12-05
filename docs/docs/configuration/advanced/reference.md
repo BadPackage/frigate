@@ -149,7 +149,7 @@ auth:
       - back_yard
 
 # Optional: object detection models. Defaults to a single model on a CPU detector.
-# NOTE: The default values are for the EdgeTPU detector.
+# NOTE: The default values are for the CPU detector.
 # Other detectors will require the model config to be set.
 models:
     # Optional: the camera environment this model is for (default: shown below)
@@ -164,9 +164,9 @@ models:
     # devices must use the same detector. Listing the same device more than once
     # runs additional inference processes on it.
     devices:
-      - edgetpu:pci:0
+      - cpu
     # Required: path to the model (default: automatic based on detector)
-    path: /edgetpu_model.tflite
+    path: /cpu_model.tflite
     # Required: path to the labelmap (default: shown below)
     labelmap_path: /labelmap.txt
     # Required: Object detection model input width (default: shown below)
@@ -183,7 +183,7 @@ models:
     # Valid values are float, float_denorm, or int (default: shown below)
     input_dtype: int
     # Required: Object detection model architecture, used by detectors that support more
-    # than one model type (openvino, onnx, rknn, memryx, axengine, synaptics, and others)
+    # than one model type (openvino, onnx, and others)
     # Valid values are ssd, yolox, yolonas, yolo-generic, rfdetr, dfine (default: shown below)
     model_type: ssd
     # Required: Label name modifications. These are merged into the standard labelmap.
@@ -240,7 +240,7 @@ logger:
 
 # Optional: set environment variables
 environment_vars:
-  LIBVA_DRIVER_NAME: i965
+  LIBVA_DRIVER_NAME: radeonsi
 
 # Optional: birdseye configuration
 # NOTE: Can (enabled, mode) be overridden at the camera level
@@ -1229,10 +1229,6 @@ telemetry:
   stats:
     # Optional: Enable AMD GPU stats (default: shown below)
     amd_gpu_stats: True
-    # Optional: Enable Intel GPU stats (default: shown below)
-    intel_gpu_stats: True
-    # Optional: Treat GPU as SR-IOV to fix GPU stats (default: shown below)
-    intel_gpu_device: None
     # Optional: Enable network bandwidth stats monitoring for camera ffmpeg processes, go2rtc, and object detectors. (default: shown below)
     # NOTE: The container must either be privileged or have cap_net_admin, cap_net_raw capabilities enabled.
     network_bandwidth: False

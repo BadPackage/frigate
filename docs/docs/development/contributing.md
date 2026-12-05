@@ -35,13 +35,7 @@ Fork [blakeblackshear/frigate-hass-integration](https://github.com/blakeblackshe
 
 - GNU make
 - Docker (including buildx plugin)
-- An extra detector (Coral, OpenVINO, etc.) is optional but recommended to simulate real world performance.
-
-:::note
-
-A Coral device can only be used by a single process at a time, so an extra Coral device is recommended if using a coral for development purposes.
-
-:::
+- A GPU detector (Nvidia or AMD) is optional but recommended to simulate real world performance.
 
 ### Setup
 
@@ -79,7 +73,7 @@ Create and place these files in a `debug` folder in the root of the repo. This i
 
 VS Code will start the Docker Compose file for you and open a terminal window connected to `frigate-dev`.
 
-- Depending on what hardware you're developing on, you may need to amend `docker-compose.yml` in the project root to pass through a USB Coral or GPU for hardware acceleration.
+- Depending on what hardware you're developing on, you may need to amend `docker-compose.yml` in the project root to pass through a GPU for hardware acceleration.
 - Run `python3 -m frigate` to start the backend.
 - In a separate terminal window inside VS Code, change into the `web` directory and run `npm install && npm run dev` to start the frontend.
 
@@ -101,36 +95,16 @@ python3 -u -m frigate.test
 
 The following commands are used inside the container to ensure hardware acceleration is working properly.
 
-**Raspberry Pi (64bit)**
-
-This should show less than 50% CPU in top, and ~80% CPU without `-c:v h264_v4l2m2m`.
-
-```shell
-ffmpeg -c:v h264_v4l2m2m -re -stream_loop -1 -i https://streams.videolan.org/ffmpeg/incoming/720p60.mp4 -f rawvideo -pix_fmt yuv420p pipe: > /dev/null
-```
-
 **NVIDIA GPU**
 
 ```shell
 ffmpeg -c:v h264_cuvid -re -stream_loop -1 -i https://streams.videolan.org/ffmpeg/incoming/720p60.mp4 -f rawvideo -pix_fmt yuv420p pipe: > /dev/null
 ```
 
-**NVIDIA Jetson**
-
-```shell
-ffmpeg -c:v h264_nvmpi -re -stream_loop -1 -i https://streams.videolan.org/ffmpeg/incoming/720p60.mp4 -f rawvideo -pix_fmt yuv420p pipe: > /dev/null
-```
-
 **VAAPI**
 
 ```shell
 ffmpeg -hwaccel vaapi -hwaccel_device /dev/dri/renderD128 -hwaccel_output_format yuv420p -re -stream_loop -1 -i https://streams.videolan.org/ffmpeg/incoming/720p60.mp4 -f rawvideo -pix_fmt yuv420p pipe: > /dev/null
-```
-
-**QSV**
-
-```shell
-ffmpeg -c:v h264_qsv -re -stream_loop -1 -i https://streams.videolan.org/ffmpeg/incoming/720p60.mp4 -f rawvideo -pix_fmt yuv420p pipe: > /dev/null
 ```
 
 ### Submitting a pull request

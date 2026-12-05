@@ -176,24 +176,6 @@ function buildDeploy(device: DeviceConfig, input: GeneratorInput): string[] {
   return [];
 }
 
-function buildRuntime(device: DeviceConfig): string[] {
-  if (device.runtime) {
-    return [`    runtime: ${device.runtime}`];
-  }
-  return [];
-}
-
-function buildExtraHosts(device: DeviceConfig): string[] {
-  if (!device.extraHosts?.length) return [];
-  return [
-    "    extra_hosts:",
-    ...device.extraHosts.map(
-      (h, i) =>
-        `      - "${h}"${i === 0 ? " # Required to talk to the NPU detector" : ""}`
-    ),
-  ];
-}
-
 function buildSecurityOpt(device: DeviceConfig): string[] {
   // no-new-privileges is the baseline for every setup; device-specific entries
   // are appended so only one security_opt key is ever emitted
@@ -259,9 +241,7 @@ export function generateDockerCompose(input: GeneratorInput): string {
     "    stop_grace_period: 30s # Allow enough time to shut down the various services",
     ...buildImage(device),
     `    shm_size: "${input.shmSize || "512mb"}" # Update for your cameras based on SHM calculation`,
-    ...buildRuntime(device),
     ...buildDeploy(device, input),
-    ...buildExtraHosts(device),
     ...buildSecurityOpt(device),
     ...buildDevices(device, hwDevices),
     ...buildVolumes(device, hwVolumes, input.configPath, input.mediaPath),
