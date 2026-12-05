@@ -24,7 +24,14 @@ from frigate.models import Event
 
 
 def _run(coro):
-    return asyncio.new_event_loop().run_until_complete(coro)
+    # closed here so the loop is not left for garbage collection at exit,
+    # where closing it can fail on an already closed self pipe
+    loop = asyncio.new_event_loop()
+
+    try:
+        return loop.run_until_complete(coro)
+    finally:
+        loop.close()
 
 
 class TestDistanceToScore(unittest.TestCase):

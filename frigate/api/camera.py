@@ -10,7 +10,6 @@ from typing import Any
 from urllib.parse import quote_plus
 
 import httpx
-import requests
 from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import JSONResponse
 from filelock import FileLock, Timeout
@@ -104,10 +103,13 @@ def _clean_stream(request: Request, stream: dict[str, Any]) -> dict[str, Any]:
 async def go2rtc_streams(request: Request):
     try:
         r = await asyncio.to_thread(
-            requests.get, "http://127.0.0.1:1984/api/streams", timeout=10
+            httpx.get,
+            "http://127.0.0.1:1984/api/streams",
+            timeout=10,
+            follow_redirects=True,
         )
         r.raise_for_status()
-    except requests.RequestException as e:
+    except httpx.HTTPError as e:
         logger.error("Failed to fetch streams from go2rtc: %s", e)
         return JSONResponse(
             content=({"success": False, "message": "Error fetching stream data"}),
@@ -145,7 +147,7 @@ async def go2rtc_streams(request: Request):
 )
 def go2rtc_camera_stream(request: Request, stream_name: str):
     try:
-        r = requests.get(
+        r = httpx.get(
             "http://127.0.0.1:1984/api/streams",
             params={
                 "src": stream_name,
@@ -155,10 +157,11 @@ def go2rtc_camera_stream(request: Request, stream_name: str):
             },
             # go2rtc probes each source in turn, so one unresponsive source
             # can take 10s or more
-            timeout=(2, 35),
+            timeout=httpx.Timeout(35, connect=2),
+            follow_redirects=True,
         )
         r.raise_for_status()
-    except requests.RequestException as e:
+    except httpx.HTTPError as e:
         camera_config = request.app.frigate_config.cameras.get(stream_name)
 
         if camera_config is None:
@@ -218,12 +221,13 @@ def go2rtc_add_stream(request: Request, stream_name: str, src: str = ""):
 
             params["src"] = resolved_src
 
-        r = requests.put(
+        r = httpx.put(
             "http://127.0.0.1:1984/api/streams",
             params=params,
             timeout=10,
+            follow_redirects=True,
         )
-        if not r.ok:
+        if r.is_error:
             logger.error(f"Failed to add go2rtc stream {stream_name}: {r.text}")
             return JSONResponse(
                 content=(
@@ -234,7 +238,7 @@ def go2rtc_add_stream(request: Request, stream_name: str, src: str = ""):
         return JSONResponse(
             content={"success": True, "message": "Stream added successfully"}
         )
-    except requests.RequestException as e:
+    except httpx.HTTPError as e:
         logger.error(f"Error communicating with go2rtc: {e}")
         return JSONResponse(
             content=(
@@ -253,12 +257,13 @@ def go2rtc_add_stream(request: Request, stream_name: str, src: str = ""):
 def go2rtc_delete_stream(stream_name: str):
     """Delete a go2rtc stream."""
     try:
-        r = requests.delete(
+        r = httpx.delete(
             "http://127.0.0.1:1984/api/streams",
             params={"src": stream_name},
             timeout=10,
+            follow_redirects=True,
         )
-        if not r.ok:
+        if r.is_error:
             logger.error(f"Failed to delete go2rtc stream {stream_name}: {r.text}")
             return JSONResponse(
                 content=(
@@ -269,7 +274,7 @@ def go2rtc_delete_stream(stream_name: str):
         return JSONResponse(
             content={"success": True, "message": "Stream deleted successfully"}
         )
-    except requests.RequestException as e:
+    except httpx.HTTPError as e:
         logger.error(f"Error communicating with go2rtc: {e}")
         return JSONResponse(
             content=(
@@ -559,9 +564,9 @@ def reolink_detect(host: str = "", username: str = "", password: str = ""):
         encoded_password = quote_plus(password)
         api_url = f"http://{host}/api.cgi?cmd=GetEnc&user={encoded_user}&password={encoded_password}"
 
-        response = requests.get(api_url, timeout=5)
+        response = httpx.get(api_url, timeout=5, follow_redirects=True)
 
-        if not response.ok:
+        if response.is_error:
             return JSONResponse(
                 content={
                     "success": False,
@@ -615,7 +620,7 @@ def reolink_detect(host: str = "", username: str = "", password: str = ""):
             }
         )
 
-    except requests.exceptions.Timeout:
+    except httpx.TimeoutException:
         return JSONResponse(
             content={
                 "success": False,
@@ -623,7 +628,9 @@ def reolink_detect(host: str = "", username: str = "", password: str = ""):
                 "message": "Connection timeout - camera did not respond",
             }
         )
-    except requests.exceptions.RequestException:
+    # an unreadable JSON body counts as a failed connection, as it did with
+    # requests, whose JSON error was one of its request exceptions
+    except (httpx.HTTPError, httpx.InvalidURL, json.JSONDecodeError):
         return JSONResponse(
             content={
                 "success": False,
@@ -1397,10 +1404,11 @@ async def delete_camera(
     # Best-effort go2rtc stream removal
     try:
         await asyncio.to_thread(
-            requests.delete,
+            httpx.delete,
             "http://127.0.0.1:1984/api/streams",
             params={"src": camera_name},
             timeout=5,
+            follow_redirects=True,
         )
     except Exception:
         logger.debug("Failed to remove go2rtc stream for %s", camera_name)

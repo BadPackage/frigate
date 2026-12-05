@@ -389,10 +389,12 @@ class TestGo2rtcStreamAccess(BaseTestHttp):
         """When GO2RTC_ALLOW_ARBITRARY_EXEC is set, the API must defer to operator
         intent and forward the request to go2rtc instead of short-circuiting with 400."""
         app = self._make_app(_MULTI_CAMERA_CONFIG)
-        mock_response = type("R", (), {"ok": True, "status_code": 200, "text": "ok"})()
+        mock_response = type(
+            "R", (), {"is_error": False, "status_code": 200, "text": "ok"}
+        )()
         with patch("frigate.util.services._GO2RTC_ARBITRARY_EXEC_ENV", "true"):
             with patch(
-                "frigate.api.camera.requests.put", return_value=mock_response
+                "frigate.api.camera.httpx.put", return_value=mock_response
             ) as mock_put:
                 with AuthTestClient(app) as client:
                     resp = client.put("/go2rtc/streams/legit?src=exec:/tmp/something")
@@ -409,7 +411,7 @@ class TestGo2rtcStreamAccess(BaseTestHttp):
         unlock restricted sources."""
         app = self._make_app(_MULTI_CAMERA_CONFIG)
         with patch.dict(os.environ, {"GO2RTC_ALLOW_ARBITRARY_EXEC": "true"}):
-            with patch("frigate.api.camera.requests.put") as mock_put:
+            with patch("frigate.api.camera.httpx.put") as mock_put:
                 with AuthTestClient(app) as client:
                     resp = client.put("/go2rtc/streams/legit?src=exec:/tmp/something")
         # A live go2rtc would also answer 400, so assert on the forward.
@@ -421,7 +423,7 @@ class TestGo2rtcStreamAccess(BaseTestHttp):
         """PUT /go2rtc/streams must reject ffmpeg: sources whose parameters can
         inject arbitrary ffmpeg arguments, since go2rtc expands them to exec:"""
         app = self._make_app(_MULTI_CAMERA_CONFIG)
-        with patch("frigate.api.camera.requests.put") as mock_put:
+        with patch("frigate.api.camera.httpx.put") as mock_put:
             with AuthTestClient(app) as client:
                 for src in (
                     # shape of the source in GHSA-qjjw-3v66-279f
@@ -449,9 +451,11 @@ class TestGo2rtcStreamAccess(BaseTestHttp):
         """ffmpeg: sources built by the UI and shown in the docs must still be
         forwarded to go2rtc"""
         app = self._make_app(_MULTI_CAMERA_CONFIG)
-        mock_response = type("R", (), {"ok": True, "status_code": 200, "text": "ok"})()
+        mock_response = type(
+            "R", (), {"is_error": False, "status_code": 200, "text": "ok"}
+        )()
         with patch(
-            "frigate.api.camera.requests.put", return_value=mock_response
+            "frigate.api.camera.httpx.put", return_value=mock_response
         ) as mock_put:
             with AuthTestClient(app) as client:
                 for src in (
@@ -475,10 +479,12 @@ class TestGo2rtcStreamAccess(BaseTestHttp):
     def test_add_stream_allows_ffmpeg_injection_when_override_set(self):
         """GO2RTC_ALLOW_ARBITRARY_EXEC also lifts the ffmpeg: parameter check"""
         app = self._make_app(_MULTI_CAMERA_CONFIG)
-        mock_response = type("R", (), {"ok": True, "status_code": 200, "text": "ok"})()
+        mock_response = type(
+            "R", (), {"is_error": False, "status_code": 200, "text": "ok"}
+        )()
         with patch("frigate.util.services._GO2RTC_ARBITRARY_EXEC_ENV", "true"):
             with patch(
-                "frigate.api.camera.requests.put", return_value=mock_response
+                "frigate.api.camera.httpx.put", return_value=mock_response
             ) as mock_put:
                 with AuthTestClient(app) as client:
                     resp = client.put(

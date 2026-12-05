@@ -26,6 +26,7 @@ tzdata == 2026.6
 pyzmq == 27.3.*
 ruamel.yaml == 0.19.*
 tzlocal == 5.4.5
+httpx == 0.29.*
 requests == 2.34.*
 types-requests == 2.33.*
 norfair == 2.3.*

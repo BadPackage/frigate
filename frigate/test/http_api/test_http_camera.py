@@ -87,7 +87,7 @@ class TestDeleteCameraRuntimeConfig(BaseTestHttp):
 
         return app, mock_publisher
 
-    @patch("frigate.api.camera.requests.delete")
+    @patch("frigate.api.camera.httpx.delete")
     @patch("frigate.api.camera.cleanup_camera_files")
     @patch("frigate.api.camera.cleanup_camera_db")
     @patch("frigate.api.camera.find_config_file")

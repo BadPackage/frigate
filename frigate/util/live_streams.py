@@ -5,7 +5,7 @@ import re
 import time
 from typing import TYPE_CHECKING, Any
 
-import requests
+import httpx
 
 if TYPE_CHECKING:
     from frigate.config import FrigateConfig
@@ -156,14 +156,18 @@ def generated_transcode_streams(config: "FrigateConfig") -> dict[str, str]:
 
 def _go2rtc_streams_call(method: str, name: str, params: dict[str, str]) -> bool:
     try:
-        response = requests.request(
-            method, f"{GO2RTC_API}/streams", params=params, timeout=5
+        response = httpx.request(
+            method,
+            f"{GO2RTC_API}/streams",
+            params=params,
+            timeout=5,
+            follow_redirects=True,
         )
-    except requests.RequestException as e:
+    except httpx.HTTPError as e:
         logger.error("Failed to sync go2rtc stream %s: %s", name, e)
         return False
 
-    if not response.ok:
+    if response.is_error:
         logger.error("Failed to sync go2rtc stream %s: %s", name, response.text)
         return False
 
@@ -200,16 +204,17 @@ def measure_stream_bitrate(
     counted = 0
 
     try:
-        with requests.get(
+        with httpx.stream(
+            "GET",
             f"{GO2RTC_API}/stream.mp4",
             params={"src": name},
-            stream=True,
             timeout=5,
+            follow_redirects=True,
         ) as response:
-            if not response.ok:
+            if response.is_error:
                 return None
 
-            for chunk in response.iter_content(chunk_size=16384):
+            for chunk in response.iter_bytes(chunk_size=16384):
                 now = time.monotonic()
 
                 if first is None:
@@ -226,7 +231,7 @@ def measure_stream_bitrate(
 
                 if now - start >= duration:
                     break
-    except requests.RequestException as e:
+    except httpx.HTTPError as e:
         logger.warning("Failed to measure go2rtc stream %s: %s", name, e)
         return None
 

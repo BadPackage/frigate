@@ -20,7 +20,6 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
-import requests
 
 from frigate.config import GenAIConfig, GenAIProviderEnum
 from frigate.genai import PROVIDERS, load_providers
@@ -1125,9 +1124,7 @@ class TestLlamaCppProvider(unittest.TestCase):
     def test_image_token_probe_failure_is_not_cached(self):
         client = self._client()
 
-        with patch.object(
-            client, "_post", side_effect=requests.exceptions.ConnectionError("down")
-        ):
+        with patch.object(client, "_post", side_effect=httpx.ConnectError("down")):
             self.assertEqual(client.estimate_image_tokens(250, 100), 20)
 
         self.assertEqual(client._image_token_cache, {})
@@ -1136,7 +1133,11 @@ class TestLlamaCppProvider(unittest.TestCase):
     def test_embed_request_error_returns_empty(self):
         client = self._client()
         response = MagicMock()
-        response.raise_for_status.side_effect = requests.exceptions.HTTPError("400")
+        response.raise_for_status.side_effect = httpx.HTTPStatusError(
+            "400",
+            request=httpx.Request("POST", "http://localhost:9999/v1/embeddings"),
+            response=httpx.Response(400),
+        )
 
         with patch.object(client, "_post", return_value=response):
             self.assertEqual(client.embed(texts=["a"]), [])

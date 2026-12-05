@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, Mock, patch
 
-import requests
+import httpx
 import ruamel.yaml
 from fastapi import Request
 
@@ -236,8 +236,8 @@ class TestAuthInternalPort(BaseTestHttp):
             os.unlink(config_path)
 
     @patch(
-        "frigate.api.auth.requests.get",
-        side_effect=requests.ConnectionError("go2rtc unavailable"),
+        "frigate.api.auth.httpx.get",
+        side_effect=httpx.ConnectError("go2rtc unavailable"),
     )
     def test_internal_port_rejects_unknown_go2rtc_src(self, _mock_get):
         app = self._create_app()
@@ -281,8 +281,8 @@ class TestAuthInternalPort(BaseTestHttp):
                 self.assertEqual(resp.status_code, 202, url)
 
     @patch(
-        "frigate.api.auth.requests.get",
-        side_effect=requests.ConnectionError("go2rtc unavailable"),
+        "frigate.api.auth.httpx.get",
+        side_effect=httpx.ConnectError("go2rtc unavailable"),
     )
     def test_live_stream_value_is_not_trusted_as_a_go2rtc_stream(self, _mock_get):
         src = "ffmpeg:x#raw=-f"

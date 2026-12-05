@@ -52,7 +52,7 @@ class TestModelDownloadNotice(unittest.TestCase):
         def swallowing(path: str) -> None:
             # mirrors the processors: download_from_url fails, they only log
             with patch(
-                "frigate.util.downloader.requests.get", side_effect=OSError("dns")
+                "frigate.util.downloader.httpx.stream", side_effect=OSError("dns")
             ):
                 try:
                     ModelDownloader.download_from_url("http://x/facedet.onnx", path)

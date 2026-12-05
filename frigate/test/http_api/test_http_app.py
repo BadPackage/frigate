@@ -349,7 +349,7 @@ class TestHttpApp(BaseTestHttp):
         viewer = {"remote-user": "viewer", "remote-role": "viewer"}
 
         with (
-            patch("frigate.api.camera.requests.get") as get,
+            patch("frigate.api.camera.httpx.get") as get,
             AuthTestClient(app) as client,
         ):
             get.return_value.json.side_effect = lambda: copy.deepcopy(stream)

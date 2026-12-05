@@ -3,7 +3,7 @@
 import unittest
 from unittest.mock import MagicMock, call, patch
 
-import requests
+import httpx
 from pydantic import ValidationError
 
 from frigate.config import FrigateConfig
@@ -370,9 +370,9 @@ class TestGeneratedTranscodeStreams(unittest.TestCase):
 
 
 class TestSyncTranscodeStreams(unittest.TestCase):
-    @patch("frigate.util.live_streams.requests.request")
+    @patch("frigate.util.live_streams.httpx.request")
     def test_puts_added_and_changed_and_deletes_removed(self, mock_request):
-        mock_request.return_value = MagicMock(ok=True)
+        mock_request.return_value = MagicMock(is_error=False)
 
         ok = sync_transcode_streams(
             {"a": "src-a", "b": "src-b", "c": "src-c"},
@@ -384,22 +384,36 @@ class TestSyncTranscodeStreams(unittest.TestCase):
         self.assertCountEqual(
             mock_request.call_args_list,
             [
-                call("put", url, params={"name": "b", "src": "src-b2"}, timeout=5),
-                call("put", url, params={"name": "d", "src": "src-d"}, timeout=5),
-                call("delete", url, params={"src": "c"}, timeout=5),
+                call(
+                    "put",
+                    url,
+                    params={"name": "b", "src": "src-b2"},
+                    timeout=5,
+                    follow_redirects=True,
+                ),
+                call(
+                    "put",
+                    url,
+                    params={"name": "d", "src": "src-d"},
+                    timeout=5,
+                    follow_redirects=True,
+                ),
+                call(
+                    "delete", url, params={"src": "c"}, timeout=5, follow_redirects=True
+                ),
             ],
         )
 
-    @patch("frigate.util.live_streams.requests.request")
+    @patch("frigate.util.live_streams.httpx.request")
     def test_unchanged_makes_no_calls(self, mock_request):
         self.assertTrue(sync_transcode_streams({"a": "x"}, {"a": "x"}))
         mock_request.assert_not_called()
 
-    @patch("frigate.util.live_streams.requests.request")
+    @patch("frigate.util.live_streams.httpx.request")
     def test_failure_returns_false_and_keeps_going(self, mock_request):
         mock_request.side_effect = [
-            requests.ConnectionError("down"),
-            MagicMock(ok=True),
+            httpx.ConnectError("down"),
+            MagicMock(is_error=False),
         ]
 
         self.assertFalse(sync_transcode_streams({}, {"a": "x", "b": "y"}))
@@ -408,10 +422,10 @@ class TestSyncTranscodeStreams(unittest.TestCase):
 
 class TestMeasureStreamBitrate(unittest.TestCase):
     @patch("frigate.util.live_streams.time.monotonic")
-    @patch("frigate.util.live_streams.requests.get")
+    @patch("frigate.util.live_streams.httpx.stream")
     def test_skips_warmup_and_averages(self, mock_get, mock_monotonic):
-        response = MagicMock(ok=True)
-        response.iter_content.return_value = [b"x" * 1000] * 6
+        response = MagicMock(is_error=False)
+        response.iter_bytes.return_value = [b"x" * 1000] * 6
         mock_get.return_value.__enter__.return_value = response
         # first byte, warmup, window start, then counted chunks up to 6 s
         mock_monotonic.side_effect = [0.0, 0.5, 1.0, 2.0, 4.0, 7.0]
@@ -420,23 +434,24 @@ class TestMeasureStreamBitrate(unittest.TestCase):
 
         self.assertAlmostEqual(kbps, 3000 * 8 / 1000 / 6.0)
         mock_get.assert_called_once_with(
+            "GET",
             "http://127.0.0.1:1984/api/stream.mp4",
             params={"src": "front"},
-            stream=True,
             timeout=5,
+            follow_redirects=True,
         )
 
-    @patch("frigate.util.live_streams.requests.get")
+    @patch("frigate.util.live_streams.httpx.stream")
     def test_no_data_returns_none(self, mock_get):
-        response = MagicMock(ok=True)
-        response.iter_content.return_value = []
+        response = MagicMock(is_error=False)
+        response.iter_bytes.return_value = []
         mock_get.return_value.__enter__.return_value = response
 
         self.assertIsNone(measure_stream_bitrate("front"))
 
-    @patch("frigate.util.live_streams.requests.get")
+    @patch("frigate.util.live_streams.httpx.stream")
     def test_request_error_returns_none(self, mock_get):
-        mock_get.side_effect = requests.ReadTimeout("slow")
+        mock_get.side_effect = httpx.ReadTimeout("slow")
 
         self.assertIsNone(measure_stream_bitrate("front"))
 

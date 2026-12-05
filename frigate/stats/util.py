@@ -8,8 +8,7 @@ from json import JSONDecodeError
 from multiprocessing.managers import DictProxy
 from typing import TYPE_CHECKING, Any
 
-import requests
-from requests.exceptions import RequestException
+import httpx
 
 from frigate.config import FrigateConfig
 from frigate.const import CACHE_DIR, CLIPS_DIR, RECORD_DIR
@@ -35,15 +34,16 @@ def get_latest_version(config: FrigateConfig) -> str:
         return "disabled"
 
     try:
-        request = requests.get(
+        request = httpx.get(
             "https://api.github.com/repos/blakeblackshear/frigate/releases/latest",
             timeout=10,
+            follow_redirects=True,
         )
         response = request.json()
-    except (RequestException, JSONDecodeError):
+    except (httpx.HTTPError, JSONDecodeError):
         return "unknown"
 
-    if request.ok and response and "tag_name" in response:
+    if not request.is_error and response and "tag_name" in response:
         return str(response.get("tag_name").replace("v", ""))
     else:
         return "unknown"
