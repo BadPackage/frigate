@@ -23,7 +23,7 @@ class CustomCollector:
             string = str(stats[key])
             value = float(re.findall(r"-?\d*\.?\d*", string)[0])
             metric.add_metric(label, value * multiplier)
-        except (KeyError, TypeError, IndexError, ValueError):
+        except KeyError, TypeError, IndexError, ValueError:
             pass
 
     def add_metric_process(
@@ -47,7 +47,7 @@ class CustomCollector:
                 pass
             metric.add_metric(label_values, cpu_usages[pid][cpu_or_memory])
             # Don't modify the original data
-        except (KeyError, TypeError, IndexError):
+        except KeyError, TypeError, IndexError:
             pass
 
     def collect(self):
@@ -58,7 +58,7 @@ class CustomCollector:
         cpu_usages = {}
         try:
             cpu_usages = stats.get("cpu_usages", {}).copy()
-        except (KeyError, AttributeError):
+        except KeyError, AttributeError:
             pass
 
         # process stats for cameras, detectors and other

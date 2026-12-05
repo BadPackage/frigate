@@ -40,7 +40,7 @@ def get_latest_version(config: FrigateConfig) -> str:
             follow_redirects=True,
         )
         response = request.json()
-    except (httpx.HTTPError, JSONDecodeError):
+    except httpx.HTTPError, JSONDecodeError:
         return "unknown"
 
     if not request.is_error and response and "tag_name" in response:
@@ -91,7 +91,7 @@ def stats_init(
     embeddings_metrics: DataProcessorMetrics,
     detectors: dict[str, ObjectDetectProcess],
     processes: dict[str, int],
-    storage_maintainer: "StorageMaintainer | None" = None,
+    storage_maintainer: StorageMaintainer | None = None,
 ) -> StatsTrackingTypes:
     stats_tracking: StatsTrackingTypes = {
         "camera_metrics": camera_metrics,
@@ -368,7 +368,7 @@ def stats_snapshot(
     for path in [RECORD_DIR, CLIPS_DIR, CACHE_DIR]:
         try:
             storage_stats = shutil.disk_usage(path)
-        except (FileNotFoundError, OSError):
+        except FileNotFoundError, OSError:
             stats["service"]["storage"][path] = {}
             continue
 

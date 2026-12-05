@@ -483,7 +483,7 @@ def _read_stamp(name: str) -> dict | None:
     try:
         with open(_stamp_path(name)) as f:
             stamp = json.load(f)
-    except (OSError, ValueError):
+    except OSError, ValueError:
         return None
 
     return stamp if isinstance(stamp, dict) else None

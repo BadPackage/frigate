@@ -202,7 +202,7 @@ def _route_markers(route: APIRoute) -> tuple[set[str], list[str] | None]:
                 roles = inspect.getclosurevars(call).nonlocals.get("required_roles")
                 if roles:
                     admin_roles = list(roles)
-            except (TypeError, ValueError):
+            except TypeError, ValueError:
                 pass
         elif name in ("require_camera_access", "require_go2rtc_stream_access"):
             markers.add(CAMERA)

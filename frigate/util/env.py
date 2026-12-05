@@ -89,7 +89,7 @@ def _load_credentials_dir() -> dict[str, str]:
 
         try:
             values[name] = Path(os.path.join(directory, name)).read_text().strip()
-        except (OSError, UnicodeDecodeError):
+        except OSError, UnicodeDecodeError:
             logger.warning("Unable to read %s in %s, skipping", name, directory)
 
     return values

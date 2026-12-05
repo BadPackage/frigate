@@ -233,7 +233,7 @@ def _parse_json_payload(payload: Any) -> Any:
     if isinstance(payload, str):
         try:
             return json.loads(payload)
-        except (ValueError, TypeError):
+        except ValueError, TypeError:
             return None
     return payload
 

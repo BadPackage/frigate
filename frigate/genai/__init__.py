@@ -38,7 +38,7 @@ __all__ = [
     "register_genai_provider",
 ]
 
-PROVIDERS: dict[GenAIProviderEnum, type["GenAIClient"]] = {}
+PROVIDERS: dict[GenAIProviderEnum, type[GenAIClient]] = {}
 
 
 def register_genai_provider(key: GenAIProviderEnum) -> Callable:
@@ -559,7 +559,7 @@ class GenAIClient:
         tools: list[dict[str, Any]] | None = None,
         tool_choice: str | None = "auto",
         enable_thinking: bool | None = None,
-    ) -> AsyncGenerator[tuple[str, Any], None]:
+    ) -> AsyncGenerator[tuple[str, Any]]:
         """Streaming counterpart to `chat_with_tools`.
 
         Yields ``(kind, value)`` tuples where ``kind`` is one of:

@@ -43,7 +43,7 @@ class ListenConfig(FrigateBaseModel):
         return parse_listen_address(self.external)[1]
 
     @model_validator(mode="after")
-    def validate_distinct_ports(self) -> "ListenConfig":
+    def validate_distinct_ports(self) -> ListenConfig:
         if self.internal_port == self.external_port:
             raise ValueError("internal and external must listen on different ports")
 

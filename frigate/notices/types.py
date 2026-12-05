@@ -49,7 +49,7 @@ class NoticeKind:
 
         try:
             return self.link.format(**params)
-        except (KeyError, IndexError, TypeError, ValueError):
+        except KeyError, IndexError, TypeError, ValueError:
             return None
 
 

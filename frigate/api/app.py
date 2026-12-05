@@ -992,7 +992,7 @@ def _config_set_in_memory(request: Request, body: AppConfigSetBody) -> JSONRespo
             if isinstance(detect_update, dict) and "scene" in detect_update:
                 try:
                     config._resolve_camera_model(cam_name, detect_update["scene"])
-                except (TypeError, ValueError):
+                except TypeError, ValueError:
                     return JSONResponse(
                         content={"success": False, "message": "Invalid detect scene"},
                         status_code=400,

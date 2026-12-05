@@ -265,7 +265,7 @@ class LlamaCppClient(GenAIClient):
             if n_ctx:
                 try:
                     info["context_size"] = int(n_ctx)
-                except (TypeError, ValueError):
+                except TypeError, ValueError:
                     pass
 
             # Tool calling on llama-server requires --jinja.
@@ -894,7 +894,7 @@ class LlamaCppClient(GenAIClient):
         tools: list[dict[str, Any]] | None = None,
         tool_choice: str | None = "auto",
         enable_thinking: bool | None = None,
-    ) -> AsyncGenerator[tuple[str, Any], None]:
+    ) -> AsyncGenerator[tuple[str, Any]]:
         """Stream chat with tools via OpenAI-compatible streaming API."""
         if self.provider is None:
             logger.warning(

@@ -244,7 +244,7 @@ def get_bandwidth_stats(config) -> dict[str, dict]:
                     usages[process[len(process) - 2]] = {
                         "bandwidth": round(float(stats[1]) + float(stats[2]), 1),
                     }
-            except (IndexError, ValueError):
+            except IndexError, ValueError:
                 continue
 
     return usages
@@ -401,14 +401,14 @@ def _read_intel_drm_fdinfo(target_pdev: str | None) -> dict | None:
         fdinfo_dir = f"/proc/{entry}/fdinfo"
         try:
             fds = os.listdir(fdinfo_dir)
-        except (FileNotFoundError, PermissionError, NotADirectoryError, OSError):
+        except FileNotFoundError, PermissionError, NotADirectoryError, OSError:
             continue
 
         for fd in fds:
             try:
                 with open(f"{fdinfo_dir}/{fd}") as f:
                     content = f.read()
-            except (FileNotFoundError, PermissionError, OSError):
+            except FileNotFoundError, PermissionError, OSError:
                 continue
 
             if "drm-driver" not in content:
@@ -445,7 +445,7 @@ def _read_intel_drm_fdinfo(target_pdev: str | None) -> dict | None:
                         continue
                     try:
                         engines[engine] = (int(raw.split()[0]), 0, 1)
-                    except (ValueError, IndexError):
+                    except ValueError, IndexError:
                         continue
             else:
                 for suffix, engine in _XE_ENGINE_KEYS.items():
@@ -464,7 +464,7 @@ def _read_intel_drm_fdinfo(target_pdev: str | None) -> dict | None:
 
                     try:
                         capacity = int(capacity_raw.split()[0]) if capacity_raw else 1
-                    except (ValueError, IndexError):
+                    except ValueError, IndexError:
                         capacity = 1
 
                     try:
@@ -473,7 +473,7 @@ def _read_intel_drm_fdinfo(target_pdev: str | None) -> dict | None:
                             int(total_raw.split()[0]),
                             max(1, capacity),
                         )
-                    except (ValueError, IndexError):
+                    except ValueError, IndexError:
                         continue
 
             snapshot[key] = {"driver": driver, "pid": entry, "engines": engines}
@@ -717,7 +717,7 @@ def get_openvino_npu_stats() -> dict[str, str] | None:
             with open(runtime_path) as f:
                 initial_runtime = float(f.read().strip())
             break
-        except (FileNotFoundError, PermissionError, ValueError):
+        except FileNotFoundError, PermissionError, ValueError:
             continue
     else:
         return None
@@ -744,7 +744,7 @@ def get_openvino_npu_stats() -> dict[str, str] | None:
             usage = 0.0
 
         return {"npu": f"{round(usage, 2)}", "mem": "-%"}
-    except (FileNotFoundError, PermissionError, ValueError):
+    except FileNotFoundError, PermissionError, ValueError:
         return None
 
 
@@ -820,7 +820,7 @@ def get_rockchip_gpu_stats() -> dict[str, str | float] | None:
         with open("/sys/class/thermal/thermal_zone5/temp") as f:
             line = f.readline().strip()
             stats["temp"] = round(int(line) / 1000, 1)
-    except (FileNotFoundError, OSError, ValueError):
+    except FileNotFoundError, OSError, ValueError:
         pass
 
     return stats
@@ -851,7 +851,7 @@ def get_rockchip_npu_stats() -> dict[str, float | str] | None:
         with open("/sys/class/thermal/thermal_zone6/temp") as f:
             line = f.readline().strip()
             stats["temp"] = round(int(line) / 1000, 1)
-    except (FileNotFoundError, OSError, ValueError):
+    except FileNotFoundError, OSError, ValueError:
         pass
 
     return stats
@@ -945,7 +945,7 @@ def get_axelera_board_temp() -> float | None:
             timeout=5,
             check=False,
         )
-    except (OSError, sp.TimeoutExpired):
+    except OSError, sp.TimeoutExpired:
         _axelera_board_temp_error_until = now + _AXELERA_BOARD_TEMP_ERROR_COOLDOWN
         return None
 
@@ -1046,9 +1046,10 @@ def get_nvidia_gpu_stats() -> dict[int, dict]:
                 "temp": temp,
             }
     except Exception:
+        # stats are best effort; return whatever was collected
         pass
-    finally:
-        return results
+
+    return results
 
 
 def get_jetson_stats() -> dict[str, str] | None:
@@ -1146,7 +1147,7 @@ def is_go2rtc_arbitrary_exec_allowed() -> bool:
             with open("/data/options.json") as f:
                 options = json.loads(f.read())
             raw = options.get("go2rtc_allow_arbitrary_exec")
-        except (OSError, json.JSONDecodeError):
+        except OSError, json.JSONDecodeError:
             raw = None
 
     return raw is not None and str(raw).lower() in ("true", "1", "yes")
@@ -1610,9 +1611,10 @@ def get_nvidia_driver_info() -> dict[str, Any]:
                 "vbios": vbios or "unknown",
             }
     except Exception:
+        # the driver info is best effort; return whatever was collected
         pass
-    finally:
-        return results
+
+    return results
 
 
 def auto_detect_hwaccel() -> str:
@@ -1636,7 +1638,7 @@ def auto_detect_hwaccel() -> str:
                     vaapi = True
     # requests raised its JSON errors as request exceptions, so a bad body was
     # ignored here as well
-    except (httpx.HTTPError, json.JSONDecodeError):
+    except httpx.HTTPError, json.JSONDecodeError:
         pass
 
     if cuda:
@@ -1734,7 +1736,7 @@ async def get_video_properties(
             if audio_streams:
                 try:
                     audio_rate = int(audio_streams[0]["sample_rate"])
-                except (KeyError, TypeError, ValueError):
+                except KeyError, TypeError, ValueError:
                     audio_rate = None
                 audio_codec = audio_streams[0].get("codec_name")
 
@@ -1749,7 +1751,7 @@ async def get_video_properties(
                 audio_rate,
                 audio_codec,
             )
-        except (json.JSONDecodeError, ValueError, KeyError, sp.SubprocessError):
+        except json.JSONDecodeError, ValueError, KeyError, sp.SubprocessError:
             return False, 0, 0, None, None, -1, None, None, None
         finally:
             # callers run in a per-cycle event loop, and an ffprobe still
@@ -2010,7 +2012,7 @@ def get_fs_type(path: str) -> str:
 def calculate_shm_requirements(config) -> dict:
     try:
         storage_stats = shutil.disk_usage("/dev/shm")
-    except (FileNotFoundError, OSError):
+    except FileNotFoundError, OSError:
         return {}
 
     total_mb = round(storage_stats.total / pow(2, 20), 1)

@@ -95,7 +95,7 @@ class ExportJob(Job):
 class ExportQueueWorker(threading.Thread):
     """Worker that executes queued exports."""
 
-    def __init__(self, manager: "ExportJobManager", worker_index: int) -> None:
+    def __init__(self, manager: ExportJobManager, worker_index: int) -> None:
         super().__init__(
             daemon=True,
             name=f"export_queue_worker_{worker_index}",
