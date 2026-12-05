@@ -240,7 +240,7 @@ cameras:
 
 **Step 4: Configure detectors**
 
-By default, Frigate runs a single detector with the bundled YOLOX nano model on the best hardware it finds: the GPU in the `-tensorrt` or `-rocm` image, otherwise the CPU (through OpenVINO on x86_64). Without a GPU, nothing needs to be configured.
+By default, Frigate runs a single detector with the bundled YOLOX nano model on the best hardware it finds: the GPU in the `-cuda` or `-rocm` image, otherwise the CPU (through OpenVINO on x86_64). Without a GPU, nothing needs to be configured.
 
 If you have an Nvidia or AMD GPU, you can run a larger model on it.
 
@@ -249,7 +249,7 @@ If you have an Nvidia or AMD GPU, you can run a larger model on it.
 
 :::note
 
-Use the `-tensorrt` image for an Nvidia GPU or the `-rocm` image for an AMD GPU, and pass the GPU to the container as described in the [object detectors](../configuration/object_detectors.md#onnx) docs. See the [ONNX model docs](../configuration/object_detectors.md#configuration-onnx) for how to get a larger model.
+Use the `-cuda` image for an Nvidia GPU or the `-rocm` image for an AMD GPU, and pass the GPU to the container as described in the [object detectors](../configuration/object_detectors.md#onnx) docs. See the [ONNX model docs](../configuration/object_detectors.md#configuration-onnx) for how to get a larger model.
 
 :::
 

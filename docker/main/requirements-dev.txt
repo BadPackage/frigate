@@ -1,4 +1,5 @@
 ruff == 0.17.6
+mypy == 2.4.1
 
 # Memory profiling (FRIGATE_MEMRAY_MODULES)
 memray == 1.21.*

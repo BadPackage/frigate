@@ -15,6 +15,6 @@ Object detection and enrichments (like Semantic Search, Face Recognition, and Li
   - ROCm support in the `-rocm` Frigate image is automatically detected for enrichments, but only some enrichment models are available due to ROCm's focus on LLMs and limited stability with certain neural network models. Frigate disables models that perform poorly or are unstable to ensure reliable operation, so only compatible enrichments may be active.
 
 - **Nvidia**
-  - Nvidia GPUs will automatically be detected and used for enrichments in the `-tensorrt` Frigate image.
+  - Nvidia GPUs will automatically be detected and used for enrichments in the `-cuda` Frigate image.
 
-Utilizing a GPU for enrichments does not require you to use the same GPU for object detection. For example, you can run the `tensorrt` Docker image to run enrichments on an Nvidia GPU and still run object detection on the CPU with `onnx:CPU`.
+Utilizing a GPU for enrichments does not require you to use the same GPU for object detection. For example, you can run the `cuda` Docker image to run enrichments on an Nvidia GPU and still run object detection on the CPU with `onnx:CPU`.

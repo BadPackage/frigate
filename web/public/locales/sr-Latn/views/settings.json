@@ -206,7 +206,7 @@
     "faceRecognition": {
       "globalDisabled": "Poboljšanje za prepoznavanje lica mora biti omogućeno da bi funkcije prepoznavanja lica radile na ovoj kameri.",
       "personNotTracked": "Prepoznavanje lica zahteva da se prati objekat „osoba“. Omogućite „osoba“ u sekciji Objekti za ovu kameru.",
-      "modelSizeLarge": "Veliki model zahteva grafičku karticu (GPU) ili NPU za zadovoljavajuće performanse. Koristite mali model na sistemima koji imaju samo procesor."
+      "modelSizeLarge": "Veliki model zahteva grafičku karticu (GPU) za zadovoljavajuće performanse. Koristite mali model na sistemima koji imaju samo procesor."
     },
     "lpr": {
       "globalDisabled": "Poboljšanje za prepoznavanje registarskih tablica mora biti omogućeno da bi LPR funkcije radile na ovoj kameri.",

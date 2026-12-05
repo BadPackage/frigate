@@ -1967,7 +1967,7 @@
     "faceRecognition": {
       "globalDisabled": "Bu kamerada yüz tanıma özelliklerinin çalışabilmesi için yüz tanıma zenginleştirmesinin etkinleştirilmesi gerekir.",
       "personNotTracked": "Yüz tanıma, 'kişi' nesnesinin takip edilmesini gerektirir. Bu kameranın Nesneler bölümünde 'kişi'yi etkinleştirin.",
-      "modelSizeLarge": "'büyük' model makul performans için bir GPU veya NPU gerektirir. Yalnızca CPU'su olan sistemlerde 'küçük' kullanın."
+      "modelSizeLarge": "'büyük' model makul performans için bir GPU gerektirir. Yalnızca CPU'su olan sistemlerde 'küçük' kullanın."
     },
     "lpr": {
       "globalDisabled": "Bu kamerada PTS özelliklerinin çalışabilmesi için plaka tanıma sistemi zenginleştirmesi etkinleştirilmelidir.",

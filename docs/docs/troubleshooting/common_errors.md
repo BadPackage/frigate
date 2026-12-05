@@ -148,7 +148,7 @@ Object detection runs every model with ONNX Runtime, so TensorFlow Lite (`.tflit
 
 <FaqItem id="device-not-available" question="Device ... is not available, running on CPU instead">
 
-The model's device names hardware that this image or host can't provide, such as `onnx:0` without a GPU passed to the container or in the standard image, or `onnx:Tensorrt` outside the `-tensorrt` image, so detection fell back to the CPU. Check that the right image is used and the GPU is passed through. See [Object Detectors](/configuration/object_detectors#configuring-models-and-hardware).
+The model's device names hardware that this image or host can't provide, such as `onnx:0` without a GPU passed to the container or in the standard image, so detection fell back to the CPU. Check that the right image is used and the GPU is passed through. See [Object Detectors](/configuration/object_detectors#configuring-models-and-hardware).
 
 </FaqItem>
 

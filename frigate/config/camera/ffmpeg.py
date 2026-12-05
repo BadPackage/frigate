@@ -63,7 +63,7 @@ class FfmpegConfig(FrigateBaseModel):
     path: str = Field(
         default="default",
         title="FFmpeg path",
-        description='Path to the FFmpeg binary to use or a version alias ("7.0" or "8.0").',
+        description='Path to the FFmpeg binary to use or a version alias ("9.1").',
     )
     global_args: str | list[str] = Field(
         default=FFMPEG_GLOBAL_ARGS_DEFAULT,

@@ -1994,7 +1994,7 @@
     "faceRecognition": {
       "globalDisabled": "Pro rozpoznávání obličejů na této kameře musí být globálně povoleno obohacení rozpoznáváním obličejů.",
       "personNotTracked": "Rozpoznávání obličejů vyžaduje sledování objektu 'person'. Povolte 'person' v nastavení objektů této kamery.",
-      "modelSizeLarge": "Velký model (large) vyžaduje GPU nebo NPU pro přiměřený výkon. Na systémech pouze s CPU použijte malý model (small)."
+      "modelSizeLarge": "Velký model (large) vyžaduje GPU pro přiměřený výkon. Na systémech pouze s CPU použijte malý model (small)."
     },
     "lpr": {
       "globalDisabled": "Pro funkční LPR na této kameře musí být globálně povoleno obohacení rozpoznáváním registračních značek.",

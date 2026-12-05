@@ -43,7 +43,7 @@ If you’re running Frigate via Docker (recommended method), follow these steps:
        ```
      - **Note for `stable` Tag Users**: If your `docker-compose.yml` uses the `stable` tag (e.g., `ghcr.io/blakeblackshear/frigate:stable`), you don’t need to update the tag manually. The `stable` tag always points to the latest stable release after pulling.
    - If using `docker run`:
-     - Pull the image with the appropriate tag (e.g., `0.18.3`, `0.18.3-tensorrt`, or `stable`):
+     - Pull the image with the appropriate tag (e.g., `0.18.3`, `0.18.3-cuda`, or `stable`):
        ```bash
        docker pull ghcr.io/blakeblackshear/frigate:0.18.3
        ```

@@ -44,21 +44,18 @@ updates:
         versions: [">=4.1"]
 
   - package-ecosystem: "pip"
-    directory: "/docker/tensorrt"
+    directory: "/docker/cuda"
     schedule:
       interval: weekly
     # No pull request check builds these images, so version updates are off.
     # Security updates still open.
     open-pull-requests-limit: 0
     groups:
-      pip-trt-security:
+      pip-cuda-security:
         applies-to: security-updates
         patterns: ["*"]
     ignore:
-      # 1.27 moved to CUDA 13, and the image ships the CUDA 12.8 wheel set
-      - dependency-name: "onnxruntime-gpu"
-        versions: [">=1.27"]
-      # Hand-matched CUDA 12.8 set (2c9a25e67); move as a block
+      # Hand-matched CUDA 13 set; move as a block
       - dependency-name: "nvidia-*"
 
   - package-ecosystem: "npm"

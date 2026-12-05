@@ -23,50 +23,46 @@ apt-get -qq install --no-install-recommends -y \
 
 mkdir -p -m 600 /root/.gnupg
 
-# sha256 digests of the ffmpeg builds, keyed "<install dir>-<arch>".
-# Upstream publishes no checksums; these come from a one-time fetch and guard
-# against later substitution. Update when bumping a build URL.
+# A single FFmpeg, the shared-library build from BtbN (libav* stored once
+# instead of linked into both ffmpeg and ffprobe). Pinned to a month-end
+# autobuild because BtbN prunes the dailies but keeps those. Upstream publishes
+# no checksums; these digests come from the release asset metadata and guard
+# against later substitution. Update both when bumping the build.
+ffmpeg_version="9.1"
+ffmpeg_release="autobuild-2026-11-30-12-45"
+ffmpeg_build="ffmpeg-n9.1-7-gb19b76de55"
+declare -A ffmpeg_targets=(
+    ["amd64"]="linux64"
+    ["arm64"]="linuxarm64"
+)
 declare -A ffmpeg_checksums=(
-    ["5.0-amd64"]="377abec133f9d9e8014dee1b91c9684ac8bb0b5b7d80100a57116ff837c4c0d4"
-    ["7.0-amd64"]="e13860eb90409c8218319c928067834ce450128e86f24cfed5cfe91ce6e31037"
-    ["8.0-amd64"]="9bac85054d351cdc89c0a4f45c8ea5c44df94009aabd964b719bbadd56aedae9"
-    ["5.0-arm64"]="57ee475407bad49910ba9b946428396e30cf075ea28a7912fbe1aa2578085af0"
-    ["7.0-arm64"]="16c8b04e9d0ea9c769ad964c4c453fcf05121a1947237329d2e9d8a5e43e2a3c"
-    ["8.0-arm64"]="cd91948468d0f11ce795a2cdaa0c69911bd1db313b49bb19c22512beb88cde69"
+    ["amd64"]="85073619134aceab23f39b27e60fc7fed27a59e15b40ad12555b172bf4b595a5"
+    ["arm64"]="f7eafbd3f87f37ebf07e4185c1e69132476eb9f9640d36873f999307ad0be32a"
 )
 
-# the tarballs nest their binaries under a directory named for the arch, which
-# matches TARGETARCH for both builds we consume
-install_ffmpeg() {
-    local dir="$1" url="$2"
-    mkdir -p "/usr/lib/ffmpeg/${dir}"
-    wget -qO ffmpeg.tar.xz "${url}"
-    echo "${ffmpeg_checksums[${dir}-${TARGETARCH}]}  ffmpeg.tar.xz" | sha256sum -c -
-    tar -xf ffmpeg.tar.xz -C "/usr/lib/ffmpeg/${dir}" --strip-components 1 "${TARGETARCH}/bin/ffmpeg" "${TARGETARCH}/bin/ffprobe"
-    rm -f ffmpeg.tar.xz
-}
+ffmpeg_name="${ffmpeg_build}-${ffmpeg_targets[${TARGETARCH}]}-gpl-shared-${ffmpeg_version}"
+mkdir -p "/usr/lib/ffmpeg/${ffmpeg_version}"
+wget -qO ffmpeg.tar.xz \
+    "https://github.com/BtbN/FFmpeg-Builds/releases/download/${ffmpeg_release}/${ffmpeg_name}.tar.xz"
+echo "${ffmpeg_checksums[${TARGETARCH}]}  ffmpeg.tar.xz" | sha256sum -c -
+# the binaries find the libraries through their $ORIGIN/../lib rpath; skip
+# ffplay, headers, pkg-config files and the unversioned .so links
+tar -xf ffmpeg.tar.xz -C "/usr/lib/ffmpeg/${ffmpeg_version}" --strip-components 1 \
+    --wildcards "${ffmpeg_name}/bin/ffmpeg" "${ffmpeg_name}/bin/ffprobe" \
+    "${ffmpeg_name}/lib/lib*.so.*"
+rm -f ffmpeg.tar.xz
 
-# ffmpeg -> amd64
+# VA-API loader and the AMD GPU stats tool. FFmpeg dlopens libva and libdrm
+# from the system.
+apt-get -qq install --no-install-recommends --no-install-suggests -y \
+    libva-drm2 libvulkan1 radeontop
+
+# The Mesa VA-API and Vulkan drivers pull in LLVM; AMD GPUs are only
+# supported on amd64
 if [[ "${TARGETARCH}" == "amd64" ]]; then
-    install_ffmpeg 5.0 "https://github.com/NickM-27/FFmpeg-Builds/releases/download/autobuild-2022-07-31-12-37/ffmpeg-n5.1-2-g915ef932a3-linux64-gpl-5.1.tar.xz"
-    install_ffmpeg 7.0 "https://github.com/NickM-27/FFmpeg-Builds/releases/download/autobuild-2024-09-19-12-51/ffmpeg-n7.0.2-18-g3e6cec1286-linux64-gpl-7.0.tar.xz"
-    install_ffmpeg 8.0 "https://github.com/NickM-27/FFmpeg-Builds/releases/download/autobuild-2026-06-02-14-20/ffmpeg-n8.1.1-9-g58d4114d36-linux64-gpl-8.1.tar.xz"
+    apt-get -qq install --no-install-recommends --no-install-suggests -y \
+        mesa-va-drivers mesa-vulkan-drivers
 fi
-
-# ffmpeg -> arm64
-if [[ "${TARGETARCH}" == "arm64" ]]; then
-    install_ffmpeg 5.0 "https://github.com/NickM-27/FFmpeg-Builds/releases/download/autobuild-2022-07-31-12-37/ffmpeg-n5.1-2-g915ef932a3-linuxarm64-gpl-5.1.tar.xz"
-    install_ffmpeg 7.0 "https://github.com/NickM-27/FFmpeg-Builds/releases/download/autobuild-2024-09-19-12-51/ffmpeg-n7.0.2-18-g3e6cec1286-linuxarm64-gpl-7.0.tar.xz"
-    install_ffmpeg 8.0 "https://github.com/NickM-27/FFmpeg-Builds/releases/download/autobuild-2026-06-02-14-20/ffmpeg-n8.1.1-9-g58d4114d36-linuxarm64-gpl-8.1.tar.xz"
-fi
-
-# install the AMD VA-API driver and GPU stats tool
-apt-get -qq install --no-install-recommends --no-install-suggests -y \
-    libva-drm2 mesa-va-drivers radeontop
-
-# install vulkan
-apt-get -qq install --no-install-recommends --no-install-suggests -y \
-    libvulkan1 mesa-vulkan-drivers
 
 apt-get purge gnupg apt-transport-https xz-utils -y
 apt-get clean autoclean -y

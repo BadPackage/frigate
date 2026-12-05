@@ -1889,7 +1889,7 @@
       "genaiNoDescriptionsProvider": "Du måste konfigurera en GenAI-leverantör med rollen 'descriptions' för att beskrivningar ska kunna skapas."
     },
     "faceRecognition": {
-      "modelSizeLarge": "Modellen 'large' kräver GPU eller NPU för rimlig prestanda. Använd 'small' på system som endast har CPU.",
+      "modelSizeLarge": "Modellen 'large' kräver GPU för rimlig prestanda. Använd 'small' på system som endast har CPU.",
       "globalDisabled": "Berikning med ansiktsigenkänning måste vara aktiverad för att ansiktsigenkänning ska fungera för den här kameran.",
       "personNotTracked": "Ansiktsigenkänning kräver att objektet 'person' spåras. Aktivera 'person' under Objekt för den här kameran."
     },

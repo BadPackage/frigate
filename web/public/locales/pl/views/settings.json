@@ -1848,7 +1848,7 @@
     "faceRecognition": {
       "globalDisabled": "Rozszerzenie rozpoznawania twarzy musi być włączone globalnie, aby funkcje rozpoznawania twarzy działały na tej kamerze.",
       "personNotTracked": "Rozpoznawanie twarzy wymaga śledzenia obiektu person. Włącz person w sekcji Obiekty dla tej kamery.",
-      "modelSizeLarge": "Model large wymaga GPU lub NPU do uzyskania odpowiedniej wydajności. W systemach opartych wyłącznie na CPU używaj small."
+      "modelSizeLarge": "Model large wymaga GPU do uzyskania odpowiedniej wydajności. W systemach opartych wyłącznie na CPU używaj small."
     },
     "lpr": {
       "globalDisabled": "Rozszerzenie rozpoznawania tablic rejestracyjnych musi być włączone globalnie, aby funkcje LPR działały na tej kamerze.",

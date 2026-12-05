@@ -1921,7 +1921,7 @@
     "faceRecognition": {
       "globalDisabled": "Îmbogățirea pentru recunoaștere facială trebuie activată pentru ca funcțiile de recunoaștere facială să funcționeze pe această cameră.",
       "personNotTracked": "Recunoașterea facială necesită ca obiectul 'person' să fie urmărit. Activează 'person' în Obiecte pentru această cameră.",
-      "modelSizeLarge": "Modelul 'large' necesită un GPU sau NPU pentru o performanță rezonabilă. Folosește 'small' pe sistemele doar cu CPU."
+      "modelSizeLarge": "Modelul 'large' necesită un GPU pentru o performanță rezonabilă. Folosește 'small' pe sistemele doar cu CPU."
     },
     "lpr": {
       "globalDisabled": "Îmbogățirea pentru recunoașterea plăcuțelor de înmatriculare trebuie activată pentru ca funcțiile LPR să funcționeze pe această cameră.",

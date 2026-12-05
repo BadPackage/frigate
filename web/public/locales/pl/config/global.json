@@ -252,7 +252,7 @@
         "description": "Ustawienia detekcji i rozpoznawania twarzy dla wszystkich kamer; mogą być nadpisane dla poszczególnych kamer.",
         "model_size": {
             "label": "Rozmiar modelu",
-            "description": "Rozmiar modelu rozpoznawania twarzy (small dla CPU, large dla GPU/NPU)."
+            "description": "Rozmiar modelu rozpoznawania twarzy (small dla CPU, large dla GPU)."
         },
         "unknown_score": {
             "label": "Próg oceny nieznanej twarzy",

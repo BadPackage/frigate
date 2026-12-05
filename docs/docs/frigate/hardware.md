@@ -64,17 +64,15 @@ More information is available [in the detector docs](/configuration/object_detec
 
 ### Nvidia GPUs
 
-Frigate is able to utilize an Nvidia GPU which supports the 12.x series of CUDA libraries.
+Frigate is able to utilize an Nvidia GPU which supports the 13.x series of CUDA libraries.
 
 #### Minimum Hardware Support
 
-12.x series of CUDA libraries are used which have minor version compatibility. The minimum driver version on the host system must be `>=545`. The oldest supported GPU generation for object detection is Pascal (Compute Capability 6.0 or greater). Older generations such as Maxwell are not supported but can still be used by following a [community workaround](https://github.com/blakeblackshear/frigate/discussions/20088). For other GPUs, check the NVIDIA GPU Compute Capability table linked below.
+The 13.x series of CUDA libraries are used, which have minor version compatibility. The minimum driver version on the host system must be `>=580`. The oldest supported GPU generation is Turing (Compute Capability 7.5 or greater), since CUDA 13 dropped Maxwell, Pascal and Volta. For other GPUs, check the NVIDIA GPU Compute Capability table linked below.
 
 Make sure your host system has the [nvidia-container-runtime](https://docs.docker.com/config/containers/resource_constraints/#access-an-nvidia-gpu) installed to pass through the GPU to the container and the host system has a compatible driver installed for your GPU.
 
 #### Compatibility References:
-
-[NVIDIA TensorRT Support Matrix](https://docs.nvidia.com/deeplearning/tensorrt-rtx/latest/getting-started/support-matrix.html)
 
 [NVIDIA CUDA Compatibility](https://docs.nvidia.com/deploy/cuda-compatibility/index.html)
 

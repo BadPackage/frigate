@@ -143,7 +143,7 @@ Here are some common starter configuration examples. These can be configured thr
 - Single camera with 720p, 5fps stream for detect
 - MQTT disabled (not integrated with Home Assistant)
 - Nvidia hardware acceleration for decoding video
-- ONNX detector on the Nvidia GPU (`-tensorrt` image)
+- ONNX detector on the Nvidia GPU (`-cuda` image)
 - Save all video with any detectable motion for 7 days regardless of whether any objects were detected or not
 - Continue to keep all video if it qualified as an alert or detection for 30 days
 - Save snapshots for 30 days

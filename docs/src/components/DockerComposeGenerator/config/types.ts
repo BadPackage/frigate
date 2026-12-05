@@ -96,7 +96,7 @@ export interface DeviceConfig {
   volumes?: VolumeMapping[];
   /** Extra environment variables for this device type */
   env?: Record<string, string>;
-  /** NVIDIA deploy config (only for tensorrt) */
+  /** NVIDIA deploy config (only for the cuda image) */
   nvidiaDeploy?: NvidiaDeployConfig;
   /** Security options, e.g. ["apparmor=unconfined"] */
   securityOpt?: string[];

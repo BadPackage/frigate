@@ -1737,7 +1737,7 @@
     "faceRecognition": {
       "personNotTracked": "El reconocimiento facial requiere que se realice el seguimiento del objeto 'person'. Asegúrese de que 'person' se encuentre en la lista de seguimiento de objetos.",
       "globalDisabled": "El enriquecimiento de reconocimiento facial debe estar habilitado para que las funciones de reconocimiento facial funcionen en esta cámara.",
-      "modelSizeLarge": "El modelo 'large' requiere una GPU o NPU para ofrecer un rendimiento razonable. Usa 'small' en sistemas solo con CPU."
+      "modelSizeLarge": "El modelo 'large' requiere una GPU para ofrecer un rendimiento razonable. Usa 'small' en sistemas solo con CPU."
     },
     "audioTranscription": {
       "audioDetectionDisabled": "La detección de audio no está habilitada para esta cámara. La transcripción de audio requiere que la detección de audio esté activa."

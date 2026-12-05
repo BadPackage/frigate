@@ -153,7 +153,7 @@ Reolink has many different camera models with inconsistently supported features 
 | Camera Resolution | Camera Generation         | Recommended Stream Type           | Additional Notes                                                                            |
 | ----------------- | ------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------- |
 | 5MP or lower      | All                       | http-flv                          | Stream is h264                                                                              |
-| 6MP or higher     | Latest (ex: Duo3, CX-8##) | http-flv with ffmpeg 8.0, or rtsp | This uses the new http-flv-enhanced over H265 which requires ffmpeg 8.0 (Frigate's default) |
+| 6MP or higher     | Latest (ex: Duo3, CX-8##) | http-flv with ffmpeg 8.0 or newer, or rtsp | This uses the new http-flv-enhanced over H265 which requires ffmpeg 8.0 or newer (Frigate bundles 9.1) |
 | 6MP or higher     | Older (ex: RLC-8##)       | rtsp                              |                                                                                             |
 
 Frigate works much better with newer Reolink cameras that are setup with the below options:
