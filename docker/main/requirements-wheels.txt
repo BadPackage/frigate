@@ -50,6 +50,8 @@ openai == 3.60.*
 # push notifications
 py-vapid == 1.9.6
 pywebpush == 2.5.*
+# Fixes webpush for some users (#20706); was Debian's python3-h2 before
+h2 == 4.4.*
 # alpr
 pyclipper == 1.4.*
 shapely == 2.2.*

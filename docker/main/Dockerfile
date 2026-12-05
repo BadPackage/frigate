@@ -12,6 +12,9 @@ ARG SLIM_BASE=debian:12-slim
 # A hook that allows us to inject commands right after the base images
 ARG BASE_HOOK=
 
+# uv installs the python-build-standalone CPython Frigate runs on
+FROM ghcr.io/astral-sh/uv:0.13.13 AS uv
+
 FROM ${BASE_IMAGE} AS base
 ARG PIP_BREAK_SYSTEM_PACKAGES
 ARG BASE_HOOK
@@ -166,8 +169,6 @@ RUN apt-get -qq update \
     apt-transport-https wget unzip \
     && apt-get -qq update \
     && apt-get -qq install -y \
-    python3.11 \
-    python3.11-dev \
     # opencv dependencies
     build-essential cmake git pkg-config libgtk-3-dev \
     libavcodec-dev libavformat-dev libswscale-dev libv4l-dev \
@@ -181,7 +182,9 @@ RUN apt-get -qq update \
     gcc gfortran libopenblas-dev liblapack-dev && \
     rm -rf /var/lib/apt/lists/*
 
-RUN update-alternatives --install /usr/bin/python3 python3 /usr/bin/python3.11 1
+RUN --mount=type=bind,from=uv,source=/uv,target=/deps/uv \
+    --mount=type=bind,source=docker/main/install_python.sh,target=/deps/install_python.sh \
+    /deps/install_python.sh
 
 RUN wget -q https://bootstrap.pypa.io/get-pip.py -O get-pip.py \
     && sed -i 's/args.append("setuptools")/args.append("setuptools==77.0.3")/' get-pip.py \
@@ -259,11 +262,16 @@ ENV AUTOGRAPH_VERBOSITY=0
 ENV GLOG_minloglevel=3
 ENV GLOG_logtostderr=0
 
-ENV PATH="/usr/local/go2rtc/bin:/usr/local/tempio/bin:/usr/local/nginx/sbin:${PATH}"
+# Console scripts of pip installed packages land in the Python install's bin
+ENV PATH="/usr/local/python/current/bin:/usr/local/go2rtc/bin:/usr/local/tempio/bin:/usr/local/nginx/sbin:${PATH}"
 
 # Install dependencies
 RUN --mount=type=bind,source=docker/main/install_deps.sh,target=/deps/install_deps.sh \
     /deps/install_deps.sh
+
+RUN --mount=type=bind,from=uv,source=/uv,target=/deps/uv \
+    --mount=type=bind,source=docker/main/install_python.sh,target=/deps/install_python.sh \
+    /deps/install_python.sh
 
 # Runtime users. frigate may be remapped at start via PUID/PGID (init-usermod)
 # or replaced entirely with docker's --user. go2rtc is intentionally separate
