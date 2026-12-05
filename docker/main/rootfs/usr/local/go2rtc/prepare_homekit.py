@@ -92,7 +92,7 @@ def main() -> int:
                 gid = grp.getgrnam(SHARED_GROUP).gr_gid
                 os.fchown(fd, uid, gid)
                 os.fchmod(fd, MODE)
-            except (KeyError, OSError):
+            except KeyError, OSError:
                 print(
                     f"[WARN] Could not hand {path} to the go2rtc user; "
                     "HomeKit pairing changes may not persist"
