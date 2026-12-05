@@ -24,9 +24,9 @@ If you already have Frigate installed as a Home Assistant App, check out the [ge
 
 ### Operating System
 
-Frigate runs best with Docker installed on bare metal Debian-based distributions. For ideal performance, Frigate needs low overhead access to underlying hardware for the Coral and GPU devices. Running Frigate in a VM on top of Proxmox, ESXi, Virtualbox, etc. is not recommended though [some users have had success with Proxmox](#proxmox).
+Frigate runs best with Docker installed on bare metal Debian-based distributions. For ideal performance, Frigate needs low overhead access to underlying hardware for GPU devices. Running Frigate in a VM on top of Proxmox, ESXi, Virtualbox, etc. is not recommended though [some users have had success with Proxmox](#proxmox).
 
-Windows is not officially supported, but some users have had success getting it to run under WSL or Virtualbox. Getting the GPU and/or Coral devices properly passed to Frigate may be difficult or impossible. Search previous discussions or issues for help.
+Windows is not officially supported, but some users have had success getting it to run under WSL or Virtualbox. Getting the GPU device properly passed to Frigate may be difficult or impossible. Search previous discussions or issues for help.
 
 ### Storage
 
@@ -110,569 +110,6 @@ services:
         hard: 65535
 ```
 
-## Extra Steps for Specific Hardware
-
-The following sections contain additional setup steps that are only required if you are using specific hardware. If you are not using any of these hardware types, you can skip to the [Docker](#docker) installation section.
-
-### Raspberry Pi 3/4
-
-By default, the Raspberry Pi limits the amount of memory available to the GPU. In order to use ffmpeg hardware acceleration, you must increase the available memory by setting `gpu_mem` to the maximum recommended value in `config.txt` as described in the [official docs](https://www.raspberrypi.org/documentation/computers/config_txt.html#memory-options).
-
-Additionally, the USB Coral draws a considerable amount of power. If using any other USB devices such as an SSD, you will experience instability due to the Pi not providing enough power to USB devices. You will need to purchase an external USB hub with its own power supply. Some have reported success with <a href="https://amzn.to/3a2mH0P" target="_blank" rel="nofollow noopener sponsored">this</a> (affiliate link).
-
-### Hailo-8
-
-The Hailo-8, Hailo-8L and Hailo-8R AI accelerators are available in both M.2 and HAT form factors for the Raspberry Pi. The M.2 version typically connects to a carrier board for PCIe, which then interfaces with the Raspberry Pi 5 as part of the AI Kit. The HAT version can be mounted directly onto compatible Raspberry Pi models. Both form factors have been successfully tested on x86 platforms as well, making them versatile options for various computing environments.
-
-The HailoRT runtime is not part of the Frigate image; Frigate downloads and installs it at first start once a Hailo detector is configured. Containers without internet access can provide the files themselves, see [Detector runtimes](/frigate/network_requirements#detector-runtimes).
-
-#### Installation
-
-:::warning
-
-On Raspberry Pi OS **Bookworm**, the kernel includes an older version of the Hailo driver that is incompatible with Frigate. You **must** follow the installation steps below to install the correct driver version, and you **must** disable the built-in kernel driver as described in step 1.
-
-On Raspberry Pi OS **Trixie**, the Hailo driver is no longer shipped with the kernel. It is installed via DKMS, and the conflict described below does not apply. You can simply run the installation script.
-
-:::
-
-1. **Disable the built-in Hailo driver (Raspberry Pi Bookworm OS only)**:
-
-   :::note
-
-   If you are **not** using a Raspberry Pi with **Bookworm OS**, skip this step and proceed directly to step 2.
-
-   If you are using Raspberry Pi with **Trixie OS**, also skip this step and proceed directly to step 2.
-
-   :::
-
-   First, check if the driver is currently loaded:
-
-   ```bash
-   lsmod | grep hailo
-   ```
-
-   If it shows `hailo_pci`, unload it:
-
-   ```bash
-   sudo modprobe -r hailo_pci
-   ```
-
-   Then locate the built-in kernel driver and rename it so it cannot be loaded.
-   Renaming allows the original driver to be restored later if needed.
-   First, locate the currently installed kernel module:
-
-   ```bash
-   modinfo -n hailo_pci
-   ```
-
-   Example output:
-
-   ```
-   /lib/modules/6.6.31+rpt-rpi-2712/kernel/drivers/media/pci/hailo/hailo_pci.ko.xz
-   ```
-
-   Save the module path to a variable:
-
-   ```bash
-   BUILTIN=$(modinfo -n hailo_pci)
-   ```
-
-   And rename the module by appending .bak:
-
-   ```bash
-   sudo mv "$BUILTIN" "${BUILTIN}.bak"
-   ```
-
-   Now refresh the kernel module map so the system recognizes the change:
-
-   ```bash
-   sudo depmod -a
-   ```
-
-   Reboot your Raspberry Pi:
-
-   ```bash
-   sudo reboot
-   ```
-
-   After rebooting, verify the built-in driver is not loaded:
-
-   ```bash
-   lsmod | grep hailo
-   ```
-
-   This command should return no results.
-
-2. **Run the installation script**:
-
-   Download the installation script:
-
-   ```bash
-   wget https://raw.githubusercontent.com/blakeblackshear/frigate/dev/docker/hailo8l/user_installation.sh
-   ```
-
-   Make it executable:
-
-   ```bash
-   sudo chmod +x user_installation.sh
-   ```
-
-   Run the script:
-
-   ```bash
-   ./user_installation.sh
-   ```
-
-   The script will:
-   - Install necessary build dependencies
-   - Clone and build the Hailo driver from the official repository
-   - Install the driver
-   - Download and install the required firmware
-   - Set up udev rules
-
-3. **Reboot your system**:
-
-   After the script completes successfully, reboot to load the firmware:
-
-   ```bash
-   sudo reboot
-   ```
-
-4. **Verify the installation**:
-
-   After rebooting, verify that the Hailo device is available:
-
-   ```bash
-   ls -l /dev/hailo0
-   ```
-
-   You should see the device listed. You can also verify the driver is loaded:
-
-   ```bash
-   lsmod | grep hailo_pci
-   ```
-
-   Verify the driver version:
-
-   ```bash
-   cat /sys/module/hailo_pci/version
-   ```
-
-   Verify that the firmware was installed correctly:
-
-   ```bash
-   ls -l /lib/firmware/hailo/hailo8_fw.bin
-   ```
-
-   **Optional: Fix PCIe descriptor page size error**
-
-   If you encounter the following error:
-
-   ```
-   [HailoRT] [error] CHECK failed - max_desc_page_size given 16384 is bigger than hw max desc page size 4096
-   ```
-
-   Create a configuration file to force the correct descriptor page size:
-
-   ```bash
-   echo 'options hailo_pci force_desc_page_size=4096' | sudo tee /etc/modprobe.d/hailo_pci.conf
-   ```
-
-   and reboot:
-
-   ```bash
-   sudo reboot
-   ```
-
-#### Setup
-
-To set up Frigate, follow the default installation instructions, for example: `ghcr.io/blakeblackshear/frigate:stable`
-
-Next, grant Docker permissions to access your hardware by adding the following lines to your `docker-compose.yml` file:
-
-```yaml
-devices:
-  - /dev/hailo0
-```
-
-If you are using `docker run`, add this option to your command `--device /dev/hailo0`
-
-#### Configuration
-
-Finally, configure [hardware object detection](/configuration/object_detectors#hailo) to complete the setup.
-
-### MemryX MX3
-
-The MemryX MX3 Accelerator is available in the M.2 2280 form factor (like an NVMe SSD), and supports a variety of configurations:
-
-- x86 (Intel/AMD) PCs
-- Raspberry Pi 5
-- Orange Pi 5 Plus/Max
-- Multi-M.2 PCIe carrier cards
-
-#### Configuration
-
-#### Installation
-
-To get started with MX3 hardware setup for your system, refer to the [Hardware Setup Guide](https://developer.memryx.com/2p1/get_started/install_hardware.html).
-
-The MemryX SDK used inside the container is not part of the Frigate image; Frigate downloads and installs it at first start once a MemryX detector is configured. Containers without internet access can provide the file themselves, see [Detector runtimes](/frigate/network_requirements#detector-runtimes). The host side driver still has to be installed as described below.
-
-Then follow these steps for installing the correct driver/runtime configuration:
-
-1. Copy or download [this script](https://github.com/blakeblackshear/frigate/blob/dev/docker/memryx/user_installation.sh).
-2. Ensure it has execution permissions with `sudo chmod +x user_installation.sh`
-3. Run the script with `./user_installation.sh`
-4. **Restart your computer** to complete driver installation.
-
-:::warning
-
-For manual setup, use **MemryX SDK 2.1** only. Other SDK versions are not supported for this setup. See the [SDK 2.1 documentation](https://developer.memryx.com/2p1/index.html)
-
-:::
-
-#### Setup
-
-To set up Frigate, follow the default installation instructions, for example: `ghcr.io/blakeblackshear/frigate:stable`
-
-Next, grant Docker permissions to access your hardware by adding the following lines to your `docker-compose.yml` file:
-
-```yaml
-devices:
-  - /dev/memx0
-```
-
-During configuration, you must run Docker in privileged mode and ensure the container can access the max-manager.
-
-In your `docker-compose.yml`, also add:
-
-```yaml
-privileged: true
-
-volumes:
-  - /run/mxa_manager:/run/mxa_manager
-```
-
-If you can't use Docker Compose, you can run the container with something similar to this:
-
-```bash
-  docker run -d \
-    --name frigate-memx \
-    --restart=unless-stopped \
-    --mount type=tmpfs,target=/tmp/cache,tmpfs-size=1000000000 \
-    --shm-size=256m \
-    -v /path/to/your/storage:/media/frigate \
-    -v /path/to/your/config:/config \
-    -v /etc/localtime:/etc/localtime:ro \
-    -v /run/mxa_manager:/run/mxa_manager \
-    -e FRIGATE_RTSP_PASSWORD='password' \
-    --privileged=true \
-    -p 8971:8971 \
-    -p 8554:8554 \
-    -p 5000:5000 \
-    -p 8555:8555/tcp \
-    -p 8555:8555/udp \
-    --device /dev/memx0 \
-    ghcr.io/blakeblackshear/frigate:stable
-```
-
-#### Configuration
-
-Finally, configure [hardware object detection](/configuration/object_detectors#memryx-mx3) to complete the setup.
-
-### DEEPX NPU
-
-The DEEPX NPU is available in two form factors, and Frigate supports both:
-
-- **DX-M1** in the M.2 2280 form factor (like an NVMe SSD), for x86 (Intel/AMD) PCs, the Raspberry Pi 5, and other ARM SBCs with an exposed PCIe M.2 slot.
-- **DX-M1M** on the [Sixfab AI HAT+](https://docs.sixfab.com/docs/ai-hat-plus-raspberry-pi-5-quickstart), a HAT+ board that connects to the Raspberry Pi 5 over PCIe Gen 3 x1.
-
-Both present the NPU through the same PCIe driver and DX-RT runtime, so the setup below and the detector configuration are identical for either one. Nothing needs to change when moving between them.
-
-DEEPX NPU support in Frigate is developed and maintained by [Sixfab](https://sixfab.com).
-
-#### Versions
-
-A DEEPX install has several separately versioned pieces, and they all have to agree. The driver, the runtime, and the daemon live on the Docker host; Frigate itself carries none of them, and downloads the matching runtime package for its Python bindings on first start:
-
-| Component      | Version  | Installed on | Installed by              |
-| -------------- | -------- | ------------ | ------------------------- |
-| Kernel driver  | `v2.7.0` | Host  | `user_installation.sh`    |
-| DX-RT runtime  | `v3.5.0` | Host  | `user_installation.sh`    |
-| NPU firmware   | `v2.7.6` | The module   | Flashed from the host     |
-| DX-RT bindings | `v3.5.0` | Frigate      | Downloaded at first start |
-
-:::warning
-
-A mismatch between the runtime and its Python bindings is caught at import, because the bindings refuse to load against a different runtime version. A mismatch between the runtime, the kernel driver and the firmware can still show up only as inference requests that are accepted but never return a result, so detections stop appearing while Frigate looks healthy. If that happens after a Frigate upgrade, check every version in the table before anything else.
-
-:::
-
-The installation script installs the DX-RT runtime on the host and enables `dxrt.service`, so the daemon starts at boot and any other program on the host can share the NPU with Frigate. Check the firmware version with `dxcli -s` and update the module if it does not match the table above.
-
-#### Installation
-
-The DEEPX kernel driver must be installed on the host rather than in the container, because containers share the host kernel and cannot load kernel modules. Installing it creates the `/dev/dxrt*` device nodes that are passed through to Frigate. The same script installs the DX-RT runtime and enables `dxrt.service`, the daemon that owns the NPU and hands work to it on behalf of Frigate and anything else on the host.
-
-1. Copy or download [this script](https://github.com/blakeblackshear/frigate/blob/dev/docker/deepx/user_installation.sh).
-2. Ensure it has execution permissions with `sudo chmod +x user_installation.sh`
-3. Run the script with `./user_installation.sh`
-4. **Restart your computer** to complete driver installation.
-
-Confirm the NPU is visible before continuing:
-
-```bash
-ls /dev/dxrt*
-```
-
-Then confirm the daemon is running and listening in `/run/dxrt`:
-
-```bash
-systemctl is-active dxrt.service
-ls /run/dxrt/
-```
-
-#### Setup
-
-The DX-RT bindings are installed on first start, so the container needs to reach GitHub once. For a host without internet access, seed the package as described in [Detector runtimes](/frigate/network_requirements#detector-runtimes).
-
-To set up Frigate, follow the default installation instructions, for example: `ghcr.io/blakeblackshear/frigate:stable`
-
-#### Docker configuration
-
-Frigate needs the NPU device node and the directory holding the daemon's socket:
-
-```yaml
-services:
-  frigate:
-    devices:
-      - /dev/dxrt0:/dev/dxrt0
-    volumes:
-      - /run/dxrt:/run/dxrt
-```
-
-If you can't use Docker Compose, add `--device /dev/dxrt0:/dev/dxrt0 -v /run/dxrt:/run/dxrt` to your `docker run` command.
-
-Add one `--device` per NPU, contiguously from `/dev/dxrt0`, since the client stops enumerating at the first gap.
-
-The installation script configures `dxrt.service` to place its socket in `/run/dxrt` through a systemd drop-in. Mounting the directory rather than the socket file means the container sees the new socket after `dxrt.service` is restarted, rather than holding on to a deleted one.
-
-`dxrtd` listens on an abstract socket as well, but that one does not cross into a container, so Frigate names the filesystem socket through `DXRT_DYNAMIC_IPC_ENDPOINT` on your behalf. Set that variable on the container yourself only if the daemon listens somewhere else, which means you also set it for `dxrtd` through its own systemd drop-in. The script writes `/etc/systemd/system/dxrt.service.d/frigate.conf` for exactly that, and has `dxrt.service` link the socket to `/tmp/dxrt_dynamic_ipc.sock` when it starts, so the host's own `dxcli` and `dxtop` keep finding it at the default path they fall back to.
-
-:::note
-
-The DX-RT client exits when `dxrt.service` stops, so restart the Frigate container after restarting `dxrt.service`.
-
-:::
-
-The device node is needed as well as the socket, because the client opens the NPU directly even though the daemon arbitrates access. Without it, inference fails with `Device not found`.
-
-`/dev/shm` does not need sharing.
-
-The DX-RT python bindings are not shipped in the Frigate image. Frigate downloads the matching `libdxrt-bin` package on first start when a DEEPX detector is configured, takes the `dx_engine` wheel and the libraries it links against out of it, and keeps the package under `/config` so later reinstalls need no download.
-
-#### Configuration
-
-Finally, configure [hardware object detection](/configuration/object_detectors#deepx-npu) to complete the setup.
-
-### Rockchip platform
-
-Make sure that you use a linux distribution that comes with the rockchip BSP kernel 5.10 or 6.1 and necessary drivers (especially rkvdec2 and rknpu). To check, enter the following commands:
-
-```
-$ uname -r
-5.10.xxx-rockchip # or 6.1.xxx; the -rockchip suffix is important
-$ ls /dev/dri
-by-path  card0  card1  renderD128  renderD129 # should list renderD128 (VPU) and renderD129 (NPU)
-$ sudo cat /sys/kernel/debug/rknpu/version
-RKNPU driver: v0.9.2 # or later version
-```
-
-I recommend [Armbian](https://www.armbian.com/download/?arch=aarch64), if your board is supported.
-
-#### Setup
-
-Follow Frigate's default installation instructions, but use a docker image with `-rk` suffix for example `ghcr.io/blakeblackshear/frigate:stable-rk`.
-
-Next, you need to grant docker permissions to access your hardware:
-
-- During the configuration process, you should run docker in privileged mode to avoid any errors due to insufficient permissions. To do so, add `privileged: true` to your `docker-compose.yml` file or the `--privileged` flag to your docker run command.
-- After everything works, you should only grant necessary permissions to increase security. Disable the privileged mode and add the lines below to your `docker-compose.yml` file:
-
-```yaml
-security_opt:
-  - apparmor=unconfined
-  - systempaths=unconfined
-devices:
-  - /dev/dri
-  - /dev/dma_heap
-  - /dev/rga
-  - /dev/mpp_service
-volumes:
-  - /sys/:/sys/:ro
-```
-
-or add these options to your `docker run` command:
-
-```
---security-opt systempaths=unconfined \
---security-opt apparmor=unconfined \
---device /dev/dri \
---device /dev/dma_heap \
---device /dev/rga \
---device /dev/mpp_service \
---volume /sys/:/sys/:ro
-```
-
-Frigate reads NPU and GPU (RGA) usage from `/sys/kernel/debug`, which the kernel makes readable only by root. Frigate's services don't run as root, so to show these stats on the System page, bind the two load files into the container. This works with or without `privileged: true`:
-
-```yaml
-volumes:
-  - /sys/kernel/debug/rknpu/load:/rockchip/rknpu/load:ro
-  - /sys/kernel/debug/rkrga/load:/rockchip/rkrga/load:ro
-```
-
-or for `docker run`:
-
-```
---volume /sys/kernel/debug/rknpu/load:/rockchip/rknpu/load:ro \
---volume /sys/kernel/debug/rkrga/load:/rockchip/rkrga/load:ro
-```
-
-These lines are optional, and everything else works without them. Only add a line for a file that exists on your host, because Docker won't start the container if one is missing. Check with:
-
-```
-$ sudo ls /sys/kernel/debug/rknpu/load /sys/kernel/debug/rkrga/load
-```
-
-#### Configuration
-
-Next, you should configure [hardware object detection](/configuration/object_detectors#rockchip-platform) and [hardware video processing](/configuration/hardware_acceleration_video#rockchip-platform).
-
-### Synaptics
-
-- SL1680
-
-#### Setup
-
-Follow Frigate's default installation instructions, but use a docker image with `-synaptics` suffix for example `ghcr.io/blakeblackshear/frigate:stable-synaptics`.
-
-Next, you need to grant docker permissions to access your hardware:
-
-- During the configuration process, you should run docker in privileged mode to avoid any errors due to insufficient permissions. To do so, add `privileged: true` to your `docker-compose.yml` file or the `--privileged` flag to your docker run command.
-
-```yaml
-devices:
-  - /dev/synap
-  - /dev/video0
-  - /dev/video1
-```
-
-or add these options to your `docker run` command:
-
-```
---device /dev/synap \
---device /dev/video0 \
---device /dev/video1
-```
-
-#### Configuration
-
-Next, you should configure [hardware object detection](/configuration/object_detectors#synaptics) and [hardware video processing](/configuration/hardware_acceleration_video#synaptics).
-
-### AXERA
-
-AXERA accelerators are available in an M.2 form factor, compatible with both Raspberry Pi and Orange Pi. This form factor has also been successfully tested on x86 platforms, making it a versatile choice for various computing environments.
-
-#### Installation
-
-Using AXERA accelerators requires the installation of the AXCL driver. We provide a convenient Linux script to complete this installation.
-
-Follow these steps for installation:
-
-1. Copy or download [this script](https://github.com/ivanshi1108/assets/releases/download/v0.16.2/user_installation.sh).
-2. Ensure it has execution permissions with `sudo chmod +x user_installation.sh`
-3. Run the script with `./user_installation.sh`
-
-#### Setup
-
-To set up Frigate, follow the default installation instructions, for example: `ghcr.io/blakeblackshear/frigate:stable`
-
-The AXEngine python package is not part of the Frigate image; Frigate downloads and installs it at first start once an AXEngine detector is configured. Containers without internet access can provide the file themselves, see [Detector runtimes](/frigate/network_requirements#detector-runtimes).
-
-Next, grant Docker permissions to access your hardware by adding the following lines to your `docker-compose.yml` file:
-
-```yaml
-devices:
-  - /dev/axcl_host
-  - /dev/ax_mmb_dev
-  - /dev/msg_userdev
-volumes:
-  - /usr/bin/axcl:/usr/bin/axcl
-  - /usr/lib/axcl:/usr/lib/axcl
-```
-
-If you are using `docker run`, add this option to your command `--device /dev/axcl_host --device /dev/ax_mmb_dev --device /dev/msg_userdev`
-
-#### Configuration
-
-Finally, configure [hardware object detection](/configuration/object_detectors#axera) to complete the setup.
-
-### Axelera Metis
-
-The Axelera Metis AI Accelerator is available in the M.2 and PCIe card form factors and is supported on x86 (Intel/AMD) PCs and Rock 5B class arm64 boards.
-
-The Axelera runtime used inside the container is not part of the Frigate image; Frigate downloads and installs it at first start once an Axelera detector is configured. Containers without internet access can provide the files themselves, see [Detector runtimes](/frigate/network_requirements#detector-runtimes). The host side kernel driver still has to be installed as described below.
-
-#### Installation
-
-Install the Metis PCIe kernel driver and firmware on the **host** following [Axelera's driver installation guide](https://developer.axelera.ai/axelera-documentation/Getting-Started/GettingStartedWithMetis/InstallingAxeleraMetisDriver). The driver creates the `/dev/metis*` device nodes. Reboot after installing it.
-
-#### Setup
-
-To set up Frigate, follow the default installation instructions, for example: `ghcr.io/blakeblackshear/frigate:stable`
-
-The runtime enumerates the card by the colon-separated name the host udev rules create as a symlink (for example `/dev/metis-0:1:0`). Docker cannot pass that name as a `--device` argument, and a bind mount resolves the symlink to the raw node, which the runtime does not enumerate. A CDI device spec defines the container path and host path as separate fields, and a `startContainer` hook recreates the symlink inside the container.
-
-Create `/etc/cdi/axelera.yaml` on the host, matching the node `ls /dev/metis*` prints:
-
-```yaml
-cdiVersion: "0.6.0"
-kind: axelera.ai/metis
-devices:
-  - name: "0"
-    containerEdits:
-      deviceNodes:
-        - path: /dev/metis-0-1-0
-          hostPath: /dev/metis-0-1-0
-        - path: /dev/dma_heap/system
-      hooks:
-        - hookName: startContainer
-          path: /bin/ln
-          args: ["/bin/ln", "-sf", "metis-0-1-0", "/dev/metis-0:1:0"]
-          timeout: 5
-```
-
-Then grant the device in your `docker-compose.yml` file:
-
-```yaml
-devices:
-  - axelera.ai/metis=0
-```
-
-If you are using `docker run`, add `--device axelera.ai/metis=0` to your command. CDI is enabled by default in Docker 28 and later; older versions need `"features": {"cdi": true}` in `daemon.json`. The hook runs as the container user, so this setup needs the container to start as root and does not work under Docker's `user:` mode.
-
-:::warning
-
-DMA-BUF must be available on the host kernel. On Debian/Ubuntu this is provided by the default kernel; on other systems it may need enabling (`CONFIG_DMABUF_HEAPS_SYSTEM`). If Frigate's log reports that no DMA heap can be allocated, check that `/dev/dma_heap/system` exists on the host and is passed into the container.
-
-:::
-
-#### Configuration
-
-Finally, configure [hardware object detection](/configuration/object_detectors#axelera-metis) to complete the setup.
-
 ## Docker
 
 Running through Docker with Docker Compose is the recommended install method.
@@ -696,12 +133,8 @@ services:
     image: ghcr.io/blakeblackshear/frigate:stable
     shm_size: "512mb" # update for your cameras based on calculation above
     devices:
-      - /dev/bus/usb:/dev/bus/usb # Passes the USB Coral, needs to be modified for other versions
-      - /dev/apex_0:/dev/apex_0 # Passes a PCIe Coral, follow driver instructions here https://github.com/jnicolson/gasket-builder
-      - /dev/video11:/dev/video11 # For Raspberry Pi 4B
-      - /dev/dri/renderD128:/dev/dri/renderD128 # AMD / Intel GPU, needs to be updated for your hardware
+      - /dev/dri/renderD128:/dev/dri/renderD128 # AMD GPU, needs to be updated for your hardware
       - /dev/kfd:/dev/kfd # AMD Kernel Fusion Driver for ROCm
-      - /dev/accel:/dev/accel # AMD / Intel NPU
     volumes:
       - /etc/localtime:/etc/localtime:ro
       - /path/to/your/config:/config
@@ -740,7 +173,7 @@ services:
 
 `telemetry.stats.network_bandwidth` uses nethogs, which requires root with NET_ADMIN/NET_RAW capabilities. If you enable that stat, omit `cap_drop: [ALL]` or add `cap_add: [NET_ADMIN, NET_RAW]`.
 
-Platforms that genuinely require `privileged: true` (MemryX, some QNAP setups) are called out in their own sections and are unaffected by this guidance.
+Platforms that genuinely require `privileged: true` (some QNAP setups) are called out in their own sections and are unaffected by this guidance.
 
 :::
 
@@ -756,7 +189,6 @@ docker run -d \
   --restart=unless-stopped \
   --stop-timeout 30 \
   --mount type=tmpfs,target=/tmp/cache,tmpfs-size=1000000000 \
-  --device /dev/bus/usb:/dev/bus/usb \
   --device /dev/dri/renderD128 \
   --shm-size=64m \
   -v /path/to/your/storage:/media/frigate \
@@ -772,15 +204,10 @@ docker run -d \
 
 The official docker image tags for the current stable version are:
 
-- `stable` - Standard Frigate build for amd64 & RPi Optimized Frigate build for arm64. This build includes support for Hailo devices as well.
+- `stable` - Standard Frigate build for amd64 & arm64
 - `stable-standard-arm64` - Standard Frigate build for arm64
 - `stable-tensorrt` - Frigate build specific for amd64 devices running an Nvidia GPU
 - `stable-rocm` - Frigate build for [AMD GPUs](../configuration/object_detectors.md#amdrocm-gpu-detector)
-
-The community supported docker image tags for the current stable version are:
-
-- `stable-tensorrt-jp6` - Frigate build optimized for Nvidia Jetson devices running Jetpack 6
-- `stable-rk` - Frigate build for SBCs with Rockchip SoC
 
 ## Home Assistant App
 
@@ -789,8 +216,8 @@ The community supported docker image tags for the current stable version are:
 There are important limitations in HA OS to be aware of:
 
 - AMD GPUs are not supported because HA OS does not include the mesa driver.
-- Intel NPUs require Home Assistant OS 18.4 or newer. Earlier releases do not include the NPU firmware.
 - Nvidia GPUs are not supported because HA Apps do not support the Nvidia runtime.
+- As a result, the App can only run object detection and video decoding on the CPU.
 
 :::
 
@@ -845,20 +272,13 @@ If you choose to run Frigate via LXC in Proxmox the setup can be complex so be p
 
 Suggestions include:
 
-- For Intel-based hardware acceleration, to allow access to the `/dev/dri/renderD128` device with major number 226 and minor number 128, add the following lines to the `/etc/pve/lxc/<id>.conf` LXC configuration:
+- For AMD GPU hardware acceleration, to allow access to the `/dev/dri/renderD128` device with major number 226 and minor number 128, add the following lines to the `/etc/pve/lxc/<id>.conf` LXC configuration:
   - `lxc.cgroup2.devices.allow: c 226:128 rwm`
   - `lxc.mount.entry: /dev/dri/renderD128 dev/dri/renderD128 none bind,optional,create=file`
 - The LXC configuration will likely also need `features: fuse=1,nesting=1`. This allows running a Docker container in an LXC container (`nesting`) and prevents duplicated files and wasted storage (`fuse`).
 - Successfully passing hardware devices through multiple levels of containerization (LXC then Docker) can be difficult. Many people make devices like `/dev/dri/renderD128` world-readable in the host or run Frigate in a privileged LXC container.
-- The virtualization layer often introduces a sizable amount of overhead for communication with Coral devices, but [not in all circumstances](https://github.com/blakeblackshear/frigate/discussions/1837).
 
 See the [Proxmox LXC discussion](https://github.com/blakeblackshear/frigate/discussions/5773) for more general information.
-
-## ESXi
-
-For details on running Frigate using ESXi, please see the instructions [here](https://williamlam.com/2023/05/frigate-nvr-with-coral-tpu-igpu-passthrough-using-esxi-on-intel-nuc.html).
-
-If you're running Frigate on a rack mounted server and want to passthrough the Google Coral, [read this.](https://github.com/blakeblackshear/frigate/issues/305)
 
 ## Synology NAS on DSM 7
 
@@ -934,8 +354,6 @@ mkdir -p /share/share_vol2/frigate/media
 # Create Frigate docker container.  Replace shm-size value with the value from preparation step 3.
 # Also replace the time zone value for 'TZ' in the sample command.
 # Example command will create a docker container that uses at most 2 CPUs and 4G RAM.
-# You may need to add "--env=LIBVA_DRIVER_NAME=i965 \" to the following docker run command if you
-# have certain CPU (e.g., J4125). See https://docs.frigate.video/configuration/hardware_acceleration_video.
 docker run \
   --name=frigate \
   --shm-size=256m \
@@ -961,7 +379,7 @@ docker run \
 
 Log into QNAP, open Container Station. Frigate docker container should be listed under 'Overview' and running. Visit Frigate Web UI by clicking Frigate docker, and then clicking the URL shown at the top of the detail page.
 
-## macOS - Apple Silicon
+## macOS
 
 :::warning
 
@@ -973,7 +391,7 @@ Failure to remap port 5000 on the host will result in the WebUI and all API endp
 
 Docker containers on macOS can be orchestrated by either [Docker Desktop](https://docs.docker.com/desktop/setup/install/mac-install/) or [OrbStack](https://orbstack.dev) (native Swift app). The difference in inference speeds is negligible, however CPU, power consumption and container start times will be lower on OrbStack because it is a native Swift application.
 
-To allow Frigate to use the Apple Silicon Neural Engine / Processing Unit (NPU) the host must be running [Apple Silicon Detector](../configuration/object_detectors.md#apple-silicon-detector) on the host (outside Docker)
+Docker on macOS runs the arm64 image in a Linux VM without GPU access, so object detection runs on the CPU (see the [OpenVINO detector](../configuration/object_detectors.md#openvino-detector)).
 
 #### Docker Compose example
 
@@ -993,10 +411,6 @@ services:
       # If exposing on macOS map to a different host port like 5001 or any other port with no conflicts
       # - "5001:5000" # Internal unauthenticated access. Expose carefully.
       - "8554:8554" # RTSP feeds
-    extra_hosts:
-      # This is very important
-      # It allows frigate access to the NPU on Apple Silicon via Apple Silicon Detector
-      - "host.docker.internal:host-gateway" # Required to talk to the NPU detector
     environment:
       - FRIGATE_RTSP_PASSWORD: "password"
 ```

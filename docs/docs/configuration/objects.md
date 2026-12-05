@@ -152,10 +152,9 @@ The global mask is combined with any object-specific mask. Both are checked base
 
 ## Custom Models
 
-Models for both CPU and EdgeTPU (Coral) are bundled in the image. You can use your own models with volume mounts:
+A CPU model is bundled in the image. You can use your own models with volume mounts:
 
 - CPU Model: `/cpu_model.tflite`
-- EdgeTPU Model: `/edgetpu_model.tflite`
 - Labels: `/labelmap.txt`
 
 You also need to update the [model config](advanced/system.md#model) if they differ from the defaults.

@@ -153,7 +153,7 @@ The first time you open Frigate with no cameras configured, the setup wizard wal
 
 :::note
 
-Frigate only sees hardware that has been passed into the container. If you plan to use a GPU, a Coral, or another accelerator, add the device to your `docker-compose.yml` and restart before running the wizard, otherwise it won't appear in the detection or hardware acceleration steps. The Manual tab shows the device entries for an Intel or AMD GPU and for a Coral, and the [hardware acceleration](../configuration/hardware_acceleration_video.md) and [object detectors](../configuration/object_detectors.md) docs cover the rest.
+Frigate only sees hardware that has been passed into the container. If you plan to use a GPU, add the device to your `docker-compose.yml` and restart before running the wizard, otherwise it won't appear in the detection or hardware acceleration steps. The Manual tab shows the device entries for an AMD GPU, and the [hardware acceleration](../configuration/hardware_acceleration_video.md) and [object detectors](../configuration/object_detectors.md) docs cover the rest.
 
 :::
 
@@ -167,7 +167,7 @@ Opens the [Add Camera Wizard](../configuration/cameras.md#adding-a-camera-with-t
 
 **Object detection**
 
-Lists the detection hardware Frigate found on your system, such as a Coral, an Intel GPU or NPU, or a discrete GPU, and configures the one you pick. NVIDIA and AMD GPUs need a model before detection can start, so the wizard lets you finish setup and add one later under <NavPath path="Settings > System > Detection models" />.
+Lists the detection hardware Frigate found on your system, such as an Nvidia or AMD GPU or the CPU, and configures the one you pick. NVIDIA and AMD GPUs need a model before detection can start, so the wizard lets you finish setup and add one later under <NavPath path="Settings > System > Detection models" />.
 
 **Hardware acceleration**
 
@@ -200,14 +200,14 @@ Now that you have a working camera configuration, set up hardware acceleration t
 
 :::note
 
-Hardware acceleration requires passing the appropriate device to the Docker container. For Intel and AMD GPUs, add the device to your `docker-compose.yml`:
+Hardware acceleration requires passing the appropriate device to the Docker container. For AMD GPUs, add the device to your `docker-compose.yml`:
 
 ```yaml {4,5}
 services:
   frigate:
     ...
     devices:
-      - /dev/dri/renderD128:/dev/dri/renderD128 # for intel & amd hwaccel, needs to be updated for your hardware
+      - /dev/dri/renderD128:/dev/dri/renderD128 # for amd hwaccel, needs to be updated for your hardware
     ...
 ```
 
@@ -218,7 +218,7 @@ After modifying, run `docker compose up -d` to apply changes.
 <ConfigTabs>
 <TabItem value="ui">
 
-Navigate to <NavPath path="Settings > Global configuration > FFmpeg" /> and set **Hardware acceleration arguments** to the appropriate preset for your hardware (e.g., `VAAPI (Intel/AMD GPU)` for most Intel processors).
+Navigate to <NavPath path="Settings > Global configuration > FFmpeg" /> and set **Hardware acceleration arguments** to the appropriate preset for your hardware (e.g., `VAAPI (AMD GPU)` for AMD GPUs or `NVIDIA GPU` for Nvidia GPUs).
 
 </TabItem>
 <TabItem value="yaml">
@@ -242,44 +242,38 @@ cameras:
 
 By default, Frigate will use a single OpenVINO detector running on the CPU.
 
-In many cases, the integrated graphics on Intel CPUs provides sufficient performance for typical Frigate setups. If you have an Intel processor, you can follow the configuration below.
+If you have an Nvidia or AMD GPU, the ONNX detector runs object detection on it.
 
 <details>
-  <summary>Use Intel OpenVINO detector</summary>
+  <summary>Use the ONNX detector on an Nvidia or AMD GPU</summary>
 
-You need to refer to **Configure hardware acceleration** above to enable the container to use the GPU.
+:::note
+
+Use the `-tensorrt` image for an Nvidia GPU or the `-rocm` image for an AMD GPU, and pass the GPU to the container as described in the [object detectors](../configuration/object_detectors.md#onnx) docs. The ONNX detector does not ship a default model, see the [ONNX model docs](../configuration/object_detectors.md#configuration-onnx) for how to get one.
+
+:::
 
 <ConfigTabs>
 <TabItem value="ui">
 
-1. Navigate to <NavPath path="Settings > System > Detection models" /> and select **Intel GPU** from the **Hardware** dropdown
-2. On the same model, open the **Custom Model** tab and configure the model settings for OpenVINO:
-
-| Field                                    | Value                                      |
-| ---------------------------------------- | ------------------------------------------ |
-| **Object detection model input width**   | `300`                                      |
-| **Object detection model input height**  | `300`                                      |
-| **Model Input Tensor Shape**             | `nhwc`                                     |
-| **Model Input Pixel Color Format**       | `bgr`                                      |
-| **Custom object detector model path**    | `/openvino-model/ssdlite_mobilenet_v2.xml` |
-| **Label map for custom object detector** | `/openvino-model/coco_91cl_bkgr.txt`       |
+1. Navigate to <NavPath path="Settings > System > Detection models" /> and select your GPU from the **Hardware** dropdown
+2. On the same model, open the **Custom Model** tab and configure the model settings for your ONNX model
 
 </TabItem>
 <TabItem value="yaml">
 
-```yaml {3-6,9-15,20-21}
+```yaml {3-11}
 mqtt: ...
 
 models: # <---- add models
   - devices:
-      - openvino:GPU # <---- use the openvino detector on the GPU
-    # We will use the default MobileNet_v2 model from OpenVINO.
-    width: 300
-    height: 300
-  input_tensor: nhwc
-  input_pixel_format: bgr
-  path: /openvino-model/ssdlite_mobilenet_v2.xml
-  labelmap_path: /openvino-model/coco_91cl_bkgr.txt
+      - onnx # <---- use the onnx detector on the GPU
+    model_type: yolo-generic
+    width: 320
+    height: 320
+    input_tensor: nchw
+    input_dtype: float
+    path: /config/model_cache/yolov9-s.onnx
 
 cameras:
   name_of_your_camera:
@@ -294,41 +288,42 @@ cameras:
 
 </details>
 
-If you have a USB Coral, you will need to add a detectors section to your config.
+Without a GPU, the OpenVINO detector is the most efficient way to run object detection on the CPU.
 
 <details>
-   <summary>Use USB Coral detector</summary>
-
-:::note
-
-You need to pass the USB Coral device to the Docker container. Add the following to your `docker-compose.yml` and run `docker compose up -d`:
-
-```yaml {4-6}
-services:
-  frigate:
-    ...
-    devices:
-      - /dev/bus/usb:/dev/bus/usb # passes the USB Coral, needs to be modified for other versions
-      - /dev/apex_0:/dev/apex_0 # passes a PCIe Coral, follow driver instructions here https://github.com/jnicolson/gasket-builder
-    ...
-```
-
-:::
+  <summary>Use the OpenVINO detector on the CPU</summary>
 
 <ConfigTabs>
 <TabItem value="ui">
 
-Navigate to <NavPath path="Settings > System > Detection models" /> and select **Coral EdgeTPU (USB)** from the **Hardware** dropdown.
+1. OpenVINO is not offered in the **Hardware** dropdown, so set the model's device to `openvino:CPU` in the YAML config
+2. Navigate to <NavPath path="Settings > System > Detection models" />, open that model's **Custom Model** tab, and configure the model settings for OpenVINO:
+
+| Field                                    | Value                                      |
+| ---------------------------------------- | ------------------------------------------ |
+| **Object detection model input width**   | `300`                                      |
+| **Object detection model input height**  | `300`                                      |
+| **Model Input Tensor Shape**             | `nhwc`                                     |
+| **Model Input Pixel Color Format**       | `bgr`                                      |
+| **Custom object detector model path**    | `/openvino-model/ssdlite_mobilenet_v2.xml` |
+| **Label map for custom object detector** | `/openvino-model/coco_91cl_bkgr.txt`       |
 
 </TabItem>
 <TabItem value="yaml">
 
-```yaml {3-6,11-12}
+```yaml {3-11}
 mqtt: ...
 
 models: # <---- add models
   - devices:
-      - edgetpu:usb
+      - openvino:CPU # <---- use the openvino detector on the CPU
+    # We will use the default MobileNet_v2 model from OpenVINO.
+    width: 300
+    height: 300
+    input_tensor: nhwc
+    input_pixel_format: bgr
+    path: /openvino-model/ssdlite_mobilenet_v2.xml
+    labelmap_path: /openvino-model/coco_91cl_bkgr.txt
 
 cameras:
   name_of_your_camera:
@@ -367,7 +362,7 @@ mqtt:
 
 models:
   - devices:
-      - edgetpu:usb
+      - openvino:CPU
 
 cameras:
   name_of_your_camera:

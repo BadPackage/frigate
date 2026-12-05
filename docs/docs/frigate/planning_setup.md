@@ -20,7 +20,7 @@ When motion is detected in a camera's feed, regions of that frame are sent to yo
 
 ### Video Decoding
 
-Modern CPUs with integrated GPUs (Intel Quick Sync, AMD VCN) or dedicated GPUs can significantly offload video decoding from the main CPU, freeing up resources. This is highly recommended, especially for multiple cameras.
+Modern CPUs with integrated GPUs (AMD VCN) or dedicated GPUs can significantly offload video decoding from the main CPU, freeing up resources. This is highly recommended, especially for multiple cameras.
 
 :::tip
 
