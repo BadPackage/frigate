@@ -82,7 +82,7 @@ Additional configuration is needed for the Docker container to be able to access
 services:
   frigate:
     ...
-    image: ghcr.io/blakeblackshear/frigate:stable-tensorrt
+    image: ghcr.io/blakeblackshear/frigate:stable-cuda
     deploy:    # <------------- Add this section
       resources:
         reservations:
@@ -100,7 +100,7 @@ docker run -d \
   --name frigate \
   ...
   --gpus=all \
-  ghcr.io/blakeblackshear/frigate:stable-tensorrt
+  ghcr.io/blakeblackshear/frigate:stable-cuda
 ```
 
 ### Setup Decoder

@@ -1797,7 +1797,7 @@
     "faceRecognition": {
       "globalDisabled": "必須開啟人臉辨識增強功能，此攝影機的人臉辨識相關功能才能正常使用。",
       "personNotTracked": "人臉辨識需要偵測到「人」後才能運作。請在該攝影機的偵測物件設定中新增「人」。",
-      "modelSizeLarge": "大型模型需要 GPU 或 NPU 才能執行正常。僅使用 CPU 的裝置請選用小型模型。"
+      "modelSizeLarge": "大型模型需要 GPU 才能執行正常。僅使用 CPU 的裝置請選用小型模型。"
     },
     "lpr": {
       "globalDisabled": "要讓該攝影機的車牌辨識功能正常使用，必須先開啟車牌辨識增強功能。",

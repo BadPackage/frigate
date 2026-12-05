@@ -206,7 +206,7 @@ The official docker image tags for the current stable version are:
 
 - `stable` - Standard Frigate build for amd64 & arm64
 - `stable-standard-arm64` - Standard Frigate build for arm64
-- `stable-tensorrt` - Frigate build specific for amd64 devices running an Nvidia GPU
+- `stable-cuda` - Frigate build specific for amd64 devices running an Nvidia GPU
 - `stable-rocm` - Frigate build for [AMD GPUs](../configuration/object_detectors.md#amdrocm-gpu-detector)
 
 ## Home Assistant App

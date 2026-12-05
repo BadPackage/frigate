@@ -1875,7 +1875,7 @@
     "faceRecognition": {
       "globalDisabled": "必须开启人脸识别增强功能，此摄像头的人脸识别相关功能才能正常使用。",
       "personNotTracked": "人脸识别需要检测到 “人”（person） 后才能工作。请在该摄像头的检测目标设置中添加“人”。",
-      "modelSizeLarge": "大型模型需要 GPU 或 NPU 才能运行正常。仅使用 CPU 的设备请选用小型模型。"
+      "modelSizeLarge": "大型模型需要 GPU 才能运行正常。仅使用 CPU 的设备请选用小型模型。"
     },
     "record": {
       "noRecordRole": "暂无任何视频流已配置录制功能，录制功能将无法正常工作。",

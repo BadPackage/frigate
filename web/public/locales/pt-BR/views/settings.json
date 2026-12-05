@@ -1924,7 +1924,7 @@
     "faceRecognition": {
       "globalDisabled": "O enriquecimento de reconhecimento facial deve estar habilitado para que os recursos de reconhecimento facial funcionem nesta câmera.",
       "personNotTracked": "O reconhecimento facial exige que o objeto 'person' seja rastreado. Habilite 'person' em Objetos para esta câmera.",
-      "modelSizeLarge": "O modelo 'large' exige uma GPU ou NPU para ter um desempenho razoável. Use 'small' em sistemas somente com CPU."
+      "modelSizeLarge": "O modelo 'large' exige uma GPU para ter um desempenho razoável. Use 'small' em sistemas somente com CPU."
     },
     "lpr": {
       "globalDisabled": "O enriquecimento de reconhecimento de placas de veículos deve estar habilitado para que os recursos de LPR funcionem nesta câmera.",

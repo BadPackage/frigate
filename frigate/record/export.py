@@ -1140,7 +1140,8 @@ class RecordingExporter(threading.Thread):
                 0.0, float(self.start_time) - float(cast(Any, preview.start_time))
             )
             ffmpeg_cmd = [
-                "/usr/lib/ffmpeg/8.0/bin/ffmpeg",  # hardcode path for exports thumbnail due to missing libwebp support
+                # the bundled build, since a custom ffmpeg path may lack libwebp
+                FfmpegConfig().ffmpeg_path,
                 "-hide_banner",
                 "-loglevel",
                 "warning",

@@ -126,7 +126,7 @@ function buildEnvironment(
 }
 
 function buildDeploy(device: DeviceConfig, input: GeneratorInput): string[] {
-  if (device.id === "stable-tensorrt") {
+  if (device.id === "stable-cuda") {
     const count = input.nvidiaGpuCount || "all";
     const isAll = count === "all";
     const deviceId = input.nvidiaGpuDeviceId?.trim();
@@ -224,8 +224,8 @@ export function generateDockerCompose(input: GeneratorInput): string {
   for (const hwId of input.selectedHardware) {
     const hw = hardwareMap.get(hwId);
     if (!hw) continue;
-    // Skip GPU device mapping for tensorrt images (it uses deploy instead)
-    if (hw.id === "gpu" && device.imageTag === "stable-tensorrt") continue;
+    // Skip GPU device mapping for the cuda image (it uses deploy instead)
+    if (hw.id === "gpu" && device.imageTag === "stable-cuda") continue;
     selectedHw.push(hw);
     hwDevices.push(...(hw.devices ?? []));
     hwVolumes.push(...(hw.volumes ?? []));

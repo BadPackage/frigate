@@ -1,0 +1,38 @@
+# syntax=docker/dockerfile:1.4
+
+# https://askubuntu.com/questions/972516/debian-frontend-environment-variable
+ARG DEBIAN_FRONTEND=noninteractive
+
+# Globally set pip break-system-packages option to avoid having to specify it every time
+ARG PIP_BREAK_SYSTEM_PACKAGES=1
+
+FROM wheels AS cuda-wheels
+ARG PIP_BREAK_SYSTEM_PACKAGES
+
+# Install the ONNX Runtime GPU and CUDA wheels
+COPY docker/cuda/requirements-amd64.txt /requirements-cuda.txt
+COPY docker/main/requirements-wheels.txt /requirements-wheels.txt
+
+# remove dependencies from the requirements that have type constraints
+RUN  sed -i '/\[.*\]/d' /requirements-wheels.txt \
+    && pip3 wheel --wheel-dir=/cuda-wheels -c /requirements-wheels.txt -r /requirements-cuda.txt
+
+FROM deps AS frigate-cuda
+ARG PIP_BREAK_SYSTEM_PACKAGES
+
+RUN --mount=type=bind,from=cuda-wheels,source=/cuda-wheels,target=/deps/cuda-wheels \
+    pip3 uninstall -y onnxruntime \
+    && pip3 install -U /deps/cuda-wheels/*.whl
+
+COPY --from=rootfs / /
+ENV FRIGATE_IMAGE_VARIANT=cuda
+COPY docker/cuda/detector/rootfs/etc/ld.so.conf.d /etc/ld.so.conf.d
+RUN ldconfig
+
+WORKDIR /opt/frigate/
+
+# Dev Container w/ CUDA
+FROM devcontainer AS devcontainer-cuda
+
+RUN --mount=type=bind,from=cuda-wheels,source=/cuda-wheels,target=/deps/cuda-wheels \
+    pip3 install -U /deps/cuda-wheels/*.whl

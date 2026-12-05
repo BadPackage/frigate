@@ -16,7 +16,7 @@ Frigate runs object detection with [ONNX Runtime](https://onnxruntime.ai) in a d
 :::info
 
 - **CPU** (standard image, x86_64 and arm64): on x86_64 the model runs through OpenVINO, which is the most efficient choice when no GPU is available. On arm64 it runs on ONNX Runtime's own CPU provider, as it does in the GPU images.
-- **Nvidia GPU** (`-tensorrt` image): the model runs with CUDA, or with TensorRT when the device is `onnx:Tensorrt`.
+- **Nvidia GPU** (`-cuda` image): the model runs with CUDA.
 - **AMD GPU** (`-rocm` image): the model runs with [MIGraphX](#amdrocm-gpu-detector).
 
 :::
@@ -46,8 +46,8 @@ Each entry in `devices` is `onnx`, optionally followed by a colon and the hardwa
 | `onnx`          | The best hardware the image supports: the GPU when there is one, otherwise the CPU (`AUTO`)   |
 | `onnx:CPU`      | The CPU, through OpenVINO in the standard x86_64 image and ONNX Runtime's CPU provider otherwise |
 | `onnx:OpenVINO` | The CPU through OpenVINO, standard x86_64 image                                               |
-| `onnx:0`        | The GPU with that index: CUDA in the `-tensorrt` image, MIGraphX in the `-rocm` image         |
-| `onnx:Tensorrt` | TensorRT on the first Nvidia GPU, `-tensorrt` image. Set `USE_FP16=true` to build fp16 engines |
+| `onnx:0`        | The GPU with that index: CUDA in the `-cuda` image, MIGraphX in the `-rocm` image         |
+| `onnx:Tensorrt` | TensorRT on the first Nvidia GPU when its libraries are present, otherwise CUDA. Set `USE_FP16=true` to build fp16 engines |
 
 A device that the image or the host can't provide falls back to the CPU, and the detector's log says so. Listing several devices runs the model on all of them, and listing the **same** device more than once runs additional inference processes against it, which can improve throughput on hardware that keeps up with more than one stream:
 
@@ -137,7 +137,7 @@ models:
 
 ## Nvidia GPU
 
-Use a Frigate image with the `-tensorrt` suffix, for example `ghcr.io/blakeblackshear/frigate:stable-tensorrt`, and pass the GPU to the container. `onnx` and `onnx:0` run the model with CUDA on the first GPU, and `onnx:1` on the second. `onnx:Tensorrt` builds a TensorRT engine for the model on first start, which can take several minutes, and caches it in `/config/model_cache/tensorrt`.
+Use a Frigate image with the `-cuda` suffix, for example `ghcr.io/blakeblackshear/frigate:stable-cuda`, and pass the GPU to the container. `onnx` and `onnx:0` run the model with CUDA on the first GPU, and `onnx:1` on the second. The `-cuda` image does not ship the TensorRT libraries, to keep the image small, so `onnx:Tensorrt` runs with CUDA there. With TensorRT available, it builds an engine for the model on first start, which can take several minutes, and caches it in `/config/model_cache/tensorrt`.
 
 ---
 
@@ -277,7 +277,7 @@ models:
 The detector can time a model on its own, which is useful to compare devices or to check a model before configuring it. Run it inside the container, with the same keys a model takes:
 
 ```bash
-docker exec -it frigate frigate-detector bench 1000 device=Tensorrt \
+docker exec -it frigate frigate-detector bench 1000 device=0 \
   path=/config/model_cache/yolov9-t.onnx model_type=yolo-generic \
   width=320 height=320 input_tensor=nchw input_dtype=float
 ```

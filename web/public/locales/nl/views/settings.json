@@ -1630,7 +1630,7 @@
     "faceRecognition": {
       "globalDisabled": "De verrijking voor gezichtsherkenning moet zijn ingeschakeld om gezichtsherkenningsfuncties op deze camera te laten werken.",
       "personNotTracked": "Gezichtsherkenning vereist dat het object 'person' wordt gevolgd. Schakel 'person' in bij Objecten voor deze camera.",
-      "modelSizeLarge": "Het 'large'-model vereist een GPU of NPU voor redelijke prestaties. Gebruik 'small' op systemen met alleen een CPU."
+      "modelSizeLarge": "Het 'large'-model vereist een GPU voor redelijke prestaties. Gebruik 'small' op systemen met alleen een CPU."
     },
     "lpr": {
       "globalDisabled": "De verrijking voor kentekenherkenning moet zijn ingeschakeld om LPR-functies op deze camera te laten werken.",

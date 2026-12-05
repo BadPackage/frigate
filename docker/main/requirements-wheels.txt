@@ -14,7 +14,6 @@ python-multipart == 0.0.34
 tensorflow == 2.22.* ; platform_machine == 'aarch64'
 tensorflow-cpu == 2.22.* ; platform_machine == 'x86_64'
 # General
-mypy == 2.4.1
 onvif-zeep-async == 4.3.*
 paho-mqtt == 2.2.*
 peewee == 4.5.*

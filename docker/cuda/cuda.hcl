@@ -7,14 +7,10 @@ variable "BASE_IMAGE" {
 variable "SLIM_BASE" {
   default = null
 }
-variable "COMPUTE_LEVEL" {
-  default = ""
-}
 target "_build_args" {
   args = {
     BASE_IMAGE = BASE_IMAGE,
-    SLIM_BASE = SLIM_BASE,
-    COMPUTE_LEVEL = COMPUTE_LEVEL
+    SLIM_BASE = SLIM_BASE
   }
   platforms = ["linux/${ARCH}"]
 }
@@ -49,8 +45,8 @@ target devcontainer {
   target = "devcontainer"
 }
 
-target "tensorrt" {
-  dockerfile = "docker/tensorrt/Dockerfile.${ARCH}"
+target "cuda" {
+  dockerfile = "docker/cuda/Dockerfile.${ARCH}"
   context = "."
   contexts = {
     wget = "target:wget",
@@ -58,17 +54,17 @@ target "tensorrt" {
     deps = "target:deps",
     rootfs = "target:rootfs"
   }
-  target = "frigate-tensorrt"
+  target = "frigate-cuda"
   inherits = ["_build_args"]
 }
 
-target "devcontainer-trt" {
-  dockerfile = "docker/tensorrt/Dockerfile.amd64"
+target "devcontainer-cuda" {
+  dockerfile = "docker/cuda/Dockerfile.amd64"
   context = "."
   contexts = {
     wheels = "target:wheels",
     devcontainer = "target:devcontainer"
   }
   platforms = ["linux/amd64"]
-  target = "devcontainer-trt"
+  target = "devcontainer-cuda"
 }

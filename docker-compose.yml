@@ -12,7 +12,7 @@ services:
     build:
       context: .
       dockerfile: docker/main/Dockerfile
-      # Use target devcontainer-trt for TensorRT dev
+      # Use target devcontainer-cuda for Nvidia GPU dev
       target: devcontainer
       cache_from:
         - ghcr.io/blakeblackshear/frigate:cache-amd64

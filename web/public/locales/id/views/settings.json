@@ -206,7 +206,7 @@
     "faceRecognition": {
       "globalDisabled": "Pengayaan pengenalan wajah harus diaktifkan agar fitur pengenalan wajah berfungsi pada kamera ini.",
       "personNotTracked": "Pengenalan wajah memerlukan objek 'person' untuk dilacak. Aktifkan 'person' di Objek untuk kamera ini.",
-      "modelSizeLarge": "Model 'large' memerlukan GPU atau NPU untuk performa yang wajar. Gunakan 'small' pada sistem yang hanya menggunakan CPU."
+      "modelSizeLarge": "Model 'large' memerlukan GPU untuk performa yang wajar. Gunakan 'small' pada sistem yang hanya menggunakan CPU."
     },
     "lpr": {
       "globalDisabled": "Pengayaan pengenalan pelat nomor harus diaktifkan agar fitur LPR berfungsi pada kamera ini.",

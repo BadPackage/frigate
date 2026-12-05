@@ -1802,7 +1802,7 @@
     "faceRecognition": {
       "globalDisabled": "このカメラで顔認識機能を使うには、顔認識のエンリッチメントを有効にする必要があります。",
       "personNotTracked": "顔認識には「person」オブジェクトの追跡が必要です。このカメラのオブジェクト設定で「person」を有効にしてください。",
-      "modelSizeLarge": "「large」モデルは合理的な性能を発揮するために GPU または NPU が必要です。CPU のみのシステムでは「small」を使用してください。"
+      "modelSizeLarge": "「large」モデルは合理的な性能を発揮するために GPU が必要です。CPU のみのシステムでは「small」を使用してください。"
     },
     "lpr": {
       "globalDisabled": "このカメラで LPR 機能を使うには、ナンバープレート認識のエンリッチメントを有効にする必要があります。",

@@ -488,25 +488,23 @@ jobs:
         uses: ./.github/actions/setup
         with:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build and push TensorRT (x86 GPU)
-        id: tensorrt
-        env:
-          COMPUTE_LEVEL: "50 60 70 80 90"
+      - name: Build and push CUDA (x86 GPU)
+        id: cuda
         uses: docker/bake-action@v7
         with:
           source: .
           push: true
-          targets: tensorrt
-          files: docker/tensorrt/trt.hcl
+          targets: cuda
+          files: docker/cuda/cuda.hcl
           set: |
-            tensorrt.tags=${{ steps.setup.outputs.image-name }}-tensorrt
-            *.cache-from=type=registry,ref=${{ steps.setup.outputs.cache-name }}-tensorrt
-            *.cache-to=type=registry,ref=${{ steps.setup.outputs.cache-name }}-tensorrt,mode=max
-      - name: Attest TensorRT (x86 GPU)
+            cuda.tags=${{ steps.setup.outputs.image-name }}-cuda
+            *.cache-from=type=registry,ref=${{ steps.setup.outputs.cache-name }}-cuda
+            *.cache-to=type=registry,ref=${{ steps.setup.outputs.cache-name }}-cuda,mode=max
+      - name: Attest CUDA (x86 GPU)
         uses: actions/attest@v4
         with:
           subject-name: ${{ steps.setup.outputs.image-repo }}
-          subject-digest: ${{ fromJSON(steps.tensorrt.outputs.metadata)['tensorrt']['containerimage.digest'] }}
+          subject-digest: ${{ fromJSON(steps.cuda.outputs.metadata)['cuda']['containerimage.digest'] }}
           push-to-registry: true
           create-storage-record: false
       - name: AMD/ROCm general build
