@@ -14,7 +14,6 @@ from glob import glob
 
 from pydantic import BaseModel, Field
 
-from frigate.detectors.detector_types import config_types
 from frigate.util.services import enumerate_drm_devices
 
 logger = logging.getLogger(__name__)
@@ -77,14 +76,6 @@ def _read(path: str) -> str | None:
         return None
 
 
-def _is_shareable(detector: str) -> bool:
-    """Whether a detector lets the same device run more than one process."""
-    config_class = config_types.get(detector)
-
-    # a detector missing from this image is assumed to behave like most of them
-    return config_class.shareable if config_class else True
-
-
 def _hardware(
     key: str, detector: str, name: str, units: list[HardwareUnit]
 ) -> DetectionHardware:
@@ -94,7 +85,8 @@ def _hardware(
         name=name,
         units=units,
         count=len(units),
-        unlimited=_is_shareable(detector),
+        # ONNX Runtime runs any number of sessions on a device
+        unlimited=True,
     )
 
 
@@ -143,8 +135,8 @@ def detect_nvidia_gpu() -> DetectionHardware | None:
 
 def detect_cpu() -> DetectionHardware:
     """The CPU, which is always available."""
-    units = [HardwareUnit(device="cpu", label="CPU")]
-    return _hardware("cpu", "cpu", "CPU", units)
+    units = [HardwareUnit(device="onnx:CPU", label="CPU")]
+    return _hardware("cpu", "onnx", "CPU", units)
 
 
 # ordered so accelerators are offered ahead of the CPU fallback

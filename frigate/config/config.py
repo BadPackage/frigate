@@ -88,26 +88,31 @@ logger = logging.getLogger(__name__)
 
 yaml = YAML()
 
-# Pydantic field default applied when an existing config omits `models:`.
-# Kept as cpu tflite for backwards compatibility with 0.17 configs.
-DEFAULT_MODELS = [{"devices": ["cpu"]}]
+# Pydantic field default applied when a config omits `models:`, and the
+# models of a new config: the default model on the best hardware available.
+DEFAULT_MODELS = [{"devices": ["onnx"]}]
+NEW_CONFIG_MODELS = DEFAULT_MODELS
 
 
 def _default_models() -> list[ModelConfig]:
     return [ModelConfig.model_validate(model) for model in DEFAULT_MODELS]
 
 
-# Used by the openvino branch below and rendered into the new-config YAML
-# template so first-time setups default to openvino on CPU.
+# The model a model without a path runs: YOLOX nano (Apache-2.0), which the
+# image ships from Megvii's release. It takes raw BGR pixels.
 DEFAULT_MODEL = {
-    "width": 300,
-    "height": 300,
-    "input_tensor": "nhwc",
+    "path": "/yolox_nano.onnx",
+    "labelmap_path": "/labelmap/coco-80.txt",
+    "width": 416,
+    "height": 416,
+    "input_tensor": "nchw",
     "input_pixel_format": "bgr",
-    "path": "/openvino-model/ssdlite_mobilenet_v2.xml",
-    "labelmap_path": "/openvino-model/coco_91cl_bkgr.txt",
+    "input_dtype": "float_denorm",
+    "model_type": "yolox",
 }
-NEW_CONFIG_MODELS = [{"devices": ["openvino:CPU"], **DEFAULT_MODEL}]
+
+# model formats of the detectors that were folded into onnx
+UNSUPPORTED_MODEL_SUFFIXES = (".tflite", ".xml")
 DEFAULT_DETECT_DIMENSIONS = {"width": 1280, "height": 720}
 
 
@@ -814,24 +819,27 @@ class FrigateConfig(FrigateBaseModel):
         """
         return self._model_devices[model.scene]
 
-    def _load_model(self, model: ModelConfig, detector: str) -> ModelConfig:
-        """Apply detector specific defaults to a model and load its weights and labels.
+    def _load_model(self, model: ModelConfig) -> ModelConfig:
+        """Apply the default model to a model without a path and load it.
 
         Args:
             model: The configured model
-            detector: The detector type the model runs on
 
         Returns:
             The loaded model
+
+        Raises:
+            ValueError: If the model is not an ONNX model
         """
         model_config = model.model_dump(exclude_unset=True, warnings="none")
 
         if "path" not in model_config:
-            if detector == "cpu":
-                model_config["path"] = "/cpu_model.tflite"
-            elif detector == "openvino":
-                for default_key, default_value in DEFAULT_MODEL.items():
-                    model_config.setdefault(default_key, default_value)
+            for default_key, default_value in DEFAULT_MODEL.items():
+                model_config.setdefault(default_key, default_value)
+        elif model_config["path"].lower().endswith(UNSUPPORTED_MODEL_SUFFIXES):
+            raise ValueError(
+                f"Model '{model.scene}' uses {model_config['path']}, but only ONNX models are supported. Convert the model to ONNX, or remove its path to use the default model."
+            )
 
         loaded = ModelConfig.model_validate(model_config)
         loaded.compute_model_hash()
@@ -843,8 +851,6 @@ class FrigateConfig(FrigateBaseModel):
             raise ValueError("At least one model must be configured under models")
 
         model_devices: dict[str, list[DeviceSpec]] = {}
-        # device string -> the scene of the model that already claimed it
-        claimed_devices: dict[str, str] = {}
 
         for index, model in enumerate(self.models):
             scene = model.scene
@@ -866,28 +872,7 @@ class FrigateConfig(FrigateBaseModel):
                     f"Model '{scene}' has an invalid device: {err}"
                 ) from err
 
-            detectors = {device.detector for device in devices}
-
-            if len(detectors) > 1:
-                raise ValueError(
-                    f"Model '{scene}' mixes the {', '.join(sorted(detectors))} detectors. All of a model's devices must use the same detector."
-                )
-
-            for device in devices:
-                if device.raw in claimed_devices and not device.shareable:
-                    other = claimed_devices[device.raw]
-                    where = (
-                        f"twice by model '{scene}'"
-                        if other == scene
-                        else f"by both the '{other}' and '{scene}' models"
-                    )
-                    raise ValueError(
-                        f"Device '{device.raw}' is used {where}, but it can only run one detection process."
-                    )
-
-                claimed_devices[device.raw] = scene
-
-            self.models[index] = self._load_model(model, devices[0].detector)
+            self.models[index] = self._load_model(model)
             model_devices[scene] = devices
 
         self._scene_models = {model.scene: model for model in self.models}
@@ -942,11 +927,6 @@ class FrigateConfig(FrigateBaseModel):
             return hashes[path]
 
         def same_model(a: ModelConfig, b: ModelConfig) -> bool:
-            # a model's devices all share a detector, so folding across
-            # detectors would produce an invalid model
-            if model_devices[a.scene][0].detector != model_devices[b.scene][0].detector:
-                return False
-
             if not a.path or not b.path:
                 return False
 

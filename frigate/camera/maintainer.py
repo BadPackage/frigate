@@ -18,7 +18,7 @@ from frigate.const import REPLAY_CAMERA_PREFIX
 from frigate.models import Regions
 from frigate.object_detection.util import create_detection_input_shm
 from frigate.util.builtin import empty_and_close_queue
-from frigate.util.image import SharedMemoryFrameManager, UntrackedSharedMemory
+from frigate.util.image import SharedMemoryFrameManager
 from frigate.util.object import get_camera_regions_grid
 from frigate.util.services import calculate_shm_requirements
 from frigate.video import CameraCapture, CameraTracker
@@ -30,7 +30,7 @@ class CameraMaintainer(threading.Thread):
     def __init__(
         self,
         config: FrigateConfig,
-        detection_queues: dict[str, Queue],
+        detection_endpoints: dict[str, list[str]],
         detected_frames_queue: Queue,
         camera_metrics: DictProxy,
         ptz_metrics: dict[str, PTZMetrics],
@@ -39,7 +39,7 @@ class CameraMaintainer(threading.Thread):
     ):
         super().__init__(name="camera_processor")
         self.config = config
-        self.detection_queues = detection_queues
+        self.detection_endpoints = detection_endpoints
         self.detected_frames_queue = detected_frames_queue
         self.stop_event = stop_event
         self.camera_metrics = camera_metrics
@@ -129,16 +129,11 @@ class CameraMaintainer(threading.Thread):
 
             create_detection_input_shm(name, self.config.models)
 
-            try:
-                UntrackedSharedMemory(name=f"out-{name}", create=True, size=20 * 6 * 4)
-            except FileExistsError:
-                pass
-
         camera_process = CameraTracker(
             config,
             model,
             model.merged_labelmap,
-            self.detection_queues[model.scene],
+            self.detection_endpoints[model.scene],
             self.detected_frames_queue,
             self.camera_metrics[name],
             self.ptz_metrics[name],

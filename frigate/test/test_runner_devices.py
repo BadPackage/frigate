@@ -11,7 +11,6 @@ from frigate.detectors import detection_runners, hardware
 from frigate.detectors.detection_runners import (
     CudaGraphRunner,
     ONNXModelRunner,
-    OpenVINOModelRunner,
     get_optimized_runner,
     loaded_devices,
     record_loaded_device,
@@ -48,21 +47,6 @@ class TestRunnerDeviceName(unittest.TestCase):
         runner = CudaGraphRunner(MagicMock(), 0)
         self.assertEqual(runner.device_name, "CUDA")
 
-    def test_openvino_reports_compiled_device(self):
-        runner = OpenVINOModelRunner.__new__(OpenVINOModelRunner)
-        runner.compiled_device = "GPU"
-        runner.compiled_model = MagicMock()
-        self.assertEqual(runner.device_name, "OpenVINO GPU")
-
-    def test_openvino_auto_resolves_execution_device(self):
-        runner = OpenVINOModelRunner.__new__(OpenVINOModelRunner)
-        runner.compiled_device = "AUTO"
-        runner.compiled_model = MagicMock()
-        runner.compiled_model.get_property.return_value = ["GPU.0"]
-        self.assertEqual(runner.device_name, "OpenVINO GPU.0")
-        runner.compiled_model.get_property.side_effect = RuntimeError("no prop")
-        self.assertEqual(runner.device_name, "OpenVINO AUTO")
-
 
 class TestLoadRegistry(unittest.TestCase):
     def setUp(self):
@@ -77,9 +61,6 @@ class TestLoadRegistry(unittest.TestCase):
                 detection_runners,
                 "get_ort_providers",
                 return_value=(["CPUExecutionProvider"], [{}]),
-            ),
-            patch.object(
-                detection_runners, "is_openvino_gpu_npu_available", return_value=False
             ),
             patch.object(
                 detection_runners.ort, "InferenceSession", return_value=session
@@ -104,11 +85,6 @@ class TestLoadRegistry(unittest.TestCase):
                     detection_runners,
                     "get_ort_providers",
                     return_value=([provider], [{"device_id": 0}]),
-                ),
-                patch.object(
-                    detection_runners,
-                    "is_openvino_gpu_npu_available",
-                    return_value=False,
                 ),
                 patch.object(detection_runners.ort, "InferenceSession") as session,
             ):
@@ -335,9 +311,6 @@ class TestMIGraphX(unittest.TestCase):
                 return_value=(["CPUExecutionProvider"], [{}]),
             ),
             patch.object(
-                detection_runners, "is_openvino_gpu_npu_available", return_value=False
-            ),
-            patch.object(
                 detection_runners.ort,
                 "InferenceSession",
                 side_effect=[RuntimeError("compile failed"), session],
@@ -356,8 +329,8 @@ class TestMIGraphX(unittest.TestCase):
     def test_unsupported_models_and_cpu_models_skip_migraphx(self):
         for model_path, device, model_type in [
             ("/models/paddleocr.onnx", "AUTO", "paddleocr"),
-            ("/models/dfine.onnx", "AUTO", "dfine"),
-            ("/models/yolo.onnx", "CPU", "yolo-generic"),
+            ("/models/jina.onnx", "AUTO", "jina_v2"),
+            ("/models/arcface.onnx", "CPU", "arcface"),
         ]:
             session = MagicMock()
             session.get_providers.return_value = ["CPUExecutionProvider"]
@@ -373,11 +346,6 @@ class TestMIGraphX(unittest.TestCase):
                     detection_runners,
                     "get_ort_providers",
                     return_value=(["CPUExecutionProvider"], [{}]),
-                ),
-                patch.object(
-                    detection_runners,
-                    "is_openvino_gpu_npu_available",
-                    return_value=False,
                 ),
                 patch.object(
                     detection_runners.ort, "InferenceSession", return_value=session

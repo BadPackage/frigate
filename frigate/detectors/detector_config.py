@@ -2,7 +2,7 @@ import hashlib
 import logging
 import os
 from enum import Enum
-from typing import ClassVar
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.fields import PrivateAttr
@@ -59,12 +59,12 @@ class ModelConfig(BaseModel):
     devices: list[str] = Field(
         default_factory=list,
         title="Detection hardware",
-        description="Hardware this model runs on, as '<detector>' or '<detector>:<device>' (for example 'onnx:0' or 'openvino:CPU'). Listing the same device more than once runs additional inference processes on it.",
+        description="Hardware this model runs on, as 'onnx' or 'onnx:<device>' (for example 'onnx:0' for the first GPU or 'onnx:CPU'). Listing the same device more than once runs additional inference processes on it.",
     )
     path: str | None = Field(
         None,
         title="Custom object detector model path",
-        description="Path to a custom detection model file.",
+        description="Path to a custom ONNX detection model file. Without one, the bundled YOLOX nano model is used.",
     )
     labelmap_path: str | None = Field(
         None,
@@ -109,7 +109,7 @@ class ModelConfig(BaseModel):
     model_type: ModelTypeEnum = Field(
         default=ModelTypeEnum.ssd,
         title="Object Detection Model Type",
-        description="Detector model architecture type (ssd, yolox, yolonas, yolo-generic, rfdetr, dfine) used by some detectors for optimization.",
+        description="Detector model architecture type (ssd, yolox, yolonas, yolo-generic, rfdetr, dfine), which decides how the model's outputs are decoded.",
     )
     _merged_labelmap: dict[int, str] | None = PrivateAttr()
     _colormap: dict[int, tuple[int, int, int]] = PrivateAttr()
@@ -184,31 +184,32 @@ class ModelConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", protected_namespaces=())
 
 
-class BaseDetectorConfig(BaseModel):
-    # how the trailing part of a device string ("openvino:GPU" -> "GPU") maps onto
-    # this detector's fields, and whether the same device may be listed more than
-    # once to run additional inference processes against it. Most accelerators
-    # multiplex fine, so this is opt-out rather than opt-in.
-    device_spec_field: ClassVar[str] = "device"
-    device_spec_type: ClassVar[type] = str
-    shareable: ClassVar[bool] = True
+# the detector type every device string names
+DETECTOR_TYPE = "onnx"
 
-    # the type field must be defined in all subclasses
-    type: str = Field(
-        default="cpu",
+# devices the detector understands: AUTO picks the best hardware the image
+# supports, CPU runs on the CPU (through OpenVINO where the image has it),
+# Tensorrt builds TensorRT engines and a number selects a GPU
+DEVICE_PATTERN = r"^(AUTO|CPU|OpenVINO|Tensorrt|[0-9]+)$"
+
+
+class DetectorConfig(BaseModel):
+    """ONNX Runtime detector, running on the hardware its device names."""
+
+    type: Literal["onnx"] = Field(
+        default=DETECTOR_TYPE,
         title="Detector Type",
-        description="Type of detector to use for object detection (for example 'cpu', 'onnx', 'openvino').",
+        description="Type of detector to use for object detection. Only 'onnx' is supported.",
+    )
+    device: str = Field(
+        default="AUTO",
+        pattern=DEVICE_PATTERN,
+        title="Device Type",
+        description="The hardware to run on: 'AUTO', 'CPU', 'OpenVINO', 'Tensorrt' or a GPU index such as '0'.",
     )
     model: ModelConfig | None = Field(
         default=None,
         title="Detector specific model configuration",
         description="Detector-specific model configuration options (path, input size, etc.).",
     )
-    model_path: str | None = Field(
-        default=None,
-        title="Detector specific model path",
-        description="File path to the detector model binary if required by the chosen detector.",
-    )
-    model_config = ConfigDict(
-        extra="allow", arbitrary_types_allowed=True, protected_namespaces=()
-    )
+    model_config = ConfigDict(extra="forbid", protected_namespaces=())

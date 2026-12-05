@@ -6,7 +6,6 @@ import unittest
 from unittest.mock import patch
 
 from frigate.detectors import hardware
-from frigate.detectors.detector_types import config_types
 from frigate.detectors.hardware import HardwareProber
 
 
@@ -103,7 +102,7 @@ class TestProber(HardwareProbeTestCase):
         with patch.object(hardware, "detect_amd_gpu", side_effect=OSError("boom")):
             self.assertIn("cpu", self.probe())
 
-    def test_unlimited_tracks_the_detector_shareable_flag(self):
+    def test_every_device_may_run_several_processes(self):
         write(
             os.path.join(
                 self.proc_root,
@@ -118,13 +117,9 @@ class TestProber(HardwareProbeTestCase):
         self.drm.return_value = {"0000:03:00.0": "amdgpu"}
 
         for found in self.probe().values():
-            config_class = config_types.get(found.detector)
-
-            if config_class is None:
-                continue
-
             with self.subTest(hardware=found.key):
-                self.assertEqual(found.unlimited, config_class.shareable)
+                self.assertEqual(found.detector, "onnx")
+                self.assertTrue(found.unlimited)
 
 
 if __name__ == "__main__":

@@ -3,14 +3,11 @@
 import logging
 from dataclasses import dataclass
 
-from pydantic import TypeAdapter, ValidationError
+from pydantic import ValidationError
 
-from frigate.detectors.detector_config import BaseDetectorConfig, ModelConfig
-from frigate.detectors.detector_types import DetectorConfig, config_types
+from frigate.detectors.detector_config import DETECTOR_TYPE, DetectorConfig, ModelConfig
 
 logger = logging.getLogger(__name__)
-
-_detector_adapter: TypeAdapter[BaseDetectorConfig] = TypeAdapter(DetectorConfig)
 
 
 @dataclass(frozen=True)
@@ -20,11 +17,6 @@ class DeviceSpec:
     raw: str
     detector: str
     device: str | None
-
-    @property
-    def shareable(self) -> bool:
-        """Whether this device may be listed more than once."""
-        return config_types[self.detector].shareable
 
 
 class DeviceParseError(ValueError):
@@ -46,9 +38,9 @@ def parse_device(raw: str) -> DeviceSpec:
     """
     detector, separator, device = raw.partition(":")
 
-    if detector not in config_types:
+    if detector != DETECTOR_TYPE:
         raise DeviceParseError(
-            f"'{raw}' does not name a known detector. Available detectors are {', '.join(sorted(config_types))}"
+            f"'{raw}' does not name a known detector. The only detector is {DETECTOR_TYPE}, with devices such as '{DETECTOR_TYPE}:CPU' or '{DETECTOR_TYPE}:0'"
         )
 
     spec = DeviceSpec(raw=raw, detector=detector, device=device if separator else None)
@@ -60,7 +52,7 @@ def parse_device(raw: str) -> DeviceSpec:
 
 def build_detector_config(
     spec: DeviceSpec, model: ModelConfig | None
-) -> BaseDetectorConfig:
+) -> DetectorConfig:
     """Build the detector config a device string describes.
 
     Args:
@@ -76,25 +68,18 @@ def build_detector_config(
     config: dict[str, object] = {"type": spec.detector, "model": model}
 
     if spec.device is not None:
-        config_class = config_types[spec.detector]
-
-        try:
-            config[config_class.device_spec_field] = config_class.device_spec_type(
-                spec.device
-            )
-        except ValueError as err:
-            raise DeviceParseError(
-                f"'{spec.raw}' is not a valid {spec.detector} device: {err}"
-            ) from err
+        config["device"] = spec.device
 
     try:
-        return _detector_adapter.validate_python(config)
+        return DetectorConfig.model_validate(config)
     except ValidationError as err:
-        raise DeviceParseError(f"'{spec.raw}' is not a valid device: {err}") from err
+        raise DeviceParseError(
+            f"'{spec.raw}' is not a valid device. Use AUTO, CPU, OpenVINO, Tensorrt or a GPU index"
+        ) from err
 
 
 def runner_names(devices: list[DeviceSpec]) -> list[str]:
-    """Build a unique name for each device, since a shareable device may repeat.
+    """Build a unique name for each device, since a device may repeat.
 
     Args:
         devices: Every device spec across every configured model, in config order
