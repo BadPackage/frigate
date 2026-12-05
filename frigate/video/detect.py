@@ -60,7 +60,7 @@ class CameraTracker(FrigateProcess):
         config: CameraConfig,
         model_config: ModelConfig,
         labelmap: dict[int, str],
-        detection_queue: Queue,
+        detection_endpoints: list[str],
         detected_objects_queue,
         camera_metrics: CameraMetrics,
         ptz_metrics: PTZMetrics,
@@ -77,7 +77,7 @@ class CameraTracker(FrigateProcess):
         self.config = config
         self.model_config = model_config
         self.labelmap = labelmap
-        self.detection_queue = detection_queue
+        self.detection_endpoints = detection_endpoints
         self.detected_objects_queue = detected_objects_queue
         self.camera_metrics = camera_metrics
         self.ptz_metrics = ptz_metrics
@@ -105,7 +105,7 @@ class CameraTracker(FrigateProcess):
         object_detector = RemoteObjectDetector(
             self.config.name,
             self.labelmap,
-            self.detection_queue,
+            self.detection_endpoints,
             self.model_config,
             self.stop_event,
         )

@@ -42,8 +42,7 @@ titlecase == 2.4.*
 numpy == 2.5.*
 opencv-contrib-python-headless == 5.0.0.*
 scipy == 1.18.*
-# OpenVino & ONNX
-openvino == 2026.4.*
+# ONNX Runtime for the enrichment models; the detector brings its own on amd64
 onnxruntime == 1.32.*
 # Embeddings
 tokenizers == 0.23.*

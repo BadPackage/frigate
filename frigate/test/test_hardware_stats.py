@@ -159,14 +159,15 @@ class TestScanDetectors(HardwareStatsTestCase):
             return stats._scan_detectors()
 
     def test_cpu_detectors_demand_no_gpu(self):
-        self.assertEqual(
-            self.scan([DeviceSpec("openvino", "openvino", None)], ("onnx:nvidia",)),
-            set(),
-        )
-        self.assertEqual(
-            self.scan([DeviceSpec("openvino:CPU", "openvino", "CPU")]), set()
-        )
-        self.assertEqual(self.scan([DeviceSpec("cpu", "cpu", None)]), set())
+        for device in ("CPU", "OpenVINO"):
+            with self.subTest(device=device):
+                self.assertEqual(
+                    self.scan(
+                        [DeviceSpec(f"onnx:{device}", "onnx", device)],
+                        ("onnx:nvidia",),
+                    ),
+                    set(),
+                )
 
     def test_onnx_resolves_to_present_gpu(self):
         spec = DeviceSpec("onnx", "onnx", None)

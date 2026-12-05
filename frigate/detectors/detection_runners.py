@@ -1,4 +1,4 @@
-"""Base runner implementation for ONNX models."""
+"""ONNX Runtime model runners for the enrichment models."""
 
 import logging
 import os
@@ -14,9 +14,6 @@ from frigate.const import MODEL_CACHE_DIR
 from frigate.util.model import get_ort_providers
 
 logger = logging.getLogger(__name__)
-
-# Process-wide lock serializing all OpenVINO compile/inference calls
-_OPENVINO_LOCK = threading.Lock()
 
 # model file path -> (model type, device the runner actually loaded on); the
 # embeddings maintainer folds this per enrichment for the stats endpoint.
@@ -139,49 +136,6 @@ def get_ort_session_options(
     return sess_options
 
 
-# Import OpenVINO only when needed to avoid circular dependencies
-try:
-    import openvino as ov
-except ImportError:
-    ov = None
-
-
-def get_openvino_available_devices() -> list[str]:
-    """Get available OpenVINO devices without using ONNX Runtime.
-
-    Returns:
-        List of available OpenVINO device names (e.g., ['CPU', 'GPU', 'MYRIAD'])
-    """
-    if ov is None:
-        logger.debug("OpenVINO is not available")
-        return []
-
-    try:
-        core = ov.Core()
-        available_devices = core.available_devices
-        logger.debug(f"OpenVINO available devices: {available_devices}")
-        return available_devices
-    except Exception as e:
-        logger.warning(f"Failed to get OpenVINO available devices: {e}")
-        return []
-
-
-def is_openvino_gpu_npu_available() -> bool:
-    """Check if OpenVINO GPU or NPU devices are available.
-
-    Returns:
-        True if GPU or NPU devices are available, False otherwise
-    """
-    available_devices = get_openvino_available_devices()
-    # Check for GPU, NPU, or other acceleration devices (excluding CPU)
-    acceleration_devices = ["GPU", "MYRIAD", "NPU", "GNA", "HDDL"]
-    return any(
-        avail_dev == accel_dev or avail_dev.startswith(accel_dev + ".")
-        for avail_dev in available_devices
-        for accel_dev in acceleration_devices
-    )
-
-
 class BaseModelRunner(ABC):
     """Abstract base class for model runners."""
 
@@ -217,14 +171,11 @@ class ONNXModelRunner(BaseModelRunner):
     @staticmethod
     def is_migraphx_complex_model(model_type: str) -> bool:
         # Import here to avoid circular imports
-        from frigate.detectors.detector_config import ModelTypeEnum
         from frigate.embeddings.types import EnrichmentModelTypeEnum
 
         return model_type in [
             EnrichmentModelTypeEnum.paddleocr.value,
             EnrichmentModelTypeEnum.jina_v2.value,
-            ModelTypeEnum.rfdetr.value,
-            ModelTypeEnum.dfine.value,
         ]
 
     @staticmethod
@@ -292,12 +243,9 @@ class CudaGraphRunner(BaseModelRunner):
     @staticmethod
     def is_model_supported(model_type: str) -> bool:
         # Import here to avoid circular imports
-        from frigate.detectors.detector_config import ModelTypeEnum
         from frigate.embeddings.types import EnrichmentModelTypeEnum
 
         return model_type not in [
-            ModelTypeEnum.yolonas.value,
-            ModelTypeEnum.dfine.value,
             EnrichmentModelTypeEnum.paddleocr.value,
             EnrichmentModelTypeEnum.jina_v1.value,
             EnrichmentModelTypeEnum.jina_v2.value,
@@ -371,243 +319,6 @@ class CudaGraphRunner(BaseModelRunner):
         return "CUDA"
 
 
-class OpenVINOModelRunner(BaseModelRunner):
-    """OpenVINO model runner that handles inference efficiently."""
-
-    @staticmethod
-    def is_complex_model(model_type: str) -> bool:
-        # Import here to avoid circular imports
-        from frigate.embeddings.types import EnrichmentModelTypeEnum
-
-        return model_type in [
-            EnrichmentModelTypeEnum.paddleocr.value,
-            EnrichmentModelTypeEnum.jina_v2.value,
-        ]
-
-    @staticmethod
-    def is_model_npu_supported(model_type: str) -> bool:
-        # Import here to avoid circular imports
-        from frigate.embeddings.types import EnrichmentModelTypeEnum
-
-        return model_type not in [
-            EnrichmentModelTypeEnum.paddleocr.value,
-            EnrichmentModelTypeEnum.jina_v1.value,
-            EnrichmentModelTypeEnum.jina_v2.value,
-            EnrichmentModelTypeEnum.arcface.value,
-        ]
-
-    @staticmethod
-    def is_detection_model(model_type: str) -> bool:
-        # Import here to avoid circular imports
-        from frigate.detectors.detector_config import ModelTypeEnum
-
-        return model_type in [m.value for m in ModelTypeEnum]
-
-    def __init__(self, model_path: str, device: str, model_type: str, **kwargs):
-        self.model_path = model_path
-        self.device = device
-        self.model_type = model_type
-
-        if device == "NPU" and not OpenVINOModelRunner.is_model_npu_supported(
-            model_type
-        ):
-            logger.warning(
-                f"OpenVINO model {model_type} is not supported on NPU, using GPU instead"
-            )
-            device = "GPU"
-
-        self.complex_model = OpenVINOModelRunner.is_complex_model(model_type)
-
-        if not os.path.isfile(model_path):
-            raise FileNotFoundError(f"OpenVINO model file {model_path} not found.")
-
-        if ov is None:
-            raise ImportError(
-                "OpenVINO is not available. Please install openvino package."
-            )
-
-        self.ov_core = ov.Core()
-
-        # Apply performance optimization
-        self.ov_core.set_property(device, {"PERF_COUNT": "NO"})
-
-        if device in ["GPU", "AUTO", "NPU"]:
-            self.ov_core.set_property(device, {"PERFORMANCE_HINT": "LATENCY"})
-
-        if device in ["GPU", "AUTO"]:
-            try:
-                self.ov_core.set_property("GPU", {"GPU_QUEUE_THROTTLE": "LOW"})
-            except Exception as e:
-                logger.debug(f"GPU_QUEUE_THROTTLE not supported: {e}")
-
-        # Some keys must be passed as compile-time config so that it can be caught
-        compile_config = {}
-
-        if device == "NPU" and OpenVINOModelRunner.is_detection_model(model_type):
-            compile_config["NPU_TURBO"] = "YES"
-
-        self.compiled_device = device
-
-        # Compile model under the shared lock
-        with _OPENVINO_LOCK:
-            try:
-                self.compiled_model = self.ov_core.compile_model(
-                    model=model_path, device_name=device, config=compile_config
-                )
-            except RuntimeError as e:
-                if not compile_config:
-                    raise
-
-                logger.debug(
-                    f"Failed to compile with {compile_config}, retrying without: {e}"
-                )
-                self.compiled_model = self.ov_core.compile_model(
-                    model=model_path, device_name=device
-                )
-
-            # Create reusable inference request
-            self.infer_request = self.compiled_model.create_infer_request()
-
-        self.input_tensor: ov.Tensor | None = None
-
-        if not self.complex_model:
-            try:
-                input_shape = self.compiled_model.inputs[0].get_shape()
-                input_element_type = self.compiled_model.inputs[0].get_element_type()
-                self.input_tensor = ov.Tensor(input_element_type, input_shape)
-            except RuntimeError:
-                # model is complex and has dynamic shape
-                pass
-
-    @property
-    def device_name(self) -> str:
-        device = self.compiled_device
-
-        if device == "AUTO":
-            try:
-                resolved = self.compiled_model.get_property("EXECUTION_DEVICES")
-
-                if resolved:
-                    device = ",".join(str(d) for d in resolved)
-            except Exception:
-                # older OpenVINO builds do not expose the property
-                pass
-
-        return f"OpenVINO {device}"
-
-    def get_input_names(self) -> list[str]:
-        """Get input names for the model."""
-        return [input.get_any_name() for input in self.compiled_model.inputs]
-
-    def get_input_width(self) -> int:
-        """Get the input width of the model."""
-        input_info = self.compiled_model.inputs
-        first_input = input_info[0]
-
-        try:
-            partial_shape = first_input.get_partial_shape()
-            # width dimension
-            if len(partial_shape) >= 4 and partial_shape[3].is_static:
-                return partial_shape[3].get_length()
-
-            # If width is dynamic or we can't determine it
-            return -1
-        except Exception:
-            try:
-                # gemini says some ov versions might still allow this
-                input_shape = first_input.shape
-                return input_shape[3] if len(input_shape) >= 4 else -1
-            except Exception:
-                return -1
-
-    def run(self, inputs: dict[str, Any]) -> list[np.ndarray]:
-        """Run inference with the model.
-
-        Args:
-            inputs: Dictionary mapping input names to input data
-
-        Returns:
-            List of output tensors
-        """
-        # Shared lock serializes inference across every OpenVINO runner in this
-        # process — both the shared-runner JinaV2 case (genai text thread +
-        # embeddings vision thread) and distinct runners running on separate
-        # threads (e.g. the ArcFace face-model build vs the LPR detector).
-        with _OPENVINO_LOCK:
-            from frigate.embeddings.types import EnrichmentModelTypeEnum
-
-            if self.model_type in [EnrichmentModelTypeEnum.arcface.value]:
-                # For face recognition models, create a fresh infer_request
-                # for each inference to avoid state pollution that causes incorrect results.
-                self.infer_request = self.compiled_model.create_infer_request()
-
-            # Handle single input case for backward compatibility
-            if (
-                len(inputs) == 1
-                and len(self.compiled_model.inputs) == 1
-                and self.input_tensor is not None
-            ):
-                # Single input case - use the pre-allocated tensor for efficiency
-                input_data = list(inputs.values())[0]
-                np.copyto(self.input_tensor.data, input_data)
-                self.infer_request.infer(self.input_tensor)
-            else:
-                if self.complex_model:
-                    try:
-                        # This ensures the model starts with a clean state for each sequence
-                        # Important for RNN models like PaddleOCR recognition
-                        self.infer_request.reset_state()
-                    except Exception:
-                        # this will raise an exception for models with AUTO set as the device
-                        pass
-
-                # Multiple inputs case - set each input by name
-                for input_name, input_data in inputs.items():
-                    # Find the input by name and its index
-                    input_port = None
-                    input_index = None
-                    for idx, port in enumerate(self.compiled_model.inputs):
-                        if port.get_any_name() == input_name:
-                            input_port = port
-                            input_index = idx
-                            break
-
-                    if input_port is None:
-                        raise ValueError(f"Input '{input_name}' not found in model")
-
-                    # Create tensor with the correct element type
-                    input_element_type = input_port.get_element_type()
-
-                    # Ensure input data matches the expected dtype to prevent type mismatches
-                    # that can occur with models like Jina-CLIP v2 running on OpenVINO
-                    expected_dtype = input_element_type.to_dtype()
-                    if input_data.dtype != expected_dtype:
-                        logger.debug(
-                            f"Converting input '{input_name}' from {input_data.dtype} to {expected_dtype}"
-                        )
-                        input_data = input_data.astype(expected_dtype)
-
-                    input_tensor = ov.Tensor(input_element_type, input_data.shape)
-                    np.copyto(input_tensor.data, input_data)
-
-                    # Set the input tensor for the specific port index
-                    self.infer_request.set_input_tensor(input_index, input_tensor)
-
-                # Run inference
-                try:
-                    self.infer_request.infer()
-                except Exception as e:
-                    logger.error(f"Error during OpenVINO inference: {e}")
-                    return []
-
-            # Get all output tensors
-            outputs = []
-            for i in range(len(self.compiled_model.outputs)):
-                outputs.append(self.infer_request.get_output_tensor(i).data)
-
-            return outputs
-
-
 def _record_runner(
     model_path: str, model_type: str, runner: BaseModelRunner
 ) -> BaseModelRunner:
@@ -651,18 +362,6 @@ def get_optimized_runner(
             )
 
     providers, options = get_ort_providers(device == "CPU", device, **kwargs)
-
-    if providers[0] == "CPUExecutionProvider":
-        # In the default image, ONNXRuntime is used so we will only get CPUExecutionProvider
-        # In other images we will get CUDA which is preferred over OpenVINO, while
-        # MIGraphX in the ROCm image is already handled above
-        # There is currently no way to prioritize OpenVINO over CUDA in these images
-        if device != "CPU" and is_openvino_gpu_npu_available():
-            return _record_runner(
-                model_path,
-                model_type,
-                OpenVINOModelRunner(model_path, device, model_type, **kwargs),
-            )
 
     if (
         CudaGraphRunner.is_model_supported(model_type)

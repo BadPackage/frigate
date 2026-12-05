@@ -121,16 +121,10 @@ def get_detector_stats(
     detector_stats: dict[str, dict[str, Any]] = {}
 
     for name, detector in stats_tracking["detectors"].items():
-        pid = detector.detect_process.pid if detector.detect_process else None
-
         detector_stats[name] = {
-            "inference_speed": round(detector.avg_inference_speed.value * 1000, 2),  # type: ignore[attr-defined]
-            # issue https://github.com/python/typeshed/issues/8799
-            # from mypy 0.981 onwards
-            "detection_start": _monotonic_to_wall(detector.detection_start.value),  # type: ignore[attr-defined]
-            # issue https://github.com/python/typeshed/issues/8799
-            # from mypy 0.981 onwards
-            "pid": pid,
+            "inference_speed": round(detector.avg_inference_speed * 1000, 2),
+            "detection_start": _monotonic_to_wall(detector.detection_start),
+            "pid": detector.pid,
         }
 
     return detector_stats

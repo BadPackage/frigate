@@ -9,8 +9,8 @@ from frigate.watchdog import FrigateWatchdog
 class TestDetectorStuckNotice(unittest.TestCase):
     def _stuck_detector(self) -> MagicMock:
         detector = MagicMock()
-        detector.detection_start.value = 1.0
-        detector.detect_process.is_alive.return_value = True
+        detector.detection_start = 1.0
+        detector.is_alive.return_value = True
         return detector
 
     def test_stuck_restart_raises_notice(self):
@@ -31,7 +31,7 @@ class TestDetectorStuckNotice(unittest.TestCase):
 
     def test_healthy_detector_raises_nothing(self):
         detector = self._stuck_detector()
-        detector.detection_start.value = 0.0
+        detector.detection_start = 0.0
         watchdog = FrigateWatchdog({"ov": detector}, MagicMock())
 
         with patch("frigate.watchdog.raise_notice") as raise_notice:

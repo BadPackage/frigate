@@ -19,8 +19,8 @@ def _build_scene_frigate_config(scene: str | None) -> FrigateConfig:
         **{
             "mqtt": {"host": "mqtt"},
             "models": [
-                {"devices": ["cpu"]},
-                {"scene": "outdoor", "devices": ["openvino:CPU"]},
+                {"devices": ["onnx:CPU"]},
+                {"scene": "outdoor", "path": "/etc/hosts", "devices": ["onnx:CPU"]},
             ],
             "cameras": {
                 "front_door": {

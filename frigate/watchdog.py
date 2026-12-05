@@ -116,19 +116,17 @@ class FrigateWatchdog(threading.Thread):
         now = time.monotonic()
 
         for name, detector in self.detectors.items():
-            detection_start = detector.detection_start.value
-            # issue https://github.com/python/typeshed/issues/8799
-            # from mypy 0.981 onwards
+            detection_start = detector.detection_start
+
             if detection_start > 0.0 and now - detection_start > 10:
                 logger.info(
                     "Detection appears to be stuck. Restarting detection process..."
                 )
                 detector.start_or_restart()
                 raise_notice("detector_stuck", scope=name, params={"detector": name})
-            elif (
-                detector.detect_process is not None
-                and not detector.detect_process.is_alive()
-            ):
+            elif not detector.is_alive():
+                # the detector restarts itself when it exits, and only gives
+                # up when it keeps exiting
                 logger.info("Detection appears to have stopped. Exiting Frigate...")
                 restart_frigate()
 

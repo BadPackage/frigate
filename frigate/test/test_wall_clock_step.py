@@ -12,8 +12,8 @@ from frigate.watchdog import FrigateWatchdog
 class TestDetectorWatchdogClock(unittest.TestCase):
     def test_inference_that_just_started_is_not_stuck(self):
         detector = MagicMock()
-        detector.detection_start.value = time.monotonic()
-        detector.detect_process.is_alive.return_value = True
+        detector.detection_start = time.monotonic()
+        detector.is_alive.return_value = True
         watchdog = FrigateWatchdog({"ov": detector}, MagicMock())
 
         with patch("frigate.watchdog.raise_notice") as raise_notice:

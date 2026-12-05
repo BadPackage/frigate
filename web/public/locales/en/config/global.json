@@ -280,11 +280,11 @@
     },
     "devices": {
       "label": "Detection hardware",
-      "description": "Hardware this model runs on, as '<detector>' or '<detector>:<device>' (for example 'onnx:0' or 'openvino:CPU'). Listing the same device more than once runs additional inference processes on it."
+      "description": "Hardware this model runs on, as 'onnx' or 'onnx:<device>' (for example 'onnx:0' for the first GPU or 'onnx:CPU'). Listing the same device more than once runs additional inference processes on it."
     },
     "path": {
       "label": "Custom object detector model path",
-      "description": "Path to a custom detection model file."
+      "description": "Path to a custom ONNX detection model file. Without one, the bundled YOLOX nano model is used."
     },
     "labelmap_path": {
       "label": "Label map for custom object detector",
@@ -320,7 +320,7 @@
     },
     "model_type": {
       "label": "Object Detection Model Type",
-      "description": "Detector model architecture type (ssd, yolox, yolonas, yolo-generic, rfdetr, dfine) used by some detectors for optimization."
+      "description": "Detector model architecture type (ssd, yolox, yolonas, yolo-generic, rfdetr, dfine), which decides how the model's outputs are decoded."
     }
   },
   "genai": {

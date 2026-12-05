@@ -275,7 +275,7 @@ class HardwareStats:
 
         for model in self.config.models:
             for spec in self.config.devices_for_model(model):
-                if spec.detector == "onnx":
+                if spec.device not in ("CPU", "OpenVINO"):
                     gpu = _present_gpu()
 
                     if gpu is not None:
