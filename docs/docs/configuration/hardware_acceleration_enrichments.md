@@ -17,4 +17,4 @@ Object detection and enrichments (like Semantic Search, Face Recognition, and Li
 - **Nvidia**
   - Nvidia GPUs will automatically be detected and used for enrichments in the `-tensorrt` Frigate image.
 
-Utilizing a GPU for enrichments does not require you to use the same GPU for object detection. For example, you can run the `tensorrt` Docker image to run enrichments on an Nvidia GPU and still use OpenVINO on the CPU for object detection.
+Utilizing a GPU for enrichments does not require you to use the same GPU for object detection. For example, you can run the `tensorrt` Docker image to run enrichments on an Nvidia GPU and still run object detection on the CPU with `onnx:CPU`.

@@ -45,7 +45,7 @@ Examples of available modules are:
 - `frigate.app`
 - `frigate.mqtt`
 - `frigate.object_detection.base`
-- `detector.<detector_name>`
+- `frigate.detector.<device>` (for example `frigate.detector.onnx:0`)
 - `watchdog.<camera_name>`
 - `ffmpeg.<camera_name>.<sorted_roles>` NOTE: All FFmpeg logs are sent as `error` level.
 
@@ -223,7 +223,7 @@ Navigate to <NavPath path="Settings > System > Detection models" /> and, on the 
 
 | Field                                         | Description                          |
 | --------------------------------------------- | ------------------------------------ |
-| **Custom object detector model path**         | Path to the custom model file        |
+| **Custom object detector model path**         | Path to the custom ONNX model file   |
 | **Object detection model input width**        | Model input width (default: 320)     |
 | **Object detection model input height**       | Model input height (default: 320)    |
 | **Advanced > Model Input Tensor Shape**       | Input tensor shape: `nhwc` or `nchw` |
@@ -236,8 +236,8 @@ Navigate to <NavPath path="Settings > System > Detection models" /> and, on the 
 # Optional: model config
 models:
   - devices:
-      - openvino:GPU
-    path: /path/to/model
+      - onnx:0
+    path: /path/to/model.onnx
     width: 320
     height: 320
     input_tensor: "nhwc"

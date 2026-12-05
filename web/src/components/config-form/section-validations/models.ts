@@ -3,18 +3,8 @@ import type { TFunction } from "i18next";
 import { isJsonObject } from "@/lib/utils";
 import { DEFAULT_SCENE, getSceneLabel } from "@/utils/modelUtil";
 
-/** The model the backend loads for a detector when no path is configured. */
-function defaultModelPath(detector: string): string | undefined {
-  if (detector === "cpu") {
-    return "/cpu_model.tflite";
-  }
-
-  if (detector === "openvino") {
-    return "/openvino-model/ssdlite_mobilenet_v2.xml";
-  }
-
-  return undefined;
-}
+/** The model the backend loads when no path is configured. */
+const DEFAULT_MODEL_PATH = "/yolox_nano.onnx";
 
 /**
  * Collapse `//`, `.`, and `..` so spellings of one file path compare equal,
@@ -51,8 +41,8 @@ function normalizeModelPath(path: string): string {
  * that model is. Both are surprising, so require the default to be present.
  * Scenes are free-form names, so also check that no two models share one, and
  * that one model isn't split across scenes. The backend combines models that
- * load the same file on the same detector, so running one model per scene only
- * splits the detection work across separate detectors.
+ * load the same file, so running one model per scene only splits the
+ * detection work across separate detectors.
  */
 export function validateModelScenes(
   formData: unknown,
@@ -75,7 +65,7 @@ export function validateModelScenes(
     errors.addError?.(t("models.sceneDuplicate", { ns: "config/validation" }));
   }
 
-  // detector and path -> the scene of the first model using them
+  // path -> the scene of the first model using it
   const seen = new Map<string, string>();
 
   formData.forEach((model, index) => {
@@ -83,19 +73,10 @@ export function validateModelScenes(
       return;
     }
 
-    const devices = Array.isArray(model.devices) ? model.devices : [];
-    const detector =
-      typeof devices[0] === "string" ? devices[0].split(":")[0] : "";
-    const path =
+    const key =
       typeof model.path === "string" && model.path
         ? normalizeModelPath(model.path)
-        : defaultModelPath(detector);
-
-    if (!path) {
-      return;
-    }
-
-    const key = `${detector}|${path}`;
+        : DEFAULT_MODEL_PATH;
     const other = seen.get(key);
 
     if (other === undefined) {

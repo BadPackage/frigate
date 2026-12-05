@@ -230,8 +230,7 @@ What each device needs when you're setting it up by hand. The automatic grant co
 | AMD GPU (VAAPI)           | `/dev/dri/renderD128`                                       | Host render GID in `EXTRA_GROUPS`, from `getent group render`                                                    |
 | NVIDIA                    | nvidia runtime                                              | Nothing, works with the nvidia-container-toolkit defaults                                                        |
 | AMD ROCm                  | `/dev/kfd`, `/dev/dri`                                      | Host `video` and `render` GIDs in `EXTRA_GROUPS`                                                                 |
-| CPU detector              | none                                                        | Nothing, no device is opened                                                                                     |
-| ZMQ detector              | none                                                        | Nothing, inference happens over a socket                                                                         |
+| CPU detection             | none                                                        | Nothing, no device is opened                                                                                     |
 
 ## Hardened deployment
 

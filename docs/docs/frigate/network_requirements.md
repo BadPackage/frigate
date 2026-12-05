@@ -42,7 +42,7 @@ The MobileNetV2 base weights are the one exception to the `/config/model_cache/`
 
 ### Detector Models
 
-The default CPU and OpenVINO object detection models are bundled into the Docker image and do not require any download at runtime.
+The default object detection model is bundled into the Docker image and does not require any download at runtime.
 
 ### Preventing Model Downloads
 
@@ -118,7 +118,7 @@ When running as a Home Assistant App, the go2rtc startup script queries the loca
 
 ## What Does NOT Require Internet
 
-- **Object detection**: The CPU and OpenVINO detector models are included in the Docker image.
+- **Object detection**: The default detection model is included in the Docker image.
 - **Recording and playback**: All video is stored and served locally.
 - **Live streaming**: Camera streams are pulled over your local network. MSE and HLS streaming work without any external connections.
 - **The web interface**: Fully self-contained with no external fonts, scripts, analytics, or CDN dependencies. All translations are bundled locally.

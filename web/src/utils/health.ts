@@ -52,57 +52,47 @@ export function runnerNames(models: DetectionModelConfig[]): string[] {
   return names;
 }
 
-/** detectors the probe reports; anything else cannot be checked for presence */
-export const PROBED_DETECTORS = new Set(["cpu", "openvino", "onnx"]);
-
-/** detectors that fall back to the CPU when no accelerator is present */
-const CPU_FALLBACK_DETECTORS = new Set(["onnx", "openvino"]);
+/** devices that run on the CPU, or on the best hardware present, and so are always present */
+const ALWAYS_PRESENT_DEVICES = new Set(["", "AUTO", "CPU", "OPENVINO"]);
 
 export type DevicePresence = "present" | "unverified" | "absent";
 
 /**
  * Whether a configured device string was found by the hardware probe.
- * "unverified" means the detector's hardware is present but the probe does
- * not enumerate this particular device (openvino:AUTO, onnx:0), so it must
- * not be reported as missing.
+ * "unverified" means an accelerator is present but the probe does not
+ * enumerate this particular device, so it must not be reported as missing.
  */
 export function devicePresence(
   device: string,
   hardware: DetectionHardware[],
 ): DevicePresence {
   const [detector, ...rest] = device.split(":");
-  const devicePart = rest.join(":");
+  const devicePart = rest.join(":").toUpperCase();
 
-  if (detector === "cpu" || devicePart.toUpperCase() === "CPU") {
-    return "present";
-  }
-
-  if (!PROBED_DETECTORS.has(detector)) {
+  // onnx is the only detector; anything else can't be checked
+  if (detector !== "onnx") {
     return "unverified";
   }
 
-  const entries = hardware.filter((entry) => entry.detector === detector);
-  const generic = devicePart === "" || devicePart.toUpperCase() === "AUTO";
-
-  if (entries.length === 0) {
-    // a bare onnx or openvino runs on the CPU when nothing is attached, so
-    // an empty probe is not proof of missing hardware for those
-    return generic && CPU_FALLBACK_DETECTORS.has(detector)
-      ? "unverified"
-      : "absent";
-  }
-
-  if (generic) {
+  if (ALWAYS_PRESENT_DEVICES.has(devicePart)) {
     return "present";
   }
 
-  const unitMatch = entries.some((entry) =>
-    entry.units.some(
-      (unit) =>
-        unit.device === device ||
-        unit.device.startsWith(`${device}:`) ||
-        unit.device.startsWith(`${device}.`),
-    ),
+  const accelerators = hardware.filter((entry) => entry.key !== "cpu");
+
+  if (devicePart === "TENSORRT") {
+    return accelerators.some((entry) => entry.key === "onnx:nvidia")
+      ? "present"
+      : "absent";
+  }
+
+  // a GPU index with no GPU at all quietly runs on the CPU instead
+  if (accelerators.length === 0) {
+    return "absent";
+  }
+
+  const unitMatch = accelerators.some((entry) =>
+    entry.units.some((unit) => unit.device === device),
   );
 
   return unitMatch ? "present" : "unverified";

@@ -102,7 +102,7 @@ const openPage = async (frigateApp: {
 test.describe("Detection models settings @high", () => {
   test("renders a card per configured model", async ({ frigateApp }) => {
     await installRoutes(frigateApp.page, [
-      { scene: "default", devices: ["cpu"] },
+      { scene: "default", devices: ["onnx:CPU"] },
       { scene: "outdoor", devices: ["onnx:0"] },
     ]);
     await openPage(frigateApp);
@@ -223,7 +223,7 @@ test.describe("Detection models settings @high", () => {
     frigateApp,
   }) => {
     await installRoutes(frigateApp.page, [
-      { scene: "default", devices: ["cpu"] },
+      { scene: "default", devices: ["onnx:CPU"] },
     ]);
     await openPage(frigateApp);
 
@@ -271,12 +271,12 @@ test.describe("Detection models settings @high", () => {
     ).toBeDisabled();
   });
 
-  test("two models without a path share the detector's default model", async ({
+  test("two models without a path share the default model", async ({
     frigateApp,
   }) => {
     await installRoutes(frigateApp.page, [
-      { scene: "default", devices: ["cpu"] },
-      { scene: "driveway", devices: ["cpu"] },
+      { scene: "default", devices: ["onnx:CPU"] },
+      { scene: "driveway", devices: ["onnx:CPU"] },
     ]);
     await openPage(frigateApp);
 
@@ -334,7 +334,7 @@ test.describe("Detection models settings @high", () => {
 
   test("two models cannot share a scene", async ({ frigateApp }) => {
     await installRoutes(frigateApp.page, [
-      { scene: "default", devices: ["cpu"] },
+      { scene: "default", devices: ["onnx:CPU"] },
       { scene: "thermal", devices: ["onnx:0"] },
     ]);
     await openPage(frigateApp);
@@ -428,7 +428,7 @@ test.describe("Detection models settings @high", () => {
     // a camera that names no scene runs the default model, so deleting it would
     // leave those cameras with nothing to fall back to
     await installRoutes(frigateApp.page, [
-      { scene: "default", devices: ["cpu"] },
+      { scene: "default", devices: ["onnx:CPU"] },
       { scene: "outdoor", devices: ["onnx:0"] },
     ]);
     await openPage(frigateApp);

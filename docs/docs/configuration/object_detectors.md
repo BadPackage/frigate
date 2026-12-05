@@ -3,46 +3,27 @@ id: object_detectors
 title: Object Detectors
 ---
 
-import CommunityBadge from '@site/src/components/CommunityBadge';
-import ConfigTabs from '@site/src/components/ConfigTabs';
-import TabItem from '@theme/TabItem';
-import NavPath from '@site/src/components/NavPath';
 import ModelConfigDropdown from '@site/src/components/ModelConfigDropdown';
+import NavPath from '@site/src/components/NavPath';
 import objectDetectorsModels from '@site/data/object_detectors_models.yaml';
 
 ### Supported hardware
 
 Object detection is what allows Frigate to identify _what_ is in your camera's view (people, cars, animals, and more) rather than just reacting to pixel changes. When Frigate's motion detection finds activity in a frame, that region is sent to an **object detector**, which returns the objects it recognizes along with their location and a confidence score. These detections are what drive tracked objects, alerts, detections, and notifications.
 
-Object detection is computationally intensive, so Frigate is designed to run it on a dedicated AI accelerator or GPU rather than the CPU. A **detector** is the specific hardware-and-model backend Frigate uses to run inference. Choosing a detector that matches your hardware is one of the most important steps in getting good performance, and the right choice depends on what device Frigate is running on.
+Frigate runs object detection with [ONNX Runtime](https://onnxruntime.ai) in a dedicated detector process, using ONNX models. Which hardware it can use depends on the Frigate image:
 
 :::info
-Frigate supports detectors for the following hardware on x86_64 (amd64) and arm64:
 
-**AMD**
-
-- [ROCm](#amdrocm-gpu-detector): ROCm can run on AMD Discrete GPUs to provide efficient object detection.
-- [ONNX](#onnx): ROCm will automatically be detected and used as a detector in the `-rocm` Frigate image when a supported ONNX model is configured.
-- <CommunityBadge /> [XDNA2](#amd-xdna2): AMD Ryzen AI / XDNA2 NPUs can run object detection through the community-maintained `frigate-xdna` ZMQ sidecar.
-
-**Nvidia GPU**
-
-- [ONNX](#onnx): Nvidia GPUs will automatically be detected and used as a detector in the `-tensorrt` Frigate image when a supported ONNX model is configured.
-
-**CPU**
-
-- [OpenVINO](#openvino-detector): OpenVINO can run on x86_64 and arm64 CPUs and is the most efficient choice when no GPU is available.
-- [CPU Detector (not recommended for actual use](#cpu-detector-not-recommended): Use a CPU to run tflite model, this is not recommended and in most cases OpenVINO can be used in CPU mode with better results.
+- **CPU** (standard image, x86_64 and arm64): on x86_64 the model runs through OpenVINO, which is the most efficient choice when no GPU is available. On arm64 it runs on ONNX Runtime's own CPU provider, as it does in the GPU images.
+- **Nvidia GPU** (`-tensorrt` image): the model runs with CUDA, or with TensorRT when the device is `onnx:Tensorrt`.
+- **AMD GPU** (`-rocm` image): the model runs with [MIGraphX](#amdrocm-gpu-detector).
 
 :::
 
-:::note
+Out of the box, Frigate runs the bundled [YOLOX](https://github.com/Megvii-BaseDetection/YOLOX) nano model (Apache-2.0) on the best hardware it finds. Only ONNX models are supported; TensorFlow Lite and OpenVINO IR models must be converted to ONNX first.
 
-A single model can not be spread across different detector types (ex: OpenVINO and ROCm can not run the same model at the same time). Configuring more than one model, each on its own detector type, is supported.
-
-This does not affect using hardware for accelerating other tasks such as [semantic search](./semantic_search.md)
-
-:::
+This does not affect using hardware for accelerating other tasks such as [semantic search](./semantic_search.md).
 
 ### Configuring models and hardware
 
@@ -58,7 +39,17 @@ models:
     height: 320
 ```
 
-Each entry in `devices` is a detector type, optionally followed by a colon and a device for that detector, such as `onnx:0`, `openvino:CPU`, or `cpu:4`. The per-detector sections below document the device values each one accepts. Listing several devices runs the model on all of them, and listing the **same** device more than once runs additional inference processes against it, which can improve throughput on hardware that keeps up with more than one stream:
+Each entry in `devices` is `onnx`, optionally followed by a colon and the hardware to run on:
+
+| Device          | Runs on                                                                                       |
+| --------------- | --------------------------------------------------------------------------------------------- |
+| `onnx`          | The best hardware the image supports: the GPU when there is one, otherwise the CPU (`AUTO`)   |
+| `onnx:CPU`      | The CPU, through OpenVINO in the standard x86_64 image and ONNX Runtime's CPU provider otherwise |
+| `onnx:OpenVINO` | The CPU through OpenVINO, standard x86_64 image                                               |
+| `onnx:0`        | The GPU with that index: CUDA in the `-tensorrt` image, MIGraphX in the `-rocm` image         |
+| `onnx:Tensorrt` | TensorRT on the first Nvidia GPU, `-tensorrt` image. Set `USE_FP16=true` to build fp16 engines |
+
+A device that the image or the host can't provide falls back to the CPU, and the detector's log says so. Listing several devices runs the model on all of them, and listing the **same** device more than once runs additional inference processes against it, which can improve throughput on hardware that keeps up with more than one stream:
 
 ```yaml
 models:
@@ -82,7 +73,7 @@ models:
     path: /config/model_cache/thermal.onnx
     model_type: yolo-generic
     devices:
-      - openvino:CPU
+      - onnx:CPU
 
 cameras:
   driveway:
@@ -113,25 +104,21 @@ Along with picking a detector for your hardware, you will choose a model's **inp
 
 :::tip
 
-The best detection accuracy comes from a model trained on images that look like what Frigate actually sees: security camera footage cropped to regions of interest. You can train or fine-tune your own model on images like this and run it as a custom model (see the per-detector sections below). For YOLOv9, the `s` (small) variant at `320x320` resolution is a good place to start, and the larger `c` variant is available for more powerful hardware.
+The best detection accuracy comes from a model trained on images that look like what Frigate actually sees: security camera footage cropped to regions of interest. You can train or fine-tune your own model on images like this and run it as a custom model (see [ONNX](#onnx) below). For YOLOv9, the `s` (small) variant at `320x320` resolution is a good place to start, and the larger `c` variant is available for more powerful hardware.
 
 :::
 
-# Officially Supported Detectors
+# Running detection
 
-Frigate provides a number of builtin detector types. By default, Frigate will use a single CPU detector. Other detectors may require additional configuration as described below. Each of a model's devices runs in a dedicated process, and they pull from a common queue of detection requests from the cameras assigned to that model.
+Each of a model's devices runs in a dedicated `frigate-detector` process, and every camera assigned to the model sends its detection requests to those processes in turn. The detector's log lines appear in Frigate's log under `frigate.detector.<device>`, and its inference speed on the <NavPath path="Health and Metrics > System" /> page.
 
-## OpenVINO Detector
+## CPU
 
-The OpenVINO detector type runs an OpenVINO IR or ONNX model on the CPU. To use it, prefix a model's device with `openvino`.
-
-The OpenVINO device to be used is specified using the `"device"` attribute according to the naming conventions in the [Device Documentation](https://docs.openvino.ai/2025/openvino-workflow/running-inference/inference-devices-and-modes.html). Use `CPU` (or `AUTO`, which resolves to the CPU).
-
-OpenVINO runs on x86_64 CPUs from Intel and AMD and on arm64 CPUs. For detailed system requirements, see [OpenVINO System Requirements](https://docs.openvino.ai/2025/about-openvino/release-notes-openvino/system-requirements.html).
+Without a GPU, detection runs on the CPU. In the standard image on x86_64 CPUs from Intel and AMD the model runs through OpenVINO, and on arm64 through ONNX Runtime's CPU provider.
 
 :::note
 
-Frigate does not ship the Intel GPU or NPU drivers, so OpenVINO can not use Intel integrated or Arc GPUs or Intel NPUs. Use an Nvidia or AMD GPU with the [ONNX detector](#onnx) for accelerated detection.
+Frigate does not ship the Intel GPU or NPU drivers, so OpenVINO can only use the CPU. Use an Nvidia or AMD GPU for accelerated detection.
 
 :::
 
@@ -142,15 +129,15 @@ When using many cameras one detector may not be enough to keep up. Multiple dete
 ```yaml
 models:
   - devices:
-      - openvino:CPU
-      - openvino:CPU
+      - onnx:CPU
+      - onnx:CPU
 ```
 
 :::
 
-### Configuration {#configuration-openvino}
+## Nvidia GPU
 
-<ModelConfigDropdown detectorTitle="OpenVINO" models={objectDetectorsModels.openvino.models} />
+Use a Frigate image with the `-tensorrt` suffix, for example `ghcr.io/blakeblackshear/frigate:stable-tensorrt`, and pass the GPU to the container. `onnx` and `onnx:0` run the model with CUDA on the first GPU, and `onnx:1` on the second. `onnx:Tensorrt` builds a TensorRT engine for the model on first start, which can take several minutes, and caches it in `/config/model_cache/tensorrt`.
 
 ---
 
@@ -264,22 +251,7 @@ See [ONNX supported models](#onnx) for supported models, there are some caveats:
 
 ## ONNX
 
-ONNX is an open format for building machine learning models, Frigate supports running ONNX models on CPU, ROCm, and CUDA/TensorRT. On startup Frigate will automatically try to use a GPU if one is available.
-
-:::info
-
-If the correct build is used for your GPU then the GPU will be detected and used automatically.
-
-- **AMD**
-  - ROCm will automatically be detected and used with the ONNX detector in the `-rocm` Frigate image.
-
-- **CPU**
-  - In the default Frigate image, ONNX models run on the CPU.
-
-- **Nvidia**
-  - Nvidia GPUs will automatically be detected and used with the ONNX detector in the `-tensorrt` Frigate image.
-
-:::
+The models below run on any of the hardware above.
 
 :::tip
 
@@ -300,46 +272,14 @@ models:
 
 ---
 
-## CPU Detector (not recommended)
+## Measuring inference speed
 
-The CPU detector type runs a TensorFlow Lite model utilizing the CPU without hardware acceleration. It is recommended to use a hardware accelerated detector type instead for better performance. To use it, set a model's device to `cpu`.
+The detector can time a model on its own, which is useful to compare devices or to check a model before configuring it. Run it inside the container, with the same keys a model takes:
 
-:::danger
+```bash
+docker exec -it frigate frigate-detector bench 1000 device=Tensorrt \
+  path=/config/model_cache/yolov9-t.onnx model_type=yolo-generic \
+  width=320 height=320 input_tensor=nchw input_dtype=float
+```
 
-The CPU detector is not recommended for general use. If you do not have GPU hardware, using the [OpenVINO Detector](#openvino-detector) in CPU mode is often more efficient than using the CPU detector.
-
-:::
-
-The number of threads used by the interpreter can be specified using the `"num_threads"` attribute, and defaults to `3.`
-
-A TensorFlow Lite model is provided in the container at `/cpu_model.tflite` and is used by this detector type by default. To provide your own model, bind mount the file into the container and provide the path with the model's `path`.
-
-### Configuration {#configuration-cpu}
-
-<ModelConfigDropdown detectorTitle="CPU" models={objectDetectorsModels.cpu.models} />
-
-When using CPU detectors, you can add one CPU detector per camera. Adding more detectors than the number of cameras should not improve performance.
-
-# Community Supported Detectors
-
-## AMD XDNA2
-
-AMD Ryzen AI / XDNA2 NPUs can be used through the community-maintained
-[frigate-xdna](https://github.com/mitchins/frigate-xdna) detector sidecar.
-The sidecar runs separately from Frigate and connects using Frigate's ZMQ
-detector interface.
-
-Currently qualified on **Ryzen AI Max 300 / Strix Halo**. Other XDNA2 devices
-are not yet qualified; XDNA1 is unsupported.
-
-Follow the frigate-xdna setup instructions to prepare and start the sidecar
-before starting Frigate.
-
-### Configuration {#configuration-xdna2}
-
-Using the detector config below will connect Frigate to the sidecar:
-
-<ModelConfigDropdown detectorTitle="AMD XDNA2" models={objectDetectorsModels.xdna2.models} />
-
-The example assumes Frigate and the sidecar share a Docker network where the
-sidecar is named `xdna`.
+Without keys it times the bundled default model on the best hardware available. It prints the hardware the model loaded on and the mean, p50, p90 and p99 time of one detection, including the conversion of the frame and the decoding of the results. That is the same span the inference speed on the <NavPath path="Health and Metrics > System" /> page measures, averaged over recent detections, so the two can be compared directly. Stop Frigate's own detectors first, or the benchmark shares the hardware with them.

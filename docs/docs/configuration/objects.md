@@ -152,9 +152,9 @@ The global mask is combined with any object-specific mask. Both are checked base
 
 ## Custom Models
 
-A CPU model is bundled in the image. You can use your own models with volume mounts:
+A YOLOX nano model is bundled in the image. You can use your own ONNX models with volume mounts:
 
-- CPU Model: `/cpu_model.tflite`
-- Labels: `/labelmap.txt`
+- Model: `/yolox_nano.onnx`
+- Labels: `/labelmap/coco-80.txt`
 
 You also need to update the [model config](advanced/system.md#model) if they differ from the defaults.

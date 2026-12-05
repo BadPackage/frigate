@@ -391,7 +391,7 @@ Failure to remap port 5000 on the host will result in the WebUI and all API endp
 
 Docker containers on macOS can be orchestrated by either [Docker Desktop](https://docs.docker.com/desktop/setup/install/mac-install/) or [OrbStack](https://orbstack.dev) (native Swift app). The difference in inference speeds is negligible, however CPU, power consumption and container start times will be lower on OrbStack because it is a native Swift application.
 
-Docker on macOS runs the arm64 image in a Linux VM without GPU access, so object detection runs on the CPU (see the [OpenVINO detector](../configuration/object_detectors.md#openvino-detector)).
+Docker on macOS runs the arm64 image in a Linux VM without GPU access, so object detection runs on the CPU (see [Object Detectors](../configuration/object_detectors.md#cpu)).
 
 #### Docker Compose example
 

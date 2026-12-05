@@ -18,9 +18,9 @@ export const DETECTION_HARDWARE = [
   },
   {
     key: "cpu",
-    detector: "cpu",
+    detector: "onnx",
     name: "CPU",
-    units: [{ device: "cpu", label: "CPU" }],
+    units: [{ device: "onnx:CPU", label: "CPU" }],
     count: 1,
     unlimited: true,
   },

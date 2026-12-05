@@ -3,7 +3,6 @@ id: hardware
 title: Recommended hardware
 ---
 
-import CommunityBadge from '@site/src/components/CommunityBadge';
 
 ## Cameras
 
@@ -42,9 +41,6 @@ Frigate supports detectors for the following hardware:
 - [ROCm](#rocm---amd-gpu): ROCm can run on AMD discrete and recent integrated GPUs to provide efficient object detection
   - [Supports limited model architectures](../../configuration/object_detectors#amdrocm-gpu-detector)
   - Runs best on discrete AMD GPUs
-- <CommunityBadge /> [XDNA2 (Ryzen AI)](#amd-ryzen-ai--xdna2): AMD XDNA2 NPU (sub-watt power AI/ML processor separate to the GPU) inside Strix and other "AI" branded AMD platforms
-  - Has only been tested with YOLOv9, in theory other graphs may be compiled too.
-  - Runs via ZMQ proxy which adds some latency, only recommended for local connection
 
 **Nvidia**
 
@@ -54,17 +50,17 @@ Frigate supports detectors for the following hardware:
 
 **CPU**
 
-- [OpenVINO](#openvino---cpu): OpenVINO can run detection on x86_64 and arm64 CPUs when no GPU is available.
-  - [Supports majority of model architectures](../../configuration/object_detectors#openvino-detector)
+- [CPU](#cpu): detection runs on x86_64 CPUs through OpenVINO and on arm64 CPUs when no GPU is available.
+  - [Supports majority of model architectures via ONNX](../../configuration/object_detectors#onnx)
   - Only practical for a small number of cameras with tiny or small models
 
 :::
 
-### OpenVINO - CPU
+### CPU
 
-The OpenVINO detector runs on x86_64 hosts (Intel and most modern AMD CPUs) and on arm64 hosts. CPU inference is much slower than a GPU, so it is best suited to a few cameras with a tiny or small model. Frigate does not ship the Intel GPU or NPU drivers, so OpenVINO can not use Intel integrated or Arc GPUs or Intel NPUs.
+On x86_64 hosts (Intel and most modern AMD CPUs) the detector runs the model through OpenVINO, and on arm64 hosts through ONNX Runtime's CPU provider. CPU inference is much slower than a GPU, so it is best suited to a few cameras with a tiny or small model, such as the bundled YOLOX nano. Frigate does not ship the Intel GPU or NPU drivers, so Intel integrated or Arc GPUs and Intel NPUs can not be used.
 
-More information is available [in the detector docs](/configuration/object_detectors#openvino-detector)
+More information is available [in the detector docs](/configuration/object_detectors#cpu)
 
 ### Nvidia GPUs
 
@@ -85,12 +81,9 @@ Make sure your host system has the [nvidia-container-runtime](https://docs.docke
 [NVIDIA GPU Compute Capability](https://developer.nvidia.com/cuda-gpus)
 
 Inference is done with the `onnx` detector type. Speeds will vary greatly depending on the GPU and the model used.
-`tiny (t)` variants are faster than the equivalent non-tiny model, some known examples are below:
+`tiny (t)` variants are faster than the equivalent non-tiny model, some known examples are below. They were measured with the earlier Python detector, which used CUDA Graphs for YOLOv9 and RF-DETR; the current detector does not, so [measure your own](../configuration/object_detectors.md#measuring-inference-speed) to compare.
 
-✅ - Accelerated with CUDA Graphs
-❌ - Not accelerated with CUDA Graphs
-
-| Name        | ✅ YOLOv9 Inference Time              | ✅ RF-DETR Inference Time | ❌ YOLO-NAS Inference Time |
+| Name        | YOLOv9 Inference Time                 | RF-DETR Inference Time    | YOLO-NAS Inference Time    |
 | ----------- | ------------------------------------- | ------------------------- | -------------------------- |
 | GTX 1070    | s-320: 16 ms                          |                           | 320: 14 ms                 |
 | RTX 3050    | t-320: 8 ms s-320: 10 ms s-640: 28 ms | Nano-320: ~ 12 ms         | 320: ~ 10 ms 640: ~ 16 ms  |
@@ -108,34 +101,6 @@ With the [ROCm](../configuration/object_detectors.md#amdrocm-gpu-detector) detec
 | AMD 780M       | t-320: ~ 14 ms s-320: 20 ms | 320: ~ 25 ms 640: ~ 50 ms |                        |
 | AMD 8700G      |                             | 320: ~ 20 ms 640: ~ 40 ms |                        |
 | AMD 9060XT 16G | t-320: ~ 4 ms  s-320: 5 ms  | 320: ~ 6 ms               | Nano-320: ~ 90 ms      |
-
-## Community Supported Detectors
-
-### AMD Ryzen AI / XDNA2
-
-Frigate supports AMD XDNA2 NPUs through the community-maintained
-frigate-xdna ZMQ sidecar. It works with stock Frigate and supports
-compatible local YOLO ONNX models. Models are compiled
-once on the target system and cached for subsequent use.
-
-Currently qualified on **Ryzen AI Max 300 / Strix Halo**. Other XDNA2
-devices are not yet qualified; XDNA1 is unsupported.
-
-Measured YOLOv9 detector latency on Strix Halo:
-
-| Model | 320 | 640 |
-| ----- | ---: | ---: |
-| YOLOv9-T | ~7.4 ms | unsupported |
-| YOLOv9-S | ~9.0 ms | ~20.0 ms |
-| YOLOv9-M | ~13.1 ms | ~34.4 ms |
-| YOLOv9-C | ~14.1 ms | ~35.2 ms |
-| YOLOv9-E | ~69.4 ms | ~224.8 ms |
-
-**YOLOv9-C at 320 is the recommended quality/performance balance.**
-C at 640 is also usable where the lower throughput is acceptable.
-
-Setup, model preparation, and compatibility details are available
-[in the frigate-xdna documentation](https://github.com/mitchins/frigate-xdna).
 
 ## What does Frigate use the CPU for and what does it use a detector for? (ELI5 Version)
 
