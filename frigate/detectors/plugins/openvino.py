@@ -20,7 +20,7 @@ DETECTOR_KEY = "openvino"
 
 
 class OvDetectorConfig(BaseDetectorConfig):
-    """OpenVINO detector for AMD and Intel CPUs, Intel GPUs and Intel VPU hardware."""
+    """OpenVINO detector for x86_64 and arm64 CPUs."""
 
     model_config = ConfigDict(
         title="OpenVINO",
@@ -30,7 +30,7 @@ class OvDetectorConfig(BaseDetectorConfig):
     device: str = Field(
         default="AUTO",
         title="Device Type",
-        description="The device to use for OpenVINO inference (e.g. 'CPU', 'GPU', 'NPU').",
+        description="The device to use for OpenVINO inference (e.g. 'CPU' or 'AUTO').",
     )
 
 

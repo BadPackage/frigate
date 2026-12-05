@@ -1,6 +1,5 @@
 import logging
 import math
-import os
 
 import cv2
 import numpy as np
@@ -9,9 +8,9 @@ from frigate.detectors.detector_config import ModelConfig, ModelTypeEnum
 from frigate.util.model import xyxy_to_xywh_for_nms
 
 try:
-    from tflite_runtime.interpreter import Interpreter, load_delegate
+    from tflite_runtime.interpreter import Interpreter
 except ModuleNotFoundError:
-    from ai_edge_litert.interpreter import Interpreter, load_delegate
+    from ai_edge_litert.interpreter import Interpreter
 
 
 logger = logging.getLogger(__name__)
@@ -20,8 +19,7 @@ logger = logging.getLogger(__name__)
 class TFLiteDetectionModel:
     """Object detection pre and post processing for a TFLite interpreter.
 
-    Every TFLite detector shares this, differing only in how it builds the
-    interpreter (on the CPU, or with the EdgeTPU or Teflon delegate).
+    The cpu detector builds the interpreter and hands it to this class.
     """
 
     supported_models = [
@@ -48,17 +46,7 @@ class TFLiteDetectionModel:
 
         self.interpreter = interpreter
 
-        try:
-            self.interpreter.allocate_tensors()
-        except RuntimeError as e:
-            # an EdgeTPU compiled model wraps its graph in a custom op that only
-            # the EdgeTPU delegate can run
-            if "edgetpu-custom-op" in str(e):
-                logger.error(
-                    "%s is compiled for the EdgeTPU and can only be run by an edgetpu detector",
-                    model_config.path,
-                )
-            raise
+        self.interpreter.allocate_tensors()
 
         self.tensor_input_details = self.interpreter.get_input_details()
         self.tensor_output_details = self.interpreter.get_output_details()
@@ -335,30 +323,3 @@ class TFLiteDetectionModel:
             ]
 
         return detections
-
-
-def tflite_load_delegate_interpreter(
-    delegate_library: str, detector_config, device_config
-):
-    try:
-        logger.info("Attempting to load NPU")
-        tf_delegate = load_delegate(delegate_library, device_config)
-        logger.info("NPU found")
-        interpreter = Interpreter(
-            model_path=detector_config.model.path,
-            experimental_delegates=[tf_delegate],
-        )
-        return interpreter
-    except ValueError:
-        _, ext = os.path.splitext(detector_config.model.path)
-
-        if ext and ext != ".tflite":
-            logger.error(
-                "Incorrect model used with NPU. Only .tflite models can be used with a TFLite delegate."
-            )
-        else:
-            logger.error(
-                "No NPU was detected. If you do not have a TFLite device yet, you must configure CPU detectors."
-            )
-
-        raise

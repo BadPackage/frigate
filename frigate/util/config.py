@@ -34,7 +34,6 @@ DEFAULT_CONFIG_FILE = os.path.join(CONFIG_DIR, "config.yml")
 # something other than "device"
 DETECTOR_DEVICE_FIELDS = {
     "cpu": "num_threads",
-    "rknn": "num_cores",
     "degirum": "location",
     "zmq": "endpoint",
 }
@@ -271,15 +270,6 @@ def migrate_frigate_config(config_file: str):
     # version and still use the pre-models detectors and model keys
     needs_models = "detectors" in config or "model" in config
 
-    # likewise, it may already be on the models list and still name the hailo
-    # detector by its old key
-    needs_detector_rename = any(
-        isinstance(device, str) and device.partition(":")[0] == "hailo8l"
-        for model in (config.get("models") or [])
-        if isinstance(model, dict)
-        for device in (model.get("devices") or [])
-    )
-
     # anonymous analytics was removed from this fork, and the strict config
     # schema rejects the leftover key
     needs_analytics_removal = _has_analytics_key(config)
@@ -287,7 +277,6 @@ def migrate_frigate_config(config_file: str):
     if (
         previous_version == CURRENT_CONFIG_VERSION
         and not needs_models
-        and not needs_detector_rename
         and not needs_analytics_removal
     ):
         logger.info("frigate config does not need migration...")
@@ -353,11 +342,6 @@ def migrate_frigate_config(config_file: str):
     if needs_models:
         logger.info("Migrating frigate detectors and model to models...")
         new_config = migrate_models(new_config)
-        _write_config(config_file, yaml, new_config)
-
-    if needs_detector_rename:
-        logger.info("Migrating renamed frigate detectors...")
-        new_config = rename_hailo_detector(new_config)
         _write_config(config_file, yaml, new_config)
 
     if needs_analytics_removal:
@@ -927,41 +911,6 @@ def remove_analytics(config: dict[str, dict[str, Any]]) -> dict[str, dict[str, A
     return new_config
 
 
-def rename_hailo_detector(
-    config: dict[str, dict[str, Any]],
-) -> dict[str, dict[str, Any]]:
-    """Rename the hailo8l detector, which drives every Hailo device.
-
-    Args:
-        config: The loaded config
-
-    Returns:
-        The config with every models entry naming the detector 'hailo'
-    """
-    new_config = config.copy()
-
-    for model in new_config.get("models") or []:
-        if not isinstance(model, dict):
-            continue
-
-        devices = model.get("devices")
-
-        if not isinstance(devices, list):
-            continue
-
-        # assigned per index so ruamel keeps the comments on the list
-        for index, device in enumerate(devices):
-            if not isinstance(device, str):
-                continue
-
-            detector, separator, rest = device.partition(":")
-
-            if detector == "hailo8l":
-                devices[index] = f"hailo{separator}{rest}"
-
-    return new_config
-
-
 def _camera_enables_transcription(camera: dict[str, Any]) -> bool:
     """Whether a camera or one of its profiles turns audio transcription on."""
     sections = [camera.get("audio_transcription")]
@@ -1015,7 +964,7 @@ def _migrate_transcription_language(config: dict[str, Any]) -> None:
 
 def migrate_019_0(config: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
     """Handle migrating Frigate config to 0.19-0."""
-    new_config = rename_hailo_detector(config)
+    new_config = config.copy()
 
     _migrate_birdseye_mode(new_config.get("birdseye"))
 
@@ -1062,10 +1011,6 @@ def migrate_models(config: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any
         detector = detector or {}
         detector_type = detector.get("type", "cpu")
         device = detector.get(DETECTOR_DEVICE_FIELDS.get(detector_type, "device"))
-
-        # hailo8l named one device, but the detector drives every Hailo device
-        if detector_type == "hailo8l":
-            detector_type = "hailo"
 
         device_string = detector_type if device is None else f"{detector_type}:{device}"
 

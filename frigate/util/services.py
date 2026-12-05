@@ -2,7 +2,6 @@
 
 import asyncio
 import contextlib
-import glob
 import json
 import logging
 import os
@@ -701,53 +700,6 @@ def get_intel_gpu_stats(
     return results
 
 
-def get_openvino_npu_stats() -> dict[str, str] | None:
-    """Get NPU stats using openvino."""
-    for accel_path in sorted(glob.glob("/sys/class/accel/accel*")):
-        try:
-            driver = os.path.basename(os.readlink(f"{accel_path}/device/driver"))
-        except OSError:
-            continue
-
-        if driver != "intel_vpu":
-            continue
-
-        try:
-            runtime_path = f"{accel_path}/device/power/runtime_active_time"
-            with open(runtime_path) as f:
-                initial_runtime = float(f.read().strip())
-            break
-        except FileNotFoundError, PermissionError, ValueError:
-            continue
-    else:
-        return None
-
-    try:
-        initial_time = time.time()
-
-        # Sleep for 1 second to get an accurate reading
-        time.sleep(1.0)
-
-        # Read runtime value again
-        with open(runtime_path) as f:
-            current_runtime = float(f.read().strip())
-
-        current_time = time.time()
-
-        # Calculate usage percentage
-        runtime_diff = current_runtime - initial_runtime
-        time_diff = (current_time - initial_time) * 1000.0  # Convert to milliseconds
-
-        if time_diff > 0:
-            usage = min(100.0, max(0.0, (runtime_diff / time_diff * 100.0)))
-        else:
-            usage = 0.0
-
-        return {"npu": f"{round(usage, 2)}", "mem": "-%"}
-    except FileNotFoundError, PermissionError, ValueError:
-        return None
-
-
 ROCKCHIP_DEBUGFS_DIR = "/sys/kernel/debug"
 # debugfs is root-only, so a non-root install binds the driver load files here
 ROCKCHIP_LOAD_DIR = "/rockchip"
@@ -857,120 +809,6 @@ def get_rockchip_npu_stats() -> dict[str, float | str] | None:
     return stats
 
 
-def get_axcl_npu_stats() -> dict[str, str | float] | None:
-    """Get NPU stats using axcl."""
-    # Check if axcl-smi exists
-    axcl_smi_path = "/usr/bin/axcl/axcl-smi"
-    if not os.path.exists(axcl_smi_path):
-        return None
-
-    try:
-        # Run axcl-smi command to get NPU stats
-        axcl_command = [axcl_smi_path, "sh", "cat", "/proc/ax_proc/npu/top"]
-        p = sp.run(
-            axcl_command,
-            capture_output=True,
-            text=True,
-        )
-
-        if p.returncode != 0:
-            pass
-        else:
-            utilization = None
-
-            for line in p.stdout.strip().splitlines():
-                line = line.strip()
-                if line.startswith("utilization:"):
-                    match = re.search(r"utilization:(\d+)%", line)
-                    if match:
-                        utilization = float(match.group(1))
-
-            if utilization is not None:
-                stats: dict[str, str | float] = {"npu": utilization, "mem": "-%"}
-                return stats
-    except Exception:
-        pass
-
-    return None
-
-
-_axelera_board_temp_cache: tuple[float, float] | None = None
-_axelera_board_temp_error_until = 0.0
-_AXELERA_BOARD_TEMP_TTL = 5.0
-_AXELERA_BOARD_TEMP_ERROR_COOLDOWN = 60.0
-
-
-def get_axelera_board_temp() -> float | None:
-    """Get the Axelera Metis board temperature through the SDK's axcmd tool.
-
-    The read goes through the board controller and does not open an inference
-    stream, so it is safe to call while a detector is running. ``axcmd`` ships
-    with the runtime wheel; ``find_tool`` prefers the runtime-installed copy
-    under the user base. Results are cached for a few seconds so one stats tick
-    spawns axcmd at most once, and a failed read starts a cooldown so an
-    unresponsive board does not delay every stats update.
-
-    NOTE: this function is blocking (up to ~5s on a hung board).
-    """
-    global _axelera_board_temp_cache
-    global _axelera_board_temp_error_until
-
-    now = time.monotonic()
-    if (
-        _axelera_board_temp_cache is not None
-        and now - _axelera_board_temp_cache[0] < _AXELERA_BOARD_TEMP_TTL
-    ):
-        return _axelera_board_temp_cache[1]
-
-    if now < _axelera_board_temp_error_until:
-        # the last read already cost up to 5s; back off instead of paying
-        # that cost again on every stats update while the board is down
-        return None
-
-    try:
-        from frigate.util.runtime_deps import find_tool
-
-        axcmd_path = find_tool("axcmd")
-    except Exception:  # noqa: BLE001
-        axcmd_path = shutil.which("axcmd")
-
-    if axcmd_path is None or not os.path.exists(axcmd_path):
-        return None
-
-    try:
-        result = sp.run(
-            [axcmd_path, "--board-temp"],
-            capture_output=True,
-            text=True,
-            timeout=5,
-            check=False,
-        )
-    except OSError, sp.TimeoutExpired:
-        _axelera_board_temp_error_until = now + _AXELERA_BOARD_TEMP_ERROR_COOLDOWN
-        return None
-
-    if result.returncode != 0:
-        _axelera_board_temp_error_until = now + _AXELERA_BOARD_TEMP_ERROR_COOLDOWN
-        return None
-
-    # anchor on the board-controller line ("N: temp_sensorX@YY = <value>") so
-    # unrelated "= <number>" output (firmware/version preambles) is not picked up
-    match = re.search(r"temp_sensor[^=\n]*=\s*([\d.]+)", result.stdout)
-
-    if match is None:
-        _axelera_board_temp_error_until = now + _AXELERA_BOARD_TEMP_ERROR_COOLDOWN
-        return None
-
-    try:
-        temp = round(float(match.group(1)), 1)
-    except ValueError:
-        _axelera_board_temp_error_until = now + _AXELERA_BOARD_TEMP_ERROR_COOLDOWN
-        return None
-
-    _axelera_board_temp_cache = (now, temp)
-    return temp
-
-
 def try_get_info(f, h, default="N/A", sensor=None):
     try:
         if h:
@@ -1072,53 +910,6 @@ def get_jetson_stats() -> dict[str, str] | None:
         return None
 
     return results
-
-
-def get_hailo_temps() -> dict[str, float]:
-    """Get temperatures for Hailo devices."""
-    try:
-        from hailo_platform import Device
-    except ModuleNotFoundError:
-        return {}
-
-    temps = {}
-
-    try:
-        device_ids = Device.scan()
-        for i, device_id in enumerate(device_ids):
-            try:
-                with Device(device_id) as device:
-                    temp_info = device.control.get_chip_temperature()
-
-                    # Get board name and normalise it
-                    identity = device.control.identify()
-                    board_name = None
-                    for line in str(identity).split("\n"):
-                        if line.startswith("Board Name:"):
-                            board_name = (
-                                line.split(":", 1)[1].strip().lower().replace("-", "")
-                            )
-                            break
-
-                    if not board_name:
-                        board_name = f"hailo{i}"
-
-                    # Use indexed name if multiple devices, otherwise just the board name
-                    device_name = (
-                        f"{board_name}-{i}" if len(device_ids) > 1 else board_name
-                    )
-
-                    # ts1_temperature is also available, but appeared to be the same as ts0 in testing.
-                    temps[device_name] = round(temp_info.ts0_temperature, 1)
-            except Exception as e:
-                logger.debug(
-                    f"Failed to get temperature for Hailo device {device_id}: {e}"
-                )
-                continue
-    except Exception as e:
-        logger.debug(f"Failed to scan for Hailo devices: {e}")
-
-    return temps
 
 
 # Snapshot: environment_vars lands in os.environ after import and must not

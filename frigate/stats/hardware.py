@@ -1,7 +1,6 @@
 """Config driven hardware usage collection for stats."""
 
 import logging
-import os
 import time
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor, wait
@@ -20,14 +19,10 @@ from frigate.const import FFMPEG_HWACCEL_AMF, FFMPEG_HWACCEL_VULKAN
 from frigate.detectors.hardware import DEV_ROOT, hardware_prober
 from frigate.util.services import (
     get_amd_gpu_stats,
-    get_axcl_npu_stats,
-    get_axelera_board_temp,
     get_cpu_stats,
-    get_hailo_temps,
     get_intel_gpu_stats,
     get_jetson_stats,
     get_nvidia_gpu_stats,
-    get_openvino_npu_stats,
     get_rockchip_gpu_stats,
     get_rockchip_npu_stats,
     is_vaapi_amd_driver,
@@ -178,24 +173,6 @@ def _poll_rpi(config: FrigateConfig) -> HardwarePollResult:
     )
 
 
-def _poll_intel_npu(config: FrigateConfig) -> HardwarePollResult:
-    npu_usage = get_openvino_npu_stats()
-
-    if not npu_usage:
-        return HardwarePollResult(ok=False)
-
-    return HardwarePollResult(npu={"openvino": npu_usage})
-
-
-def _poll_axengine(config: FrigateConfig) -> HardwarePollResult:
-    npu_usage = get_axcl_npu_stats()
-
-    if not npu_usage:
-        return HardwarePollResult(ok=False)
-
-    return HardwarePollResult(npu={"axengine": npu_usage})
-
-
 POLLERS: dict[str, Callable[[FrigateConfig], HardwarePollResult]] = {
     "nvidia": _poll_nvidia,
     "jetson": _poll_jetson,
@@ -203,8 +180,6 @@ POLLERS: dict[str, Callable[[FrigateConfig], HardwarePollResult]] = {
     "amd_gpu": _poll_amd_gpu,
     "rockchip": _poll_rockchip,
     "rpi": _poll_rpi,
-    "intel_npu": _poll_intel_npu,
-    "axengine": _poll_axengine,
 }
 
 
@@ -387,18 +362,7 @@ class HardwareStats:
 
         for model in self.config.models:
             for spec in self.config.devices_for_model(model):
-                if spec.detector == "rknn":
-                    names.add("rockchip")
-                elif spec.detector == "axengine":
-                    names.add("axengine")
-                elif spec.detector == "tensorrt":
-                    names.add("jetson")
-                elif spec.detector == "openvino":
-                    if spec.device == "NPU":
-                        names.add("intel_npu")
-                    elif spec.device is None or spec.device.startswith("GPU"):
-                        names.add("intel_gpu")
-                elif spec.detector == "onnx":
+                if spec.detector == "onnx":
                     gpu = _present_gpu()
 
                     if gpu is not None:
@@ -454,35 +418,3 @@ class HardwareStats:
             names.add("nvidia")
 
         return names
-
-
-def read_temperature(path: str) -> float | None:
-    """Read a sysfs temperature file, converting millidegrees to degrees.
-
-    Returns None when the file does not exist.
-    """
-    if os.path.isfile(path):
-        with open(path) as f:
-            line = f.readline().strip()
-            return int(line) / 1000
-    return None
-
-
-def get_hardware_temperatures(detector_type: str) -> list[float | None]:
-    """Per unit temperatures for a detector type, in stable device order."""
-    if detector_type == "edgetpu":
-        # PCIe Corals expose a temperature through the apex driver
-        base = "/sys/class/apex/"
-
-        if os.path.isdir(base):
-            return [
-                read_temperature(os.path.join(base, apex, "temp"))
-                for apex in sorted(os.listdir(base))
-            ]
-    elif detector_type == "hailo":
-        hailo_temps = get_hailo_temps()
-        return [hailo_temps[name] for name in sorted(hailo_temps.keys())]
-    elif detector_type == "axelera":
-        return [get_axelera_board_temp()]
-
-    return []

@@ -11,10 +11,9 @@ from frigate.detectors.detector_utils import TFLiteDetectionModel
 class FakeInterpreter:
     """Stands in for a TFLite interpreter with fixed output tensors."""
 
-    def __init__(self, outputs, input_dtype=np.uint8, allocate_error=None):
+    def __init__(self, outputs, input_dtype=np.uint8):
         self.outputs = {}
         self.output_details = []
-        self.allocate_error = allocate_error
         self.input_details = [
             {"index": 0, "dtype": input_dtype, "shape": np.array([1, 320, 320, 3])}
         ]
@@ -32,8 +31,7 @@ class FakeInterpreter:
             )
 
     def allocate_tensors(self):
-        if self.allocate_error:
-            raise self.allocate_error
+        pass
 
     def get_input_details(self):
         return self.input_details
@@ -207,22 +205,6 @@ class TestTFLiteDetectionModel(unittest.TestCase):
             TFLiteDetectionModel(
                 interpreter, model_with_type(ModelTypeEnum.yolox), "cpu"
             )
-
-    def test_edgetpu_compiled_model_is_explained(self):
-        interpreter = FakeInterpreter(
-            ssd_outputs([0.9]),
-            allocate_error=RuntimeError(
-                "Encountered unresolved custom op: edgetpu-custom-op."
-            ),
-        )
-
-        with (
-            self.assertLogs("frigate.detectors.detector_utils", "ERROR") as logs,
-            self.assertRaises(RuntimeError),
-        ):
-            TFLiteDetectionModel(interpreter, model_with_type(ModelTypeEnum.ssd), "cpu")
-
-        self.assertIn("compiled for the EdgeTPU", logs.output[0])
 
 
 if __name__ == "__main__":

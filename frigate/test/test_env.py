@@ -316,13 +316,13 @@ class TestVariableSources(unittest.TestCase):
     def test_non_frigate_config_env_vars_only_set_os_environ(self):
         """Unprefixed environment_vars keys reach os.environ but not substitution."""
         with patch.object(env, "_CONTAINER_ENV_NAMES", frozenset()):
-            env.apply_config_env_vars({"LIBVA_DRIVER_NAME": "i965"})
-        self.assertEqual(os.environ["LIBVA_DRIVER_NAME"], "i965")
+            env.apply_config_env_vars({"LIBVA_DRIVER_NAME": "radeonsi"})
+        self.assertEqual(os.environ["LIBVA_DRIVER_NAME"], "radeonsi")
         self.assertNotIn("LIBVA_DRIVER_NAME", env.FRIGATE_ENV_VARS)
 
     def test_rejected_names_warn_and_are_not_exported(self):
         """Names off the allowlist log a warning without the value."""
-        for key in ("MY_CUSTOM_VAR", "LD_PRELOAD", "LIGHTER_ANE_EP", "PATH"):
+        for key in ("MY_CUSTOM_VAR", "LD_PRELOAD", "PATH"):
             with self.subTest(key=key):
                 original = os.environ.get(key)
                 with self.assertLogs("frigate.util.env", level="WARNING") as logs:

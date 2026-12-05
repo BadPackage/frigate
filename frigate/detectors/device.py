@@ -35,7 +35,7 @@ def parse_device(raw: str) -> DeviceSpec:
     """Parse a device string into its detector type and detector specific device.
 
     Args:
-        raw: The configured device string, for example 'edgetpu:pci:0'
+        raw: The configured device string, for example 'onnx:0'
 
     Returns:
         The parsed spec
