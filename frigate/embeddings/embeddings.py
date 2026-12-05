@@ -166,7 +166,7 @@ class Embeddings:
             models = []
         elif model_cfg == SemanticSearchModelEnum.jinav2:
             models = [
-                "jinaai/jina-clip-v2-tokenizer",
+                "jinaai/jina-clip-v2-tokenizer.json",
                 "jinaai/jina-clip-v2-model_fp16.onnx"
                 if self.config.semantic_search.model_size == "large"
                 else "jinaai/jina-clip-v2-model_quantized.onnx",
@@ -175,7 +175,7 @@ class Embeddings:
         else:  # Default to jinav1
             models = [
                 "jinaai/jina-clip-v1-text_model_fp16.onnx",
-                "jinaai/jina-clip-v1-tokenizer",
+                "jinaai/jina-clip-v1-tokenizer.json",
                 "jinaai/jina-clip-v1-vision_model_fp16.onnx"
                 if self.config.semantic_search.model_size == "large"
                 else "jinaai/jina-clip-v1-vision_model_quantized.onnx",

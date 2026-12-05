@@ -3,13 +3,10 @@
 import io
 import logging
 import os
-import shutil
 import threading
 
 import numpy as np
 from PIL import Image
-from transformers import AutoTokenizer
-from transformers.utils.logging import disable_progress_bar, set_verbosity_error
 
 from frigate.comms.inter_process import InterProcessRequestor
 from frigate.const import MODEL_CACHE_DIR, UPDATE_MODEL_STATE
@@ -18,11 +15,13 @@ from frigate.embeddings.types import EnrichmentModelTypeEnum
 from frigate.types import ModelStatusTypesEnum
 from frigate.util.downloader import ModelDownloader
 
-from .base_embedding import BaseEmbedding
+from .base_embedding import (
+    TOKENIZER_FILE,
+    BaseEmbedding,
+    load_tokenizer,
+    migrate_legacy_tokenizer,
+)
 
-# disables the progress bar and download logging for downloading tokenizers and image processors
-disable_progress_bar()
-set_verbosity_error()
 logger = logging.getLogger(__name__)
 
 
@@ -44,9 +43,9 @@ class JinaV2Embedding(BaseEmbedding):
             download_urls={
                 model_file: f"{HF_ENDPOINT}/jinaai/jina-clip-v2/resolve/main/onnx/{model_file}",
                 "preprocessor_config.json": f"{HF_ENDPOINT}/jinaai/jina-clip-v2/resolve/main/preprocessor_config.json",
+                TOKENIZER_FILE: f"{HF_ENDPOINT}/jinaai/jina-clip-v2/resolve/main/{TOKENIZER_FILE}",
             },
         )
-        self.tokenizer_file = "tokenizer"
         self.embedding_type = embedding_type
         self.requestor = requestor
         self.model_size = model_size
@@ -60,14 +59,8 @@ class JinaV2Embedding(BaseEmbedding):
         self._call_lock = threading.Lock()
 
         # download the model and tokenizer
-        files_names = list(self.download_urls.keys()) + [self.tokenizer_file]
-
-        # an interrupted download leaves the hub cache without the saved tokenizer
-        tokenizer_path = os.path.join(self.download_path, self.tokenizer_file)
-        if os.path.isdir(tokenizer_path) and not os.path.exists(
-            os.path.join(tokenizer_path, "tokenizer_config.json")
-        ):
-            shutil.rmtree(tokenizer_path)
+        files_names = list(self.download_urls.keys())
+        migrate_legacy_tokenizer(self.download_path)
 
         if not all(
             os.path.exists(os.path.join(self.download_path, n)) for n in files_names
@@ -100,19 +93,6 @@ class JinaV2Embedding(BaseEmbedding):
 
             if file_name in self.download_urls:
                 ModelDownloader.download_from_url(self.download_urls[file_name], path)
-            elif file_name == self.tokenizer_file:
-                if not os.path.exists(os.path.join(path, self.model_name)):
-                    logger.info(f"Downloading {self.model_name} tokenizer")
-
-                tokenizer = AutoTokenizer.from_pretrained(
-                    self.model_name,
-                    trust_remote_code=False,
-                    cache_dir=os.path.join(
-                        MODEL_CACHE_DIR, self.model_name, "tokenizer"
-                    ),
-                    clean_up_tokenization_spaces=True,
-                )
-                tokenizer.save_pretrained(path)
             self.requestor.send_data(
                 UPDATE_MODEL_STATE,
                 {
@@ -134,13 +114,8 @@ class JinaV2Embedding(BaseEmbedding):
             if self.downloader:
                 self.downloader.wait_for_download()
 
-            tokenizer_path = os.path.join(
-                f"{MODEL_CACHE_DIR}/{self.model_name}/tokenizer"
-            )
-            self.tokenizer = AutoTokenizer.from_pretrained(
-                tokenizer_path,
-                trust_remote_code=False,
-                clean_up_tokenization_spaces=True,
+            self.tokenizer = load_tokenizer(
+                os.path.join(self.download_path, TOKENIZER_FILE)
             )
 
             self.runner = get_optimized_runner(
@@ -181,7 +156,7 @@ class JinaV2Embedding(BaseEmbedding):
         processed = []
         if self.embedding_type == "text":
             for text in raw_inputs:
-                input_ids = self.tokenizer([text], return_tensors="np")["input_ids"]
+                input_ids = np.array([self.tokenizer.encode(text).ids], dtype=np.int64)
                 processed.append(input_ids)
         elif self.embedding_type == "vision":
             for img in raw_inputs:
