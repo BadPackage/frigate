@@ -131,10 +131,10 @@ class RecordingCleanup(threading.Thread):
         max_deletes = 100000
         deleted_reviews_list = list(map(lambda x: x.id, expired_reviews))
         for i in range(0, len(deleted_reviews_list), max_deletes):
-            ReviewSegment.delete().where(
+            ReviewSegment.delete().where(  # type: ignore[misc]
                 ReviewSegment.id << deleted_reviews_list[i : i + max_deletes]
             ).execute()
-            UserReviewStatus.delete().where(
+            UserReviewStatus.delete().where(  # type: ignore[misc]
                 UserReviewStatus.review_segment
                 << deleted_reviews_list[i : i + max_deletes]
             ).execute()
@@ -262,7 +262,7 @@ class RecordingCleanup(threading.Thread):
         max_deletes = 100000
         deleted_recordings_list = list(deleted_recordings)
         for i in range(0, len(deleted_recordings_list), max_deletes):
-            Recordings.delete().where(
+            Recordings.delete().where(  # type: ignore[misc]
                 Recordings.id << deleted_recordings_list[i : i + max_deletes]
             ).execute()
 
@@ -342,7 +342,7 @@ class RecordingCleanup(threading.Thread):
         max_deletes = 100000
         deleted_previews_list = list(deleted_previews)
         for i in range(0, len(deleted_previews_list), max_deletes):
-            Previews.delete().where(
+            Previews.delete().where(  # type: ignore[misc]
                 Previews.id << deleted_previews_list[i : i + max_deletes]
             ).execute()
 
@@ -405,7 +405,7 @@ class RecordingCleanup(threading.Thread):
         max_deletes = 100000
         deleted_recordings_list = list(deleted_recordings)
         for i in range(0, len(deleted_recordings_list), max_deletes):
-            Recordings.delete().where(
+            Recordings.delete().where(  # type: ignore[misc]
                 Recordings.id << deleted_recordings_list[i : i + max_deletes]
             ).execute()
         logger.debug("End deleted cameras.")

@@ -75,7 +75,7 @@ class CameraMaintainer(threading.Thread):
     def __init_historical_regions(self) -> None:
         # delete region grids for removed or renamed cameras
         cameras = list(self.config.cameras.keys())
-        Regions.delete().where(~(Regions.camera << cameras)).execute()
+        Regions.delete().where(~(Regions.camera << cameras)).execute()  # type: ignore[misc]
 
         # create or update region grids for each camera
         for camera in self.config.cameras.values():

@@ -212,9 +212,9 @@ class CentroidTracker(ObjectTracker):
             # match the closest ones.  unique returns the indices of the first
             # occurrences of each value, and because the rows are sorted by
             # distance, this will be index of the closest match
-            _, index = np.unique(cols, return_index=True)
-            rows = rows[index]
-            cols = cols[index]
+            _, first_indices = np.unique(cols, return_index=True)
+            rows = rows[first_indices]
+            cols = cols[first_indices]
 
             # loop over the combination of the (row, column) index tuples
             for row, col in zip(rows, cols):

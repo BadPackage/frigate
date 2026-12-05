@@ -1493,7 +1493,7 @@ class RecordingExporter(threading.Thread):
     def _discard_failed_export(self, video_path: str, thumb_path: str) -> None:
         """Drop the partial output and the row that promised it."""
         Path(video_path).unlink(missing_ok=True)
-        Export.delete().where(Export.id == self.export_id).execute()
+        Export.delete().where(Export.id == self.export_id).execute()  # type: ignore[misc]
         if thumb_path:
             Path(thumb_path).unlink(missing_ok=True)
 

@@ -215,7 +215,7 @@ class FaceNetRecognizer(FaceRecognizer):
                     img = cv2.imread(os.path.join(face_folder, image))
 
                     if img is None:
-                        continue  # type: ignore[unreachable]
+                        continue
 
                     aligned = self.align_face(img, FACENET_INPUT_SIZE)
 
@@ -333,7 +333,7 @@ class ArcFaceRecognizer(FaceRecognizer):
                     img = cv2.imread(os.path.join(face_folder, image))
 
                     if img is None:
-                        continue  # type: ignore[unreachable]
+                        continue
 
                     aligned = self.align_face(img, ARCFACE_INPUT_SIZE)
 
