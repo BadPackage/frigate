@@ -36,8 +36,7 @@ unidecode == 1.4.*
 titlecase == 2.4.*
 # Image Manipulation
 numpy == 2.5.*
-opencv-python-headless == 5.0.0.*
-opencv-contrib-python == 5.0.0.*
+opencv-contrib-python-headless == 5.0.0.*
 scipy == 1.18.*
 # OpenVino & ONNX
 openvino == 2026.4.*
