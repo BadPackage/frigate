@@ -522,7 +522,7 @@ export function FfmpegArgsWidget(props: WidgetProps) {
     label: string,
     optionDisabled = false,
   ) => (
-    <div className="flex items-center space-x-2">
+    <div className="space-x-2 flex items-center">
       <RadioGroupItem
         value={optionMode}
         id={`${id}-${optionMode}`}

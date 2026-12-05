@@ -96,7 +96,7 @@ export function CaseCard({
           <div>{cameraCount}</div>
         </div>
       </div>
-      <div className="absolute bottom-2 right-3 z-40">
+      <div className="absolute right-3 bottom-2 z-40">
         <DropdownMenu>
           <DropdownMenuTrigger>
             <BlurredIconButton
@@ -159,7 +159,7 @@ export function CaseCard({
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-      <div className="absolute bottom-2 left-2 right-12 z-20 text-white">
+      <div className="absolute right-12 bottom-2 left-2 z-20 text-white">
         <div className="flex items-center justify-start gap-2">
           <FaFolder />
           <div className="truncate smart-capitalize">{exportCase.name}</div>

@@ -619,12 +619,6 @@
           "type": "boolean",
           "x-public": true
         },
-        "plus_api_key": {
-          "description": "Whether a Frigate+ API key is set",
-          "title": "Plus Api Key",
-          "type": "boolean",
-          "x-public": false
-        },
         "profiles": {
           "description": "Profiles",
           "minimum": 0,
@@ -677,8 +671,7 @@
         "tls",
         "users",
         "camera_groups",
-        "profiles",
-        "plus_api_key"
+        "profiles"
       ],
       "title": "FeaturesSection",
       "type": "object"
@@ -1103,7 +1096,6 @@
     "ModelSource": {
       "enum": [
         "default",
-        "plus",
         "custom"
       ],
       "title": "ModelSource",

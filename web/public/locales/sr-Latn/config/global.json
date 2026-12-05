@@ -295,8 +295,7 @@
             "description": "Hardver na kojem se ovaj model pokreće, u formatu „” ili „:” (na primer „edgetpu:pci:0” ili „openvino:GPU”). Navođenje istog uređaja više puta pokreće dodatne procese zaključivanja (inference) na njemu."
         },
         "path": {
-            "label": "Putanja do prilagođenog modela za detekciju objekata",
-            "description": "Putanja do datoteke prilagođenog modela za detekciju (ili plus://<model_id> za Frigate+ modele)."
+            "label": "Putanja do prilagođenog modela za detekciju objekata"
         },
         "labelmap_path": {
             "label": "Mapa oznaka za prilagođeni detektor objekata",

@@ -1376,10 +1376,7 @@ function Timeline({
               />
             </div>
             <div
-              className={cn(
-                "flex-shrink-0",
-                isDesktop ? "w-[10px]" : "w-[28px]",
-              )}
+              className={cn("shrink-0", isDesktop ? "w-[10px]" : "w-[28px]")}
             >
               <SummaryTimeline
                 reviewTimelineRef={selectedTimelineRef}

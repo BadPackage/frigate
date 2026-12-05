@@ -148,16 +148,14 @@ test.describe("genai provider settings @medium", () => {
     await frigateApp.page.getByRole("option", { name: "qwen3" }).click();
     await expect(model).toHaveText("qwen3");
 
-    // the model picked for llamacpp must not carry over to openai. With no
-    // other edits the section is back to its saved state, so the form shows
-    // the saved model again and has nothing to save
+    // the model picked for llamacpp must not carry over to openai, and the
+    // saved one isn't filled back in since the endpoint may have changed
     await provider.click();
     await frigateApp.page
       .getByRole("option", { name: "openai", exact: true })
       .click();
 
-    await expect(model).toHaveText("gpt-4o");
-    await expect(frigateApp.page.getByText(UNSAVED)).toBeHidden();
+    await expect(model).toHaveText(MODEL_PLACEHOLDER);
   });
 
   test("switching back to the saved provider after editing the endpoint keeps the model cleared", async ({

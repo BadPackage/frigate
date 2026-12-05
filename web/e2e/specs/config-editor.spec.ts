@@ -224,9 +224,11 @@ test.describe("Config Editor — Cmd+S keyboard shortcut @medium", () => {
       { timeout: 15_000 },
     );
 
-    // Focus the editor so Monaco's keybinding receives the shortcut.
+    // Focus the editor so Monaco's keybinding receives the shortcut. The
+    // desktop project emulates a Linux user agent, so Monaco binds Ctrl+S
+    // there; ControlOrMeta would send Cmd when the tests run on macOS.
     await frigateApp.page.locator(".monaco-editor").first().click();
-    await frigateApp.page.keyboard.press("ControlOrMeta+s");
+    await frigateApp.page.keyboard.press("Control+s");
 
     await expect
       .poll(() => capture.capturedUrl(), { timeout: 5_000 })

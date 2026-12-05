@@ -1472,8 +1472,7 @@
             "description": "Hardware waarop dit model draait, als '<detector>' of '<detector>:<device>' (bijvoorbeeld 'edgetpu:pci:0' of 'openvino:GPU'). Hetzelfde apparaat meer dan eens opgeven start extra inferentieprocessen erop."
         },
         "path": {
-            "label": "Pad naar aangepast objectdetectiemodel",
-            "description": "Pad naar een aangepast detectiemodelbestand (of plus://<model_id> voor Frigate+-modellen)."
+            "label": "Pad naar aangepast objectdetectiemodel"
         },
         "labelmap_path": {
             "label": "Labelmap voor aangepaste objectdetector",

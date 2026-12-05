@@ -1520,8 +1520,7 @@
             "description": "Maskinvara som modellen körs på, som '<detector>' eller '<detector>:<device>' (till exempel 'edgetpu:pci:0' eller 'openvino:GPU'). Om samma enhet anges mer än en gång körs ytterligare inferensprocesser på den."
         },
         "path": {
-            "label": "Sökväg till egen objektdetektormodell",
-            "description": "Sökväg till en egen detekteringsmodellfil (eller plus://<model_id> för Frigate+-modeller)."
+            "label": "Sökväg till egen objektdetektormodell"
         },
         "labelmap_path": {
             "label": "Etikettkarta för egen objektdetektor",

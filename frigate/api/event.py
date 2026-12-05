@@ -65,6 +65,7 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=[Tags.events])
 
+
 def _build_attribute_filter_clause(attributes: str):
     filtered_attributes = [
         attr.strip() for attr in attributes.split(",") if attr.strip()

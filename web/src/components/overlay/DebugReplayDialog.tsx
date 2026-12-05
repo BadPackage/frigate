@@ -120,7 +120,7 @@ export function DebugReplayContent({
       {replayActive && (
         <Alert
           variant="warning"
-          className="mt-4 flex items-start gap-2 [&>svg+div]:translate-y-0 [&>svg]:static [&>svg~*]:pl-0"
+          className="mt-4 flex items-start gap-2 [&>svg]:static [&>svg+div]:translate-y-0 [&>svg~*]:pl-0"
         >
           <LuTriangleAlert className="mt-0.5 size-5 shrink-0" />
           <div className="flex flex-1 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

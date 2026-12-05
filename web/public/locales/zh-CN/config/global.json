@@ -1520,8 +1520,7 @@
             "description": "此模型运行的硬件，格式为 '<detector>' 或 '<detector>:<device>'（例如 'edgetpu:pci:0' 或 'openvino:GPU'）。同一设备列出多次会在其上运行更多推理进程。"
         },
         "path": {
-            "label": "自定义目标检测模型路径",
-            "description": "自定义检测模型文件的路径（Frigate+ 模型则使用 plus://<model_id>）。"
+            "label": "自定义目标检测模型路径"
         },
         "labelmap_path": {
             "label": "自定义目标检测器的标签映射",
