@@ -282,6 +282,9 @@ class FaceRealTimeProcessor(RealTimeProcessorApi):
                 cv2.IMREAD_COLOR,
             )
 
+            if img is None:
+                return {"message": "Invalid image file.", "success": False}
+
             # detect faces with lower confidence since we expect the face
             # to be visible in uploaded images
             detection = self.face_detector.detect(img, 0.5)
@@ -314,6 +317,9 @@ class FaceRealTimeProcessor(RealTimeProcessorApi):
                     ),
                     cv2.IMREAD_COLOR,
                 )
+
+                if img is None:
+                    return {"message": "Invalid image file.", "success": False}
 
                 # detect faces with lower confidence since we expect the face
                 # to be visible in uploaded images

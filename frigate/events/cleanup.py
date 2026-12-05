@@ -317,7 +317,7 @@ class EventCleanup(threading.Thread):
         max_deletes = 100000
         deleted_events_list = list(events_with_expired_clips)
         for i in range(0, len(deleted_events_list), max_deletes):
-            Timeline.delete().where(
+            Timeline.delete().where(  # type: ignore[misc]
                 Timeline.source_id << deleted_events_list[i : i + max_deletes]
             ).execute()
 
@@ -343,8 +343,8 @@ class EventCleanup(threading.Thread):
             for i in range(0, len(ids_to_delete), CHUNK_SIZE):
                 chunk = ids_to_delete[i : i + CHUNK_SIZE]
                 logger.debug(f"Deleting {len(chunk)} events from the database")
-                Event.delete().where(Event.id << chunk).execute()
-                Timeline.delete().where(Timeline.source_id << chunk).execute()
+                Event.delete().where(Event.id << chunk).execute()  # type: ignore[misc]
+                Timeline.delete().where(Timeline.source_id << chunk).execute()  # type: ignore[misc]
 
                 # embeddings are always cleaned up, even when semantic search
                 # is disabled, so that they don't outlive their events

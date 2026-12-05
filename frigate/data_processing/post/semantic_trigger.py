@@ -248,6 +248,9 @@ class SemanticTriggerProcessor(PostProcessorApi):
                 nparr = np.frombuffer(thumbnail_bytes, np.uint8)
                 thumbnail = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
 
+                if thumbnail is None:
+                    return
+
                 font_scale = 0.5
                 font = cv2.FONT_HERSHEY_SIMPLEX
                 cv2.putText(

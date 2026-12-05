@@ -1,3 +1,5 @@
+from typing import TYPE_CHECKING, Any
+
 from peewee import (
     BlobField,
     BooleanField,
@@ -10,7 +12,28 @@ from peewee import (
     Model,
     TextField,
 )
-from playhouse.sqlite_ext import JSONField
+
+if TYPE_CHECKING:
+    from peewee import Expression, Field
+
+    class JSONField(Field[Any]):
+        """Type-only stand-in for playhouse.sqlite_ext.JSONField.
+
+        types-peewee declares JSONField as TextField[str], so decoded values
+        read as str although they are any JSON value, and it omits the
+        update() method used for json_patch queries.
+        """
+
+        def __init__(
+            self,
+            json_dumps: Any = None,
+            json_loads: Any = None,
+            **kwargs: Any,
+        ) -> None: ...
+        def update(self, data: Any) -> Expression: ...
+
+else:
+    from playhouse.sqlite_ext import JSONField
 
 
 class Event(Model):

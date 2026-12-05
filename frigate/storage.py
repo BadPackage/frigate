@@ -331,7 +331,7 @@ class StorageMaintainer(threading.Thread):
 
         deleted_recordings_list = [r.id for r in deleted_recordings]
         for i in range(0, len(deleted_recordings_list), max_deletes):
-            Recordings.delete().where(
+            Recordings.delete().where(  # type: ignore[misc]
                 Recordings.id << deleted_recordings_list[i : i + max_deletes]
             ).execute()
 

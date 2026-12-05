@@ -462,7 +462,7 @@ def reap_stale_exports() -> None:
                 Path(export.thumb_path).unlink(missing_ok=True)
             if video_path:
                 Path(video_path).unlink(missing_ok=True)
-            Export.delete().where(Export.id == export.id).execute()
+            Export.delete().where(Export.id == export.id).execute()  # type: ignore[misc]
             deleted += 1
             logger.info(
                 "Deleted stale in-progress export %s (no usable file on disk)",

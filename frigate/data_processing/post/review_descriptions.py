@@ -685,7 +685,7 @@ class ReviewDescriptionProcessor(PostProcessorApi):
             thumb_data = cv2.imread(thumb_path)
 
             if thumb_data is None:
-                logger.warning(  # type: ignore[unreachable]
+                logger.warning(
                     "Could not read preview frame at %s, skipping", thumb_path
                 )
                 continue

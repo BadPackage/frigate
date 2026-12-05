@@ -141,7 +141,7 @@ class NoticeRegistry:
         """Delete a notice if present. Safe to call when it is absent."""
         with self._lock:
             deleted = (
-                Notice.delete().where(Notice.id == notice_id(kind, scope)).execute()
+                Notice.delete().where(Notice.id == notice_id(kind, scope)).execute()  # type: ignore[misc]
             )
 
         if deleted:
@@ -150,7 +150,7 @@ class NoticeRegistry:
     def resolve_kind(self, kind: str) -> None:
         """Delete every notice of a kind."""
         with self._lock:
-            deleted = Notice.delete().where(Notice.kind == kind).execute()
+            deleted = Notice.delete().where(Notice.kind == kind).execute()  # type: ignore[misc]
 
         if deleted:
             self._notify()
@@ -165,7 +165,7 @@ class NoticeRegistry:
 
         with self._lock:
             deleted = (
-                Notice.delete()
+                Notice.delete()  # type: ignore[misc]
                 .where(
                     Notice.kind.in_(camera_kinds),
                     Notice.scope == camera,
@@ -418,7 +418,7 @@ class NoticeRegistry:
             .order_by(Notice.first_seen.desc())
             .limit(keep)
         )
-        Notice.delete().where(
+        Notice.delete().where(  # type: ignore[misc]
             Notice.kind == kind,
             Notice.id.not_in(newest),
         ).execute()
