@@ -19,7 +19,7 @@ from typing import Any
 
 import cv2
 import psutil
-import py3nvml.py3nvml as nvml
+import pynvml as nvml
 import requests
 
 from frigate.const import (
@@ -1595,6 +1595,13 @@ def get_nvidia_driver_info() -> dict[str, Any]:
             cuda_compute = try_get_info(
                 nvml.nvmlDeviceGetCudaComputeCapability, handle, default=None
             )
+
+            if cuda_compute is not None:
+                # pynvml returns (major, minor); report it as the major.minor
+                # number this endpoint has always returned
+                major, minor = cuda_compute
+                cuda_compute = major + 0.1 * minor
+
             vbios = try_get_info(nvml.nvmlDeviceGetVbiosVersion, handle, default=None)
             results[i] = {
                 "name": nvml.nvmlDeviceGetName(handle),
