@@ -318,7 +318,6 @@
         "object_processing_behind": "追踪目标处理速度跟不上，导致摄像头画面帧被丢弃。请检查 CPU 使用情况，以及容器或虚拟机的 CPU 限制或绑核是否让 Frigate 可用 CPU 太少",
         "failed_login_other": "{{user}} 的多次登录尝试失败",
         "update_available": "Frigate {{version}} 已发布",
-        "analytics_prompt": "考虑分享匿名使用统计，帮助开发者改进 Frigate",
         "failed_login_one": "尝试登录 {{user}} 失败"
       },
       "streamPrefix": "视频流 {{index}}：{{message}}",

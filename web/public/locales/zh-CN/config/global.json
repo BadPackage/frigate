@@ -553,10 +553,6 @@
         "version_check": {
             "label": "版本检查",
             "description": "开启出站检查以检测是否有更新版本的 Frigate 可用。"
-        },
-        "analytics": {
-            "label": "分享匿名使用统计",
-            "description": "每天发送一份匿名使用报告，帮助 Frigate 维护者决定要支持哪些功能。开启前不会发送任何内容。"
         }
     },
     "tls": {

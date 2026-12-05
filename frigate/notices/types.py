@@ -32,7 +32,6 @@ class NoticeKind:
             occurrence, which also shows an acknowledged notice again
         batch_repeats: whether repeats wait in memory for the next flush
         keep_latest: rows of this kind to keep; a new row drops the oldest
-        reportable: whether a future analytics reporter may send this kind's counts
     """
 
     key: str
@@ -42,7 +41,6 @@ class NoticeKind:
     counts_repeats: bool = True
     batch_repeats: bool = False
     keep_latest: int | None = None
-    reportable: bool = True
 
     def link_for(self, params: dict[str, Any]) -> str | None:
         """The link with params filled in, or None if a param is missing."""
@@ -96,16 +94,6 @@ _KINDS = (
         link="https://github.com/blakeblackshear/frigate/releases/tag/v{version}",
         counts_repeats=False,
         keep_latest=1,
-        reportable=False,
-    ),
-    # raised while analytics is off; the row keeps a dismissal across restarts
-    NoticeKind(
-        "analytics_prompt",
-        NoticeSeverity.info,
-        "system",
-        link="/settings?page=systemTelemetry",
-        counts_repeats=False,
-        reportable=False,
     ),
 )
 

@@ -2070,10 +2070,5 @@
   "notificationTtl": {
     "immediate": "Imediat",
     "reliable": "Fiabil"
-  },
-  "analyticsPreview": {
-    "show": "Previzualizează raportul",
-    "desc": "Frigate trimite acest raport o dată pe zi cât timp partajarea este activată. Acesta nu include niciodată nume de camere, zone, etichete sau adrese.",
-    "error": "Nu s-a putut genera previzualizarea"
   }
 }

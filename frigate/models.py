@@ -207,7 +207,3 @@ class NoticeStats(Model):
     mutes = IntegerField(default=0)
     first_seen = DateTimeField()
     last_seen = DateTimeField()
-    # lifetime counts when the current analytics install ID was created
-    reported_occurrences = IntegerField(default=0)
-    reported_acknowledgements = IntegerField(default=0)
-    reported_mutes = IntegerField(default=0)

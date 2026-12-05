@@ -56,8 +56,7 @@
         "object_processing_behind": "Obrada praćenih objekata nije uspevala da isprati brzinu, pa su kadrovi sa kamere odbačeni. Proverite iskorišćenost procesora i da li ograničenja procesora ili dodeljivanje jezgara na kontejneru ili virtuelnoj mašini ostavljaju premalo procesorske snage za Frigate",
         "failed_login_one": "Neuspešan pokušaj prijave za korisnika {{user}}",
         "failed_login_other": "Neuspešni pokušaji prijave za korisnika {{user}}",
-        "update_available": "Dostupna je verzija Frigate {{version}}",
-        "analytics_prompt": "Razmislite o deljenju anonimne statistike korišćenja kako biste pomogli programerima da unaprede Frigate"
+        "update_available": "Dostupna je verzija Frigate {{version}}"
       },
       "streamPrefix": "Strim {{index}}: {{message}}",
       "streamPrefixRestream": "Strim {{index}} (putem go2rtc): {{message}}",

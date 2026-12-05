@@ -1100,10 +1100,6 @@
         "version_check": {
             "label": "Comprovació de versió",
             "description": "Activa una comprovació de sortida per detectar si hi ha disponible una versió de Frigate més nova."
-        },
-        "analytics": {
-            "label": "Comparteix l'analítica anònima",
-            "description": "Envia un informe d'ús anònim al dia per ajudar els mantenidors de la fragata a decidir què donar suport. No s'envia res fins que això estigui activat."
         }
     },
     "tls": {

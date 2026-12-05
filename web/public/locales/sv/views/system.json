@@ -302,8 +302,7 @@
         "update_available": "Frigate {{version}} är tillgänglig",
         "ffmpeg_high_cpu": "FFmpeg använder mycket CPU ({{cpu}} % i genomsnitt)",
         "detect_high_cpu": "Detekteringen använder mycket CPU ({{cpu}} % i genomsnitt)",
-        "object_processing_behind": "Bearbetningen av spårade objekt hann inte med, så kamerabildrutor tappades. Kontrollera CPU-användningen och om CPU-gränser eller processorbindning för behållaren eller VM:n ger Frigate för lite CPU",
-        "analytics_prompt": "Överväg att dela anonym användningsstatistik för att hjälpa utvecklarna att förbättra Frigate"
+        "object_processing_behind": "Bearbetningen av spårade objekt hann inte med, så kamerabildrutor tappades. Kontrollera CPU-användningen och om CPU-gränser eller processorbindning för behållaren eller VM:n ger Frigate för lite CPU"
       },
       "streamPrefix": "Ström {{index}}: {{message}}",
       "streamPrefixRestream": "Ström {{index}} (via go2rtc): {{message}}",

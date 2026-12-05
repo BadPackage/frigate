@@ -280,10 +280,15 @@ def migrate_frigate_config(config_file: str):
         for device in (model.get("devices") or [])
     )
 
+    # anonymous analytics was removed from this fork, and the strict config
+    # schema rejects the leftover key
+    needs_analytics_removal = _has_analytics_key(config)
+
     if (
         previous_version == CURRENT_CONFIG_VERSION
         and not needs_models
         and not needs_detector_rename
+        and not needs_analytics_removal
     ):
         logger.info("frigate config does not need migration...")
         return
@@ -353,6 +358,11 @@ def migrate_frigate_config(config_file: str):
     if needs_detector_rename:
         logger.info("Migrating renamed frigate detectors...")
         new_config = rename_hailo_detector(new_config)
+        _write_config(config_file, yaml, new_config)
+
+    if needs_analytics_removal:
+        logger.info("Removing the telemetry analytics setting...")
+        new_config = remove_analytics(new_config)
         _write_config(config_file, yaml, new_config)
 
     logger.info("Finished frigate config migration...")
@@ -885,6 +895,35 @@ def migrate_018_0(config: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]
         del new_config["ui"]
 
     new_config["version"] = "0.18-0"
+    return new_config
+
+
+def _has_analytics_key(config: dict[str, Any]) -> bool:
+    telemetry = config.get("telemetry")
+    return isinstance(telemetry, dict) and "analytics" in telemetry
+
+
+def remove_analytics(config: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Drop the removed telemetry analytics setting.
+
+    Args:
+        config: The loaded config
+
+    Returns:
+        The config without telemetry.analytics, and without an emptied
+        telemetry section
+    """
+    new_config = config.copy()
+
+    if not _has_analytics_key(new_config):
+        return new_config
+
+    telemetry = new_config["telemetry"]
+    del telemetry["analytics"]
+
+    if not telemetry:
+        del new_config["telemetry"]
+
     return new_config
 
 

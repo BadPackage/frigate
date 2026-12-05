@@ -2069,10 +2069,5 @@
   "notificationTtl": {
     "immediate": "Okamžité doručení",
     "reliable": "Spolehlivé doručení"
-  },
-  "analyticsPreview": {
-    "show": "Zobrazit náhled zprávy",
-    "desc": "Pokud je sdílení zapnuté, Frigate tuto zprávu odesílá jednou denně. Nikdy neobsahuje názvy kamer, zóny, štítky ani adresy.",
-    "error": "Náhled se nepodařilo vytvořit"
   }
 }

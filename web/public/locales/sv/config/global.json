@@ -1330,10 +1330,6 @@
         "version_check": {
             "label": "Versionskontroll",
             "description": "Aktivera en utgående kontroll för att se om en nyare version av Frigate finns tillgänglig."
-        },
-        "analytics": {
-            "label": "Dela anonym analysdata",
-            "description": "Skicka en anonym användningsrapport per dag för att hjälpa Frigates utvecklare avgöra vad som ska stödjas. Ingenting skickas förrän detta är aktiverat."
         }
     },
     "tls": {
