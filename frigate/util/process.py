@@ -97,7 +97,15 @@ class FrigateProcess(BaseProcess):
 
         try:
             import memray
+        except ImportError:
+            # memray ships only in the debug image (requirements-dev.txt)
+            self.logger.warning(
+                "FRIGATE_MEMRAY_MODULES is set but memray is not installed, "
+                "use the debug image to enable memory profiling"
+            )
+            return
 
+        try:
             reports_dir = pathlib.Path(CONFIG_DIR) / "memray_reports"
             reports_dir.mkdir(parents=True, exist_ok=True)
             safe_name = (
