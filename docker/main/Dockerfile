@@ -105,7 +105,8 @@ RUN mkdir -p /rootfs/usr/local/lib/onnxruntime-openvino \
             onnxruntime/capi/libtbbmalloc.so \
         && ln -s libonnxruntime.so.1.24.1 /rootfs/usr/local/lib/onnxruntime-openvino/libonnxruntime.so \
         && rm /tmp/ort.whl; \
-    fi
+    fi \
+    && chmod -R a+rX /rootfs
 
 FROM wget AS models
 
