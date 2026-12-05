@@ -674,7 +674,7 @@ class TestDeepxConfig(unittest.TestCase):
             with self.subTest(url=artifact.url):
                 self.assertIs(artifact.kind, ArtifactKind.deb)
                 self.assertIn(f"libdxrt-bin_{DXRT_VERSION}_", artifact.url)
-                self.assertIn(f"dx_engine-{DXRT_VERSION}-cp311-", artifact.member)
+                self.assertIn(f"dx_engine-{DXRT_VERSION}-cp314-", artifact.member)
                 self.assertEqual(len(artifact.member_sha256), 64)
                 self.assertTrue(artifact.mappings)
 

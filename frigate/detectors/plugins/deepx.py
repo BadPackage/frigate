@@ -134,8 +134,8 @@ DEEPX_MANIFEST = RuntimeManifest(
             kind=ArtifactKind.deb,
             machines=("aarch64",),
             mappings=(DEEPX_LIBS,),
-            member="dx_engine-3.5.0-cp311-cp311-*.whl",
-            member_sha256="276e1860af91ab3f937047fe8c4f59c169b4a5ed191f1c1cb606f89045c6967a",
+            member="dx_engine-3.5.0-cp314-cp314-*.whl",
+            member_sha256="ac35f770a74a1610578d426e1150aadc77b8b2426f126aca44ff34c58ec9138a",
         ),
         Artifact(
             url=(
@@ -146,8 +146,8 @@ DEEPX_MANIFEST = RuntimeManifest(
             kind=ArtifactKind.deb,
             machines=("x86_64",),
             mappings=(DEEPX_LIBS,),
-            member="dx_engine-3.5.0-cp311-cp311-*.whl",
-            member_sha256="ec5b80970271ac6d236fa4bc3277e425d6d8bcb89a977f7c236ac0431dd60558",
+            member="dx_engine-3.5.0-cp314-cp314-*.whl",
+            member_sha256="f207197f73ef5d88400a87a44e2aeed041cfa3529a1ec93076c67bf516c905f9",
         ),
     ),
     preload=("libonnxruntime.so.1", "libdxrt.so"),

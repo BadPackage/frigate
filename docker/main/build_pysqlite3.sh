@@ -3,7 +3,7 @@
 set -euxo pipefail
 
 SQLITE3_VERSION="3.46.1"
-PYSQLITE3_VERSION="0.5.3"
+PYSQLITE3_VERSION="0.6.2"
 
 # Install libsqlite3-dev if not present (needed for some base images like NVIDIA TensorRT)
 if ! dpkg -l | grep -q libsqlite3-dev; then
@@ -37,12 +37,10 @@ fi
 cd pysqlite3/
 git checkout ${PYSQLITE3_VERSION}
 
-# Copy the sqlite3 source amalgamation into the pysqlite3 directory so we can
-# create a self-contained extension module.
+# Copy the sqlite3 source amalgamation into the pysqlite3 directory; setup.py
+# compiles it into a self-contained extension module when it is present.
 cp "../sqlite/sqlite3.c" ./
 cp "../sqlite/sqlite3.h" ./
 
 # Create the wheel and put it in the /wheels dir.
-sed -i "s|name='pysqlite3-binary'|name=PACKAGE_NAME|g" setup.py
-python3 setup.py build_static
 pip3 wheel . -w /wheels
