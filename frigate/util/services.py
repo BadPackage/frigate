@@ -129,7 +129,7 @@ def get_cpu_stats() -> dict[str, dict]:
         "mem": str(system_mem.percent),
     }
 
-    keywords = ["ffmpeg", "go2rtc", "frigate.", "python3"]
+    keywords = ["ffmpeg", "go2rtc", "frigate.", "frigate-detector", "python3"]
     for process in psutil.process_iter(["pid", "name", "cpu_percent", "cmdline"]):
         pid = str(process.info["pid"])
         try:
