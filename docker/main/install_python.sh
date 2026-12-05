@@ -4,7 +4,7 @@ set -euxo pipefail
 
 # Frigate runs on a python-build-standalone CPython, installed with the uv
 # binary the Dockerfile mounts at /deps/uv, instead of the distribution's
-# python3 (Debian 12 ships 3.11). uv rewrites the build's sysconfig to use the
+# python3 (Debian 13 ships 3.13). uv rewrites the build's sysconfig to use the
 # system compiler, so native packages in the wheels stage still build with gcc.
 PYTHON_VERSION="3.14.10"
 PYTHON_HOME="/usr/local/python"
