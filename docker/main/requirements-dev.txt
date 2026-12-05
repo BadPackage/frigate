@@ -1,4 +1,7 @@
 ruff == 0.17.6
 
+# Memory profiling (FRIGATE_MEMRAY_MODULES)
+memray == 1.21.*
+
 # types
 types-peewee == 4.5.*

@@ -5,6 +5,12 @@ title: Memory Usage
 
 Frigate includes built-in memory profiling using [memray](https://bloomberg.github.io/memray/) to help diagnose memory issues. This feature allows you to profile specific Frigate modules to identify memory leaks, excessive allocations, or other memory-related problems.
 
+:::note
+
+memray is only included in the debug image (`make debug`, which builds with `DEBUG=true`). In the regular image, setting `FRIGATE_MEMRAY_MODULES` logs a warning and profiling stays off.
+
+:::
+
 ## Enabling Memory Profiling
 
 Memory profiling is controlled via the `FRIGATE_MEMRAY_MODULES` environment variable. Set it to a comma-separated list of module names you want to profile:
