@@ -80,17 +80,16 @@ DEEPX pins the runtime package rather than a wheel, so seed the `.deb`. Frigate 
 
 ### Preventing Model Downloads
 
-If you have already downloaded all required models and want to prevent Frigate from attempting any outbound connections to HuggingFace or the Transformers library, set the following environment variables on your Frigate container:
+If you have already downloaded all required models and want to prevent the HuggingFace Hub client from attempting any outbound connections, set the following environment variable on your Frigate container:
 
 ```yaml
 environment:
   HF_HUB_OFFLINE: "1"
-  TRANSFORMERS_OFFLINE: "1"
 ```
 
 :::warning
 
-Setting these variables without having the correct model files already cached in `/config/model_cache/` will cause failures. Only use these after a successful initial setup with internet access.
+Setting this variable without having the correct model files already cached in `/config/model_cache/` will cause failures. Only use it after a successful initial setup with internet access.
 
 :::
 
@@ -167,7 +166,7 @@ To run Frigate in an air-gapped or offline environment:
 1. **Pre-download models**: Start Frigate with internet access once with all desired features enabled. Models will be cached in `/config/model_cache/`.
 2. **Pre-download the training base weights**: If you plan to train custom classification models, set `TF_KERAS_MOBILENET_V2_WEIGHTS_URL` before training, then run one training job while online. Without this variable the base weights are cached outside `/config/` and are lost whenever the container is recreated, so a later training run will fail offline. If the machine never has internet access, copy the weights in manually as described below.
 3. **Disable version check**: Set `telemetry.version_check: false` in your configuration.
-4. **Block outbound model requests**: Set the `HF_HUB_OFFLINE=1` and `TRANSFORMERS_OFFLINE=1` environment variables to prevent HuggingFace and Transformers from attempting any network requests.
+4. **Block outbound model requests**: Set the `HF_HUB_OFFLINE=1` environment variable to prevent the HuggingFace Hub client from attempting any network requests.
 5. **Avoid cloud features**: Do not configure Generative AI providers that require internet, or cloud MQTT brokers.
 6. **Use local model mirrors**: If limited internet is available, set the `HF_ENDPOINT`, `GITHUB_ENDPOINT`, `GITHUB_RAW_ENDPOINT`, and `TF_KERAS_MOBILENET_V2_WEIGHTS_URL` environment variables to point to local mirrors.
 

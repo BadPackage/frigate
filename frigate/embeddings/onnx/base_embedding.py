@@ -2,6 +2,7 @@
 
 import logging
 import os
+import shutil
 from abc import ABC, abstractmethod
 from io import BytesIO
 from typing import Any
@@ -9,12 +10,75 @@ from typing import Any
 import numpy as np
 import requests
 from PIL import Image
+from tokenizers import Tokenizer
 
 from frigate.const import UPDATE_MODEL_STATE
 from frigate.types import ModelStatusTypesEnum
 from frigate.util.downloader import ModelDownloader
 
 logger = logging.getLogger(__name__)
+
+TOKENIZER_FILE = "tokenizer.json"
+
+
+def load_tokenizer(path: str, pad_to_longest: bool = False) -> Tokenizer:
+    """Load a tokenizer.json without the truncation and padding saved in it.
+
+    The file carries the settings it was exported with, which the embedding
+    models never used: they encode without truncation, either unpadded or
+    padded to the longest text in the batch.
+
+    Args:
+        path: Path to the tokenizer.json file
+        pad_to_longest: Pad each batch to its longest encoding with the pad
+            token the file defines
+
+    Returns:
+        The configured tokenizer
+    """
+    tokenizer = Tokenizer.from_file(path)
+    padding = tokenizer.padding
+    tokenizer.no_truncation()
+    tokenizer.no_padding()
+
+    if pad_to_longest:
+        tokenizer.enable_padding(
+            direction=padding["direction"],
+            pad_id=padding["pad_id"],
+            pad_type_id=padding["pad_type_id"],
+            pad_token=padding["pad_token"],
+        )
+
+    return tokenizer
+
+
+def migrate_legacy_tokenizer(download_path: str) -> None:
+    """Reuse the tokenizer.json earlier versions saved, then remove their copy.
+
+    Earlier versions saved the tokenizer through transformers into a tokenizer
+    directory, next to a second copy of the HuggingFace cache. Moving its
+    tokenizer.json into place spares existing installs, including offline
+    ones, a download.
+    """
+    legacy_dir = os.path.join(download_path, "tokenizer")
+
+    if not os.path.isdir(legacy_dir):
+        return
+
+    target = os.path.join(download_path, TOKENIZER_FILE)
+    legacy_file = os.path.join(legacy_dir, TOKENIZER_FILE)
+
+    if not os.path.exists(target) and os.path.exists(legacy_file):
+        # an interrupted save leaves a file that does not parse, which is
+        # downloaded again instead
+        try:
+            Tokenizer.from_file(legacy_file)
+        except Exception:
+            logger.warning("Ignoring unreadable saved tokenizer in %s", legacy_dir)
+        else:
+            os.replace(legacy_file, target)
+
+    shutil.rmtree(legacy_dir)
 
 
 class BaseEmbedding(ABC):
