@@ -6,7 +6,6 @@ import logging
 from functools import reduce
 from pathlib import Path
 
-import pandas as pd
 from fastapi import APIRouter, Request
 from fastapi.params import Depends
 from fastapi.responses import JSONResponse
@@ -38,6 +37,7 @@ from frigate.const import STREAM_TYPE_MAIN
 from frigate.embeddings import EmbeddingsContext
 from frigate.models import Recordings, ReviewSegment, UserReviewStatus
 from frigate.review.types import SeverityEnum
+from frigate.util.motion_activity import resample_motion_activity
 from frigate.util.recording_coverage import recording_overlap
 from frigate.util.time import get_dst_transitions
 
@@ -662,49 +662,12 @@ def motion_activity(
         .iterator()
     )
 
-    # resample data using pandas to get activity on scaled basis
-    df = pd.DataFrame(data, columns=["start_time", "motion", "camera"])
+    normalized = resample_motion_activity(data, scale)
 
-    if df.empty:
+    if not normalized:
         logger.warning("No motion data found for the requested time range")
         return JSONResponse(content=[])
 
-    df = df.astype(dtype={"motion": "float32"})
-
-    # set date as datetime index
-    df["start_time"] = pd.to_datetime(df["start_time"], unit="s")
-    df.set_index(["start_time"], inplace=True)
-
-    # normalize data
-    motion = df["motion"].resample(f"{scale}s").max().fillna(0.0).to_frame()
-
-    if len(camera_list) == 1:
-        cameras = df["camera"].resample(f"{scale}s").first().fillna("")
-    else:
-        cameras = df["camera"].resample(f"{scale}s").agg(lambda x: ",".join(set(x)))
-    df = motion.join(cameras)
-
-    length = df.shape[0]
-    chunk = int(60 * (60 / scale))
-
-    for i in range(0, length, chunk):
-        part = df.iloc[i : i + chunk]
-        min_val, max_val = part["motion"].min(), part["motion"].max()
-        if min_val != max_val:
-            df.iloc[i : i + chunk, 0] = (
-                part["motion"].sub(min_val).div(max_val - min_val).mul(100).fillna(0)
-            )
-        else:
-            df.iloc[i : i + chunk, 0] = 0.0
-
-    # Drop resample gap-fill buckets. The resample above emits a row for every
-    # {scale}s bucket spanning the range, and buckets with no recording get a
-    # motion of 0 (from fillna) and an empty camera (from joining an empty set).
-    df = df[df["camera"] != ""]
-
-    # change types for output
-    df.index = df.index.as_unit("s").astype(int)
-    normalized = df.reset_index().to_dict("records")
     return JSONResponse(content=normalized)
 
 
