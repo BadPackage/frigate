@@ -67,6 +67,51 @@ RUN --mount=type=bind,source=docker/main/install_tempio.sh,target=/deps/install_
 
 ####
 #
+# Object detection
+#
+# frigate-detector, the Rust process that runs the detection model with ONNX
+# Runtime. Every image loads its own ONNX Runtime build at runtime, so one
+# binary serves them all.
+#
+####
+FROM rust:1-bookworm AS detector
+WORKDIR /build
+COPY rust/ ./
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/build/target \
+    cargo build --release --locked \
+    && install -D -m 755 target/release/frigate-detector /rootfs/usr/local/bin/frigate-detector
+
+# ONNX Runtime with the OpenVINO execution provider, which runs detection on
+# x86 CPUs faster than ONNX Runtime's own CPU provider. Intel only publishes it
+# for x86_64, and only as a Python wheel, which bundles OpenVINO. Only the
+# libraries the CPU needs are kept. The standard image uses it; the GPU images
+# build from deps and keep using their onnxruntime package.
+FROM wget AS onnxruntime-openvino
+ARG TARGETARCH
+ARG ORT_OPENVINO_WHEEL=https://files.pythonhosted.org/packages/08/07/f225999919f56506b603aaa3ff837ad563ab26f86906ed7fa7e5abcd849e/onnxruntime_openvino-1.24.1-cp313-cp313-manylinux_2_28_x86_64.whl
+ARG ORT_OPENVINO_SHA256=2c3bb73e68ac27f4891af8a595c1faf574ec68b772e6583c90a0b997a1822782
+RUN mkdir -p /rootfs/usr/local/lib/onnxruntime-openvino \
+    && if [ "$TARGETARCH" = "amd64" ]; then \
+        apt-get update && apt-get install -y unzip && rm -rf /var/lib/apt/lists/* \
+        && wget -qO /tmp/ort.whl "$ORT_OPENVINO_WHEEL" \
+        && echo "$ORT_OPENVINO_SHA256  /tmp/ort.whl" | sha256sum -c - \
+        && unzip -j /tmp/ort.whl -d /rootfs/usr/local/lib/onnxruntime-openvino \
+            onnxruntime/capi/libonnxruntime.so.1.24.1 \
+            onnxruntime/capi/libonnxruntime_providers_shared.so \
+            onnxruntime/capi/libonnxruntime_providers_openvino.so \
+            onnxruntime/capi/libopenvino.so.2541 \
+            onnxruntime/capi/libopenvino_onnx_frontend.so.2541 \
+            onnxruntime/capi/libopenvino_intel_cpu_plugin.so \
+            onnxruntime/capi/libopenvino_auto_plugin.so \
+            onnxruntime/capi/libtbb.so.12 \
+            onnxruntime/capi/libtbbmalloc.so \
+        && ln -s libonnxruntime.so.1.24.1 /rootfs/usr/local/lib/onnxruntime-openvino/libonnxruntime.so \
+        && rm /tmp/ort.whl; \
+    fi
+
+####
+#
 # OpenVino Support
 #
 # 1. Download and convert a model from Intel's Public Open Model Zoo
@@ -93,6 +138,10 @@ RUN --mount=type=bind,source=docker/main/build_ov_model.py,target=/build_ov_mode
     && python3 /build_ov_model.py
 
 FROM wget AS models
+
+# Default detection model: YOLOX nano (Apache-2.0) from Megvii's release
+RUN wget -qO yolox_nano.onnx https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_nano.onnx \
+    && echo "c789161ed43c8269fcd4e67c67eeeb4e80c622da2eb296a20bc6007bd18a0b7d  yolox_nano.onnx" | sha256sum -c -
 
 # Get model and labels
 RUN wget -qO cpu_model.tflite https://github.com/google-coral/test_data/raw/release-frogfish/ssdlite_mobiledet_coco_qat_postprocess.tflite
@@ -172,6 +221,7 @@ COPY --from=go2rtc /rootfs/ /
 COPY --from=tempio /rootfs/ /
 COPY --from=s6-overlay /rootfs/ /
 COPY --from=models /rootfs/ /
+COPY --from=detector /rootfs/ /
 COPY docker/main/rootfs/ /
 
 
@@ -341,7 +391,11 @@ FROM deps AS frigate
 
 WORKDIR /opt/frigate/
 COPY --from=rootfs / /
+COPY --from=onnxruntime-openvino /rootfs/ /
 ENV FRIGATE_IMAGE_VARIANT=standard
+# The detector's ONNX Runtime. It only exists on amd64; elsewhere the detector
+# uses the onnxruntime package's library instead.
+ENV ORT_DYLIB_PATH=/usr/local/lib/onnxruntime-openvino/libonnxruntime.so
 
 # Pre-compile bytecode so a read-only rootfs doesn't force re-parsing the
 # source tree on every boot (pip-installed packages are already compiled)
