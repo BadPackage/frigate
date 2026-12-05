@@ -1314,10 +1314,6 @@
         "version_check": {
             "label": "Sürüm kontrolü",
             "description": "Daha yeni bir Frigate sürümü var mı tespiti için dışa dönük kontrolü etkinleştir."
-        },
-        "analytics": {
-            "label": "Anonim analitikleri paylaş",
-            "description": "Frigate geliştiricilerinin neleri destekleyecekleri konusunda karar vermelerine yardımcı olmak için günde bir kez anonim kullanım raporu gönder. Bu özellik açılmadan hiçbir şey gönderilmez."
         }
     },
     "ui": {

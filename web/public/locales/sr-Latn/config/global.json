@@ -226,10 +226,6 @@
     "telemetry": {
         "label": "Telemetrija",
         "description": "Opcije sistemske telemetrije i statistike, uključujući praćenje GPU-a i mrežnog protoka.",
-        "analytics": {
-            "label": "Deli anonimnu analitiku",
-            "description": "Šalje jedan anoniman izveštaj o korišćenju dnevno kako bi se programerima Frigate-a pomoglo da odluče šta da podrže. Ništa se ne šalje dok je ovo isključeno."
-        },
         "network_interfaces": {
             "label": "Mrežni interfejsi",
             "description": "Lista prefiksa naziva mrežnih interfejsa koji se prate radi statistike protoka."

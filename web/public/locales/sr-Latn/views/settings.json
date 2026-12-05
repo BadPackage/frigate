@@ -71,11 +71,6 @@
     "regionGrid": "Mreža regiona",
     "enrichments": "Napredne funkcije"
   },
-  "analyticsPreview": {
-    "show": "Pregledaj izveštaj",
-    "desc": "Frigate šalje ovaj izveštaj jednom dnevno dok je deljenje uključeno. On nikada ne uključuje nazive kamera, zone, oznake ili adrese.",
-    "error": "Nije moguće kreirati predpregled"
-  },
   "documentTitle": {
     "default": "Podešavanja - Frigate",
     "authentication": "Podešavanja autentifikacije - Frigate",

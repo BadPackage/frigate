@@ -1306,10 +1306,6 @@
         "version_check": {
             "label": "Verificare versiune",
             "description": "Activează o verificare externă pentru a detecta dacă este disponibilă o versiune Frigate mai nouă."
-        },
-        "analytics": {
-            "label": "Partajează date analitice anonime",
-            "description": "Trimite un raport anonim de utilizare pe zi pentru a ajuta dezvoltatorii Frigate să decidă ce să susțină. Nu se trimite nimic până când aceasta nu este activată."
         }
     },
     "tls": {

@@ -2040,11 +2040,6 @@
     "cameras_one": "{{count}} kamera",
     "cameras_other": "{{count}} kameror"
   },
-  "analyticsPreview": {
-    "show": "Förhandsvisa rapporten",
-    "desc": "Frigate skickar den här rapporten en gång om dagen medan delning är aktiverad. Den innehåller aldrig kameranamnen, zoner, etiketter eller adresser.",
-    "error": "Det gick inte att skapa förhandsvisningen"
-  },
   "notificationTtl": {
     "immediate": "Omedelbar",
     "reliable": "Tillförlitlig"

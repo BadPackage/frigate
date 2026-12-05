@@ -2043,10 +2043,5 @@
   "notificationTtl": {
     "immediate": "Hemen",
     "reliable": "Sağlam"
-  },
-  "analyticsPreview": {
-    "show": "Raporun önizlemesini göster",
-    "desc": "Paylaşım açık olduğu sürece Frigate bu raporu günde bir kez gönderir. Rapor asla kamera adlarını, bölgeleri, etiketleri veya adresleri içermez.",
-    "error": "Önizleme oluşturulamadı"
   }
 }

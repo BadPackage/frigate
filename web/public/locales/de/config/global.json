@@ -593,10 +593,6 @@
         "version_check": {
             "label": "Versionscheck",
             "description": "Aktivieren Sie eine Outbound-Prüfung, um festzustellen, ob eine neuere Version von Frigate verfügbar ist."
-        },
-        "analytics": {
-            "description": "Sendet täglich einen anonymen Nutzungsbericht, damit die Frigate-Maintainer entscheiden können, was unterstützt werden soll. Es wird nichts gesendet, solange dies nicht aktiviert ist.",
-            "label": "Anonyme Statistiken teilen"
         }
     },
     "lpr": {

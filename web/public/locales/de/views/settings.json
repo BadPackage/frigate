@@ -2042,10 +2042,5 @@
   "notificationTtl": {
     "immediate": "Sofort",
     "reliable": "Zuverlässig"
-  },
-  "analyticsPreview": {
-    "show": "Vorschau des Berichts",
-    "desc": "Frigate sendet diesen Bericht einmal täglich, solange das Teilen aktiviert ist. Er enthält niemals Kameranamen, Zonen, Labels oder Adressen.",
-    "error": "Vorschau konnte nicht erstellt werden"
   }
 }

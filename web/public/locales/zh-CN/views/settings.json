@@ -1985,11 +1985,6 @@
     "overrideProfile": "本节被配置模板 {{profile}} 覆盖",
     "unsaved": "这一部分有未保存的更改"
   },
-  "analyticsPreview": {
-    "show": "预览报告",
-    "desc": "Frigate 在开启分享期间每天发送一次此报告。报告中绝不会包含摄像头名称、区域、标签或地址。",
-    "error": "无法生成预览"
-  },
   "notificationTtl": {
     "immediate": "立即",
     "reliable": "可靠"

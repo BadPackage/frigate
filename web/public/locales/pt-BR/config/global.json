@@ -1346,10 +1346,6 @@
         "version_check": {
             "description": "Habilita uma verificação externa para detectar se há uma versão mais recente do Frigate disponível.",
             "label": "Verificação de versão"
-        },
-        "analytics": {
-            "label": "Compartilhar análises anônimas",
-            "description": "Envie um relatório de uso anônimo por dia para ajudar os mantenedores do Frigate a decidir o que oferecer suporte. Nada é enviado enquanto essa opção estiver desativada."
         }
     },
     "tls": {

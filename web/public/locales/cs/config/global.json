@@ -1314,10 +1314,6 @@
         "version_check": {
             "label": "Kontrola verze",
             "description": "Povolit odchozí kontrolu dostupnosti novější verze Frigate."
-        },
-        "analytics": {
-            "label": "Sdílet anonymní statistiky používání",
-            "description": "Jednou denně odesílat anonymní zprávu o používání, která pomůže správcům projektu Frigate rozhodnout, co podporovat. Dokud tuto volbu nezapnete, nic se neodesílá."
         }
     },
     "tls": {

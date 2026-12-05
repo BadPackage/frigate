@@ -2070,10 +2070,5 @@
   "notificationTtl": {
     "immediate": "Immediat",
     "reliable": "Fiable"
-  },
-  "analyticsPreview": {
-    "show": "Vista prèvia de l'informe",
-    "desc": "Frigate envia aquest informe un cop al dia mentre es comparteix. Mai inclou noms de càmera, zones, etiquetes o adreces.",
-    "error": "No s'ha pogut construir la vista prèvia"
   }
 }

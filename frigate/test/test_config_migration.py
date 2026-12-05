@@ -13,6 +13,7 @@ from frigate.util.config import (
     CURRENT_CONFIG_VERSION,
     migrate_frigate_config,
     migrate_models,
+    remove_analytics,
     rename_hailo_detector,
 )
 
@@ -221,6 +222,26 @@ class TestRenameHailoDetector(unittest.TestCase):
         )
 
 
+class TestRemoveAnalytics(unittest.TestCase):
+    def test_the_analytics_key_is_dropped(self):
+        migrated = remove_analytics(
+            {"telemetry": {"analytics": False, "version_check": False}}
+        )
+
+        self.assertEqual(migrated["telemetry"], {"version_check": False})
+
+    def test_an_emptied_telemetry_section_is_dropped(self):
+        self.assertNotIn(
+            "telemetry", remove_analytics({"telemetry": {"analytics": True}})
+        )
+
+    def test_a_config_without_analytics_is_left_alone(self):
+        self.assertEqual(
+            remove_analytics({"telemetry": {"version_check": False}}),
+            {"telemetry": {"version_check": False}},
+        )
+
+
 class TestMigrateConfigFile(unittest.TestCase):
     """The full file migration, which is gated on shape as well as version."""
 
@@ -337,6 +358,19 @@ class TestMigrateConfigFile(unittest.TestCase):
         self.assertFalse(
             os.path.exists(os.path.join(self.temp_dir.name, "backup_config.yaml"))
         )
+
+    def test_analytics_is_removed_at_the_current_version(self):
+        migrated = self._migrate(
+            "mqtt:\n"
+            "  enabled: false\n"
+            "telemetry:\n"
+            "  analytics: false\n"
+            "  version_check: false\n"
+            "cameras: {}\n"
+            f"version: {CURRENT_CONFIG_VERSION}\n"
+        )
+
+        self.assertEqual(migrated["telemetry"], {"version_check": False})
 
     def test_a_legacy_hailo_detector_lands_on_the_hailo_key(self):
         # the detectors key is folded into models after the version chain has

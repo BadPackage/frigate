@@ -2065,11 +2065,6 @@
       "default": "Padrão"
     }
   },
-  "analyticsPreview": {
-    "show": "Visualizar o relatório",
-    "desc": "O Frigate envia este relatório uma vez por dia, enquanto o compartilhamento estiver ativado. Ele nunca inclui nomes de câmeras, zonas, rótulos ou endereços.",
-    "error": "Não foi possível gerar a prévia"
-  },
   "notificationTtl": {
     "reliable": "Confiável"
   }
