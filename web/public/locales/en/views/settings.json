@@ -1546,17 +1546,8 @@
       "selectPreset": "Select preset",
       "manualPlaceholder": "Enter FFmpeg arguments",
       "presetLabels": {
-        "preset-rpi-64-h264": "Raspberry Pi (H.264)",
-        "preset-rpi-64-h265": "Raspberry Pi (H.265)",
-        "preset-apple-silicon-h264": "Apple Silicon (H.264)",
-        "preset-apple-silicon-h265": "Apple Silicon (H.265)",
-        "preset-vaapi": "VAAPI (Intel/AMD GPU)",
-        "preset-intel-qsv-h264": "Intel QuickSync (H.264)",
-        "preset-intel-qsv-h265": "Intel QuickSync (H.265)",
+        "preset-vaapi": "VAAPI (AMD GPU)",
         "preset-nvidia": "NVIDIA GPU",
-        "preset-jetson-h264": "NVIDIA Jetson (H.264)",
-        "preset-jetson-h265": "NVIDIA Jetson (H.265)",
-        "preset-rkmpp": "Rockchip RKMPP",
         "preset-http-jpeg-generic": "HTTP JPEG (Generic)",
         "preset-http-mjpeg-generic": "HTTP MJPEG (Generic)",
         "preset-http-reolink": "HTTP - Reolink Cameras",
@@ -1866,7 +1857,6 @@
       "hardwareAuto": "Automatic (recommended)",
       "hardwareVaapi": "VAAPI",
       "hardwareCuda": "CUDA",
-      "hardwareV4l2m2m": "V4L2 M2M",
       "hardwareDxva2": "DXVA2",
       "hardwareVideotoolbox": "VideoToolbox",
       "addVideoCodec": "Add video codec",
@@ -1992,7 +1982,7 @@
     "faceRecognition": {
       "globalDisabled": "The face recognition enrichment must be enabled for face recognition features to function on this camera.",
       "personNotTracked": "Face recognition requires the 'person' object to be tracked. Enable 'person' in Objects for this camera.",
-      "modelSizeLarge": "The 'large' model requires a GPU or NPU for reasonable performance. Use 'small' on CPU-only systems."
+      "modelSizeLarge": "The 'large' model requires a GPU for reasonable performance. Use 'small' on CPU-only systems."
     },
     "lpr": {
       "globalDisabled": "The license plate recognition enrichment must be enabled for LPR features to function on this camera.",
@@ -2049,7 +2039,7 @@
       "unrecognized": "This model is configured for hardware that was not found on this system: {{devices}}",
       "description": "The hardware this model runs its detection on.",
       "detectorCountDescription": "How many detection processes to run on this hardware. More detectors keep up with more cameras, at the cost of extra device memory.",
-      "unitsDescription": "Each unit runs its own detection process. A unit that can't be shared, such as a Coral, can only be used by one model."
+      "unitsDescription": "Each unit runs its own detection process. A unit that can't be shared can only be used by one model."
     }
   }
 }

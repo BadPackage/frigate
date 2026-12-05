@@ -1298,17 +1298,9 @@
                 "label": "Statistiky AMD GPU",
                 "description": "Povolit sběr statistik AMD GPU, pokud je AMD GPU přítomno."
             },
-            "intel_gpu_stats": {
-                "label": "Statistiky Intel GPU",
-                "description": "Povolit sběr statistik Intel GPU, pokud je Intel GPU přítomno."
-            },
             "network_bandwidth": {
                 "label": "Síťová přenosová rychlost",
                 "description": "Povolit sledování síťové přenosové rychlosti procesů FFmpeg kamer a detektorů (vyžaduje oprávnění capabilities)."
-            },
-            "intel_gpu_device": {
-                "label": "Zařízení Intel GPU",
-                "description": "Adresa sběrnice PCI nebo cesta k zařízení DRM (např. /dev/dri/card1) pro přiřazení statistik Intel GPU konkrétnímu zařízení, pokud je jich přítomno více."
             }
         },
         "version_check": {
@@ -1349,7 +1341,7 @@
         },
         "devices": {
             "label": "Hardware pro detekci",
-            "description": "Hardware, na kterém model běží, ve tvaru '<detector>' nebo '<detector>:<device>' (například 'edgetpu:pci:0' nebo 'openvino:GPU'). Vícenásobné uvedení stejného zařízení na něm spustí další procesy inference."
+            "description": "Hardware, na kterém model běží, ve tvaru '<detector>' nebo '<detector>:<device>' (například 'onnx:0' nebo 'openvino:CPU'). Vícenásobné uvedení stejného zařízení na něm spustí další procesy inference."
         },
         "path": {
             "label": "Cesta k vlastnímu modelu detekce objektů"

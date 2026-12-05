@@ -1290,17 +1290,9 @@
                 "label": "Statistici GPU AMD",
                 "description": "Activează colectarea statisticilor pentru GPU AMD, dacă acesta este prezent."
             },
-            "intel_gpu_stats": {
-                "label": "Statistici GPU Intel",
-                "description": "Activează colectarea statisticilor pentru GPU Intel, dacă acesta este prezent."
-            },
             "network_bandwidth": {
                 "label": "Lățime de bandă rețea",
                 "description": "Activează monitorizarea lățimii de bandă a rețelei pe proces pentru procesele ffmpeg ale camerelor și detectoare (necesită capabilități)."
-            },
-            "intel_gpu_device": {
-                "label": "Dispozitiv GPU Intel",
-                "description": "Adresa magistralei PCI sau calea dispozitivului DRM (ex./dev/dri/card1) folosită pentru a fixa statisticile GPU Intel la un anumit dispozitiv când sunt prezente mai multe."
             }
         },
         "version_check": {
@@ -1513,7 +1505,7 @@
         },
         "devices": {
             "label": "Hardware de detecție",
-            "description": "Hardware-ul pe care rulează acest model, sub forma '<detector>' sau '<detector>:<device>' (de exemplu 'edgetpu:pci:0' sau 'openvino:GPU'). Listarea aceluiași dispozitiv de mai multe ori rulează procese de inferență suplimentare pe acesta."
+            "description": "Hardware-ul pe care rulează acest model, sub forma '<detector>' sau '<detector>:<device>' (de exemplu 'onnx:0' sau 'openvino:CPU'). Listarea aceluiași dispozitiv de mai multe ori rulează procese de inferență suplimentare pe acesta."
         },
         "path": {
             "label": "Calea către modelul personalizat al detectorului de obiecte"

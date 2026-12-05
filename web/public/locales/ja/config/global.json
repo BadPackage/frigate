@@ -321,17 +321,9 @@
                 "label": "AMD GPU 統計",
                 "description": "AMD GPU が存在する場合、AMD GPU 統計の収集を有効にします。"
             },
-            "intel_gpu_stats": {
-                "label": "Intel GPU 統計",
-                "description": "Intel GPU が存在する場合、Intel GPU 統計の収集を有効にします。"
-            },
             "network_bandwidth": {
                 "label": "ネットワーク帯域",
                 "description": "カメラの ffmpeg プロセスと検出器のプロセスごとのネットワーク帯域監視を有効にします（capabilities が必要）。"
-            },
-            "intel_gpu_device": {
-                "label": "Intel GPU デバイス",
-                "description": "複数の Intel GPU が存在する場合、特定のデバイスに統計を絞り込むための PCI バスアドレスまたは DRM デバイスパス（例: /dev/dri/card1）。"
             }
         },
         "version_check": {

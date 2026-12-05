@@ -41,7 +41,6 @@
       "memoryUsage": "偵測器記憶體使用量",
       "title": "偵測器",
       "cpuUsage": "偵測器 CPU 使用率",
-      "temperature": "偵測器溫度",
       "cpuUsageInformation": "CPU 用於準備偵測模型的輸入同輸出數據。此數值不計算推理運算，即使使用 GPU 或加速器也是一樣。"
     },
     "hardwareInfo": {
@@ -71,13 +70,10 @@
         }
       },
       "title": "硬件資訊",
-      "npuUsage": "NPU 使用率",
       "gpuMemory": "GPU 記憶體",
       "gpuEncoder": "GPU 編碼器",
       "gpuDecoder": "GPU 解碼器",
-      "npuMemory": "NPU 記憶體",
-      "gpuTemperature": "GPU 溫度",
-      "npuTemperature": "NPU 溫度"
+      "gpuTemperature": "GPU 溫度"
     },
     "otherProcesses": {
       "title": "其他程序",

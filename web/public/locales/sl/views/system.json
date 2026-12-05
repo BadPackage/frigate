@@ -90,7 +90,6 @@
   },
   "general": {
     "hardwareInfo": {
-      "npuMemory": "NPU pomnilnik",
       "title": "Strojna oprema",
       "gpuUsage": "Uporaba GPU",
       "gpuMemory": "GPU pomnilnik",
@@ -120,15 +119,12 @@
           "success": "Informacije o GPU kopirane v odložišče"
         }
       },
-      "npuUsage": "Uporaba NPU",
-      "gpuTemperature": "Temperatura GPU",
-      "npuTemperature": "Temperatura NPU"
+      "gpuTemperature": "Temperatura GPU"
     },
     "title": "Splošno",
     "detector": {
       "title": "Detektorji",
       "inferenceSpeed": "Hitrost sklepanja detektorja",
-      "temperature": "Temperatura detektorja",
       "cpuUsage": "Poraba procesorja detektorja",
       "memoryUsage": "Poraba pomnilnika detektorja",
       "cpuUsageInformation": "Procesor, uporabljen za pripravo vhodnih in izhodnih podatkov v/iz modelov za zaznavanje. Ta vrednost ne meri uporabe sklepanja (inference), tudi če uporabljaš GPU ali pospeševalnik."

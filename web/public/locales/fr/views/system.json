@@ -70,7 +70,6 @@
       "inferenceSpeed": "Vitesse d'inférence du détecteur",
       "cpuUsage": "Utilisation CPU du détecteur",
       "memoryUsage": "Utilisation mémoire du détecteur",
-      "temperature": "Température du détecteur",
       "cpuUsageInformation": "Utilisation CPU pour préparer les données en entrée et en sortie des modèles de détection. Cette valeur ne mesure pas l'utilisation de l'inférence, même si un GPU ou un accélérateur est utilisé."
     },
     "hardwareInfo": {
@@ -103,11 +102,7 @@
           "label": "Fermer les informations du GPU"
         }
       },
-      "npuUsage": "Utilisation NPU",
-      "npuMemory": "Mémoire NPU",
-      "gpuTemperature": "Température du GPU",
-      "npuTemperature": "Température du NPU",
-      "gpuCompute": "Calcul GPU / Encodage"
+      "gpuTemperature": "Température du GPU"
     },
     "otherProcesses": {
       "title": "Autres processus",

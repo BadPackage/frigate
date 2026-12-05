@@ -103,7 +103,6 @@
       "inferenceSpeed": "Érzékelők Inferencia Sebessége",
       "cpuUsage": "Érzékelő CPU Kihasználtság",
       "memoryUsage": "Érzékelő Memória Kihasználtság",
-      "temperature": "Érzékelő Hőmérséklete",
       "cpuUsageInformation": "A detektálási modellekbe érkező és onnan távozó bemeneti és kimeneti adatok előkészítéséhez használt CPU. Ez az érték nem méri a következtetési kihasználtságot, még GPU vagy gyorsító használata esetén sem."
     },
     "hardwareInfo": {
@@ -135,9 +134,7 @@
         }
       },
       "gpuEncoder": "GPU Enkóder",
-      "gpuDecoder": "GPU Dekóder",
-      "npuUsage": "NPU Kihasználtság",
-      "npuMemory": "NPU Memória"
+      "gpuDecoder": "GPU Dekóder"
     },
     "otherProcesses": {
       "processMemoryUsage": "Folyamat Memória Kihasználtság",

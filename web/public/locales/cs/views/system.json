@@ -121,7 +121,6 @@
   },
   "general": {
     "detector": {
-      "temperature": "Teplota detektoru",
       "title": "Detektory",
       "inferenceSpeed": "Rychlost inference detektoru",
       "memoryUsage": "Využití paměti detektorem",
@@ -154,15 +153,11 @@
           "label": "Zavřít informace o GPU"
         }
       },
-      "npuUsage": "Využití NPU",
-      "npuMemory": "Paměť NPU",
       "gpuUsage": "Využití GPU",
       "gpuMemory": "Paměť GPU",
       "gpuEncoder": "GPU kodér",
       "gpuDecoder": "GPU Dekodér",
-      "gpuCompute": "Výpočty / kódování GPU",
-      "gpuTemperature": "Teplota GPU",
-      "npuTemperature": "Teplota NPU"
+      "gpuTemperature": "Teplota GPU"
     },
     "otherProcesses": {
       "title": "Ostatní procesy",

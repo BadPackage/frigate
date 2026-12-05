@@ -8838,12 +8838,12 @@ components:
           type: string
           title: Device string
           description: The value to put in a model's devices list, for example 
-            'edgetpu:pci:1'.
+            'onnx:0'.
         label:
           type: string
           title: Unit label
           description: How to identify this unit among others of the same kind, 
-            for example 'PCIe 1'.
+            for example 'GPU 1'.
       type: object
       required:
         - device

@@ -652,7 +652,6 @@ export interface FrigateConfig {
     network_interfaces: string[];
     stats: {
       amd_gpu_stats: boolean;
-      intel_gpu_stats: boolean;
       network_bandwidth: boolean;
     };
     version_check: boolean;

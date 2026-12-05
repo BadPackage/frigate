@@ -40,7 +40,6 @@
     "detector": {
       "title": "Detektori",
       "inferenceSpeed": "Brzina inferencije detektora",
-      "temperature": "Temperatura detektora",
       "cpuUsage": "Upotreba CPU-a detektora",
       "cpuUsageInformation": "CPU korišten za pripremu ulaznih i izlaznih podataka za/od modela detekcije. Ova vrijednost ne mjeri korištenje za inferenciju, čak ni ako se koristi GPU ili akcelerator.",
       "memoryUsage": "Upotreba memorije detektora"
@@ -74,9 +73,7 @@
         "toast": {
           "success": "Informacije o GPU-u kopirane u međuspremnik"
         }
-      },
-      "npuUsage": "Upotreba NPU-a",
-      "npuMemory": "Memorija NPU-a"
+      }
     },
     "otherProcesses": {
       "title": "Ostali Procesi",

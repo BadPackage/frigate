@@ -83,16 +83,12 @@
       "title": "معلومات الاجهزة المادية",
       "gpuUsage": "مقدار استخدام GPU",
       "gpuMemory": "ذاكرة GPU",
-      "gpuTemperature": "درجة حرارة الـ GPU",
-      "npuUsage": "معلومات وحدة معالجة الشبكة",
-      "npuMemory": "استخدام وحدة المعالجة العصبية",
-      "npuTemperature": "درجة حرارة الـ NPU"
+      "gpuTemperature": "درجة حرارة الـ GPU"
     },
     "title": "لمحة عامة",
     "detector": {
       "title": "أجهزة الكشف",
       "inferenceSpeed": "سرعة استنتاج الكاشف",
-      "temperature": "درجة حرارة الكاشف",
       "cpuUsage": "كشف استخدام CPU",
       "memoryUsage": "كشف استخدام الذاكرة",
       "cpuUsageInformation": "المعالج المستخدم في تجهيز بيانات الإدخال والإخراج من وإلى نماذج الكشف. هذه القيمة لا تقيس استهلاك الاستنتاج (Inference)، حتى عند استخدام معالج رسومي (GPU) أو مسرع."

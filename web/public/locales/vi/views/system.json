@@ -12,8 +12,6 @@
   },
   "general": {
     "hardwareInfo": {
-      "npuUsage": "Mức sử dụng NPU",
-      "npuMemory": "Bộ nhớ NPU",
       "gpuInfo": {
         "vainfoOutput": {
           "title": "Đầu ra Vainfo",
@@ -50,7 +48,6 @@
       "title": "Các Tiến trình Khác"
     },
     "detector": {
-      "temperature": "Nhiệt độ Bộ phát hiện",
       "memoryUsage": "Mức sử dụng Bộ nhớ của Bộ phát hiện",
       "title": "Bộ phát hiện",
       "inferenceSpeed": "Tốc độ Suy luận của Bộ phát hiện",

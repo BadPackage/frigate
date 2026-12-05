@@ -68,7 +68,6 @@
     "detector": {
       "title": "Detektori",
       "inferenceSpeed": "Brzina zaključivanja detektora",
-      "temperature": "Temperatura detektora",
       "cpuUsage": "Korištenje CPU detektora",
       "cpuUsageInformation": "CPU korištena za pripremu ulaznih i izlaznih podataka za/iz modela detekcije. Ova vrijednost ne mjeri korištenje zaključivanja, čak i ako se koristi GPU ili ubrzivač.",
       "memoryUsage": "Korištenje memorije detektora"
@@ -78,7 +77,6 @@
       "gpuUsage": "Korištenje GPU",
       "gpuMemory": "Memorija GPU",
       "gpuEncoder": "Kodiralo GPU",
-      "gpuCompute": "GPU Izračunavanje / Kodiranje",
       "gpuDecoder": "Dekodiranje GPU",
       "gpuTemperature": "Temperatura GPU",
       "gpuInfo": {
@@ -104,10 +102,7 @@
         "toast": {
           "success": "Kopirano informacije GPU u međuspremnik"
         }
-      },
-      "npuUsage": "Korišćenje NPU",
-      "npuMemory": "Memorija NPU",
-      "npuTemperature": "Temperatura NPU"
+      }
     },
     "otherProcesses": {
       "title": "Drugi procesi",

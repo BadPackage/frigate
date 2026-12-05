@@ -1194,17 +1194,9 @@
                 "label": "Statystyki AMD GPU",
                 "description": "Włącz zbieranie statystyk karty graficznej AMD."
             },
-            "intel_gpu_stats": {
-                "label": "Statystyki Intel GPU",
-                "description": "Włącz zbieranie statystyk układu graficznego Intel."
-            },
             "network_bandwidth": {
                 "label": "Przepustowość sieci",
                 "description": "Włącz monitorowanie przepustowości sieci dla poszczególnych procesów FFmpeg kamer oraz detektorów (wymaga odpowiednich uprawnień capabilities)."
-            },
-            "intel_gpu_device": {
-                "label": "Urządzenie Intel GPU",
-                "description": "Adres magistrali PCI lub ścieżka urządzenia DRM (np. /dev/dri/card1) używane do przypisania statystyk Intel GPU do konkretnego urządzenia, gdy występuje ich kilka."
             }
         },
         "version_check": {

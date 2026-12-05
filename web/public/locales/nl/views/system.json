@@ -65,7 +65,6 @@
       "cpuUsage": "Detector CPU-verbruik",
       "memoryUsage": "Detector Geheugen Gebruik",
       "inferenceSpeed": "Detector Interferentie Snelheid",
-      "temperature": "Detectortemperatuur",
       "cpuUsageInformation": "CPU-gebruik bij het voorbereiden van in en uitvoer van gegevens voor detectiemodellen. Deze waarde geeft geen inferentie gebruik weer, ook niet wanneer een GPU of accelerator wordt gebruikt."
     },
     "hardwareInfo": {
@@ -98,8 +97,6 @@
       "gpuDecoder": "GPU Decodeerder",
       "gpuEncoder": "GPU Encodeerder",
       "gpuMemory": "GPU-geheugen",
-      "npuUsage": "NPU-gebruik",
-      "npuMemory": "NPU-geheugen",
       "gpuTemperature": "GPU Temperatuur"
     },
     "otherProcesses": {

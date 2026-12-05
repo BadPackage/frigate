@@ -66,13 +66,7 @@ test.describe("setup wizard hardware @high @mobile", () => {
         recommended: "vaapi",
         available: [
           { key: "vaapi", presets: { any: "preset-vaapi" } },
-          {
-            key: "intel-qsv",
-            presets: {
-              h264: "preset-intel-qsv-h264",
-              h265: "preset-intel-qsv-h265",
-            },
-          },
+          { key: "nvidia", presets: { any: "preset-nvidia" } },
         ],
       },
     });
@@ -81,24 +75,24 @@ test.describe("setup wizard hardware @high @mobile", () => {
     await frigateApp.gotoAndWait("/", "text=Welcome to Frigate");
     await gotoDetectorStep(page);
 
-    // the default hardware mock reports two Corals, an Intel GPU, and the CPU
+    // the default hardware mock reports two NVIDIA GPUs and the CPU, and the
+    // GPUs need a model, so pick the CPU to get a config written
     await expect(
-      page.getByRole("radio", { name: /Coral EdgeTPU \(PCIe\) \(2\)/ }),
+      page.getByRole("radio", { name: /NVIDIA GPU \(2\)/ }),
     ).toBeChecked();
     await expect(page.getByText("Recommended")).toBeVisible();
+    await page.getByRole("radio", { name: /^CPU/ }).click();
 
     await page.getByRole("button", { name: "Next" }).click();
 
     await expect(page.getByText("Hardware Acceleration")).toBeVisible();
 
     const detectorSave = saves.find((save) => save.config_data?.models);
-    expect(detectorSave?.config_data?.models).toEqual([
-      { devices: ["edgetpu:pci:0"] },
-    ]);
+    expect(detectorSave?.config_data?.models).toEqual([{ devices: ["cpu"] }]);
     expect(detectorSave?.config_data?.detect).toEqual({ enabled: true });
 
     // VAAPI decodes any codec, so one global value covers every camera
-    await expect(page.getByText("Will use VAAPI (Intel/AMD)")).toBeVisible();
+    await expect(page.getByText("Will use VAAPI (AMD)")).toBeVisible();
     await page.getByRole("button", { name: "Next" }).click();
 
     await expect
@@ -182,61 +176,17 @@ test.describe("setup wizard hardware @high @mobile", () => {
       .click();
     await expect(page.getByText("Hardware Acceleration")).toBeVisible();
 
-    // an NVIDIA box has no business being offered Rockchip or Pi decoding
+    // an NVIDIA box has no business being offered VAAPI decoding
     await expect(
       page.getByRole("radio", { name: "CUDA (NVIDIA)" }),
     ).toBeVisible();
-    await expect(
-      page.getByRole("radio", { name: /Raspberry Pi/ }),
-    ).toBeHidden();
-    await expect(page.getByRole("radio", { name: /Rockchip/ })).toBeHidden();
+    await expect(page.getByRole("radio", { name: /VAAPI/ })).toBeHidden();
 
     // Auto and None are always available
     await expect(page.getByRole("radio", { name: "Auto" })).toBeVisible();
     await expect(
       page.getByRole("radio", { name: "None (software decoding)" }),
     ).toBeVisible();
-  });
-
-  test("a codec specific family falls back to h264 with no cameras", async ({
-    frigateApp,
-    page,
-  }) => {
-    await installFirstRun(frigateApp, page, {
-      hwaccel: {
-        recommended: "jetson",
-        available: [
-          {
-            key: "jetson",
-            presets: {
-              h264: "preset-jetson-h264",
-              h265: "preset-jetson-h265",
-            },
-          },
-        ],
-      },
-    });
-    const saves = await captureSaves(page);
-
-    await frigateApp.gotoAndWait("/", "text=Welcome to Frigate");
-    await gotoDetectorStep(page);
-    await page.getByRole("button", { name: "Next" }).click();
-    await expect(page.getByText("Hardware Acceleration")).toBeVisible();
-
-    await expect(
-      page.getByRole("radio", { name: "NVIDIA Jetson" }),
-    ).toBeVisible();
-    await page.getByRole("button", { name: "Next" }).click();
-
-    // no camera was added, so there is no codec to match
-    await expect
-      .poll(
-        () =>
-          saves.find((save) => save.config_data?.ffmpeg)?.config_data?.ffmpeg,
-      )
-      .toEqual({
-        hwaccel_args: "preset-jetson-h264",
-      });
   });
 
   test("None writes an explicit empty hwaccel list", async ({
@@ -248,7 +198,10 @@ test.describe("setup wizard hardware @high @mobile", () => {
 
     await frigateApp.gotoAndWait("/", "text=Welcome to Frigate");
     await gotoDetectorStep(page);
-    await page.getByRole("button", { name: "Next" }).click();
+    // the default mock recommends an NVIDIA GPU, which needs a model first
+    await page
+      .getByRole("button", { name: "Continue without detection" })
+      .click();
     await expect(page.getByText("Hardware Acceleration")).toBeVisible();
 
     await page.getByRole("radio", { name: "None (software decoding)" }).click();

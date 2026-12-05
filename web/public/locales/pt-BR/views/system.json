@@ -69,7 +69,6 @@
     "detector": {
       "title": "Detectores",
       "inferenceSpeed": "Velocidade de Inferência do Detector",
-      "temperature": "Detector Temperatura",
       "cpuUsage": "Utilização de CPU de Detecção",
       "memoryUsage": "Utilização de Memória do Detector",
       "cpuUsageInformation": "CPU utilizado para preparar os dados de entrada e saída de/para os modelos de detecção. Esse valor não mede a utilização da inferência, mesmo se estiver usando um GPU ou acelerador."
@@ -104,11 +103,7 @@
           "success": "Informações da GPU copiadas para a área de transferência"
         }
       },
-      "npuUsage": "Uso da NPU",
-      "npuMemory": "Memória da NPU",
-      "gpuTemperature": "Temperatura da GPU",
-      "npuTemperature": "Temperatura da NPU",
-      "gpuCompute": "Computação / codificação da GPU"
+      "gpuTemperature": "Temperatura da GPU"
     },
     "otherProcesses": {
       "title": "Outros processos",

@@ -1,5 +1,5 @@
 import useSWR from "swr";
-import { FrigateStats, GpuInfo, GpuStats } from "@/types/stats";
+import { FrigateStats, GpuInfo } from "@/types/stats";
 import { startTransition, useEffect, useMemo, useState } from "react";
 import { useFrigateStats } from "@/api/ws";
 import {
@@ -43,7 +43,7 @@ export default function GeneralMetrics({
     [
       "stats/history",
       {
-        keys: "detectors.inference_speed,detectors.temperature,detectors.cpu,detectors.mem,gpu_usages,npu_usages,processes.cpu,processes.mem,service.last_updated",
+        keys: "detectors.inference_speed,detectors.cpu,detectors.mem,gpu_usages,processes.cpu,processes.mem,service.last_updated",
       },
     ],
     {
@@ -100,7 +100,7 @@ export default function GeneralMetrics({
     Object.values(statsHistory[0]?.gpu_usages ?? {}).forEach((stats) => {
       if (stats.vendor === "nvidia") {
         nvCount += 1;
-      } else if (stats.vendor === "intel" || stats.vendor === "amd") {
+      } else if (stats.vendor === "amd") {
         vaCount += 1;
       }
     });
@@ -140,46 +140,6 @@ export default function GeneralMetrics({
       });
     });
     return Object.values(series);
-  }, [statsHistory]);
-
-  const detTempSeries = useMemo(() => {
-    if (!statsHistory) {
-      return undefined;
-    }
-
-    const series: {
-      [key: string]: { name: string; data: { x: number; y: number }[] };
-    } = {};
-
-    statsHistory.forEach((stats, statsIdx) => {
-      if (!stats) {
-        return;
-      }
-
-      Object.entries(stats.detectors).forEach(([key, detectorStats]) => {
-        if (detectorStats.temperature === undefined) {
-          return;
-        }
-
-        if (!(key in series)) {
-          series[key] = {
-            name: key,
-            data: [],
-          };
-        }
-
-        series[key].data.push({
-          x: statsIdx + 1,
-          y: Math.round(detectorStats.temperature),
-        });
-      });
-    });
-
-    if (Object.keys(series).length > 0) {
-      return Object.values(series);
-    }
-
-    return undefined;
   }, [statsHistory]);
 
   const detCpuSeries = useMemo(() => {
@@ -285,18 +245,6 @@ export default function GeneralMetrics({
       return [];
     }
 
-    // Intel doesn't expose VRAM usage, so hide the memory section
-    // entirely when every reporting GPU is Intel.
-    const firstEntries: GpuStats[] = Object.values(
-      statsHistory[0]?.gpu_usages ?? {},
-    );
-    if (
-      firstEntries.length > 0 &&
-      firstEntries.every((s) => s.vendor === "intel")
-    ) {
-      return undefined;
-    }
-
     const series: {
       [key: string]: { name: string; data: { x: number; y: string }[] };
     } = {};
@@ -308,10 +256,6 @@ export default function GeneralMetrics({
       }
 
       Object.entries(stats.gpu_usages || {}).forEach(([key, stats]) => {
-        if (stats.vendor === "intel") {
-          return;
-        }
-
         if (!(key in series)) {
           series[key] = { name: key, data: [] };
         }
@@ -353,43 +297,6 @@ export default function GeneralMetrics({
         if (stats.enc) {
           hasValidGpu = true;
           series[key].data.push({ x: statsIdx + 1, y: stats.enc.slice(0, -1) });
-        }
-      });
-    });
-
-    if (!hasValidGpu) {
-      return [];
-    }
-
-    return Object.keys(series).length > 0 ? Object.values(series) : undefined;
-  }, [statsHistory]);
-
-  const gpuComputeSeries = useMemo(() => {
-    if (!statsHistory) {
-      return [];
-    }
-
-    const series: {
-      [key: string]: { name: string; data: { x: number; y: string }[] };
-    } = {};
-    let hasValidGpu = false;
-
-    statsHistory.forEach((stats, statsIdx) => {
-      if (!stats) {
-        return;
-      }
-
-      Object.entries(stats.gpu_usages || {}).forEach(([key, stats]) => {
-        if (!(key in series)) {
-          series[key] = { name: key, data: [] };
-        }
-
-        if (stats.compute) {
-          hasValidGpu = true;
-          series[key].data.push({
-            x: statsIdx + 1,
-            y: stats.compute.slice(0, -1),
-          });
         }
       });
     });
@@ -469,76 +376,6 @@ export default function GeneralMetrics({
     return Object.keys(series).length > 0 ? Object.values(series) : undefined;
   }, [statsHistory]);
 
-  // npu stats
-
-  const npuSeries = useMemo(() => {
-    if (!statsHistory) {
-      return [];
-    }
-
-    const series: {
-      [key: string]: { name: string; data: { x: number; y: number }[] };
-    } = {};
-    let hasValidNpu = false;
-
-    statsHistory.forEach((stats, statsIdx) => {
-      if (!stats) {
-        return;
-      }
-
-      Object.entries(stats.npu_usages || {}).forEach(([key, stats]) => {
-        if (!(key in series)) {
-          series[key] = { name: key, data: [] };
-        }
-
-        if (stats?.npu) {
-          hasValidNpu = true;
-          series[key].data.push({ x: statsIdx + 1, y: stats.npu });
-        }
-      });
-    });
-
-    if (!hasValidNpu) {
-      return [];
-    }
-
-    return Object.keys(series).length > 0 ? Object.values(series) : [];
-  }, [statsHistory]);
-
-  const npuTempSeries = useMemo(() => {
-    if (!statsHistory) {
-      return [];
-    }
-
-    const series: {
-      [key: string]: { name: string; data: { x: number; y: number }[] };
-    } = {};
-    let hasValidNpu = false;
-
-    statsHistory.forEach((stats, statsIdx) => {
-      if (!stats) {
-        return;
-      }
-
-      Object.entries(stats.npu_usages || {}).forEach(([key, stats]) => {
-        if (!(key in series)) {
-          series[key] = { name: key, data: [] };
-        }
-
-        if (stats?.temp !== undefined) {
-          hasValidNpu = true;
-          series[key].data.push({ x: statsIdx + 1, y: stats.temp });
-        }
-      });
-    });
-
-    if (!hasValidNpu) {
-      return [];
-    }
-
-    return Object.keys(series).length > 0 ? Object.values(series) : undefined;
-  }, [statsHistory]);
-
   // Number of cards the hardware grid renders. Which ones appear depends on
   // the vendor, so the column count follows the count rather than assuming a
   // fixed set is present.
@@ -547,42 +384,16 @@ export default function GeneralMetrics({
       return 0;
     }
 
-    const hasNpu = statsHistory[0].npu_usages != undefined;
-
     return (
       1 + // gpu usage always renders alongside gpu_usages
       (gpuMemSeries ? 1 : 0) +
       (gpuEncSeries?.length ? 1 : 0) +
-      (gpuComputeSeries?.length ? 1 : 0) +
       (gpuDecSeries?.length ? 1 : 0) +
-      (gpuTempSeries?.length ? 1 : 0) +
-      (hasNpu ? 1 : 0) +
-      (hasNpu && npuTempSeries?.length ? 1 : 0)
+      (gpuTempSeries?.length ? 1 : 0)
     );
-  }, [
-    statsHistory,
-    gpuMemSeries,
-    gpuEncSeries,
-    gpuComputeSeries,
-    gpuDecSeries,
-    gpuTempSeries,
-    npuTempSeries,
-  ]);
+  }, [statsHistory, gpuMemSeries, gpuEncSeries, gpuDecSeries, gpuTempSeries]);
 
   // other processes stats
-
-  const hardwareType = useMemo(() => {
-    const hasGpu = gpuSeries.length > 0;
-    const hasNpu = npuSeries.length > 0;
-
-    if (hasGpu && !hasNpu) {
-      return "GPUs";
-    } else if (!hasGpu && hasNpu) {
-      return "NPUs";
-    } else {
-      return "GPUs / NPUs";
-    }
-  }, [gpuSeries, npuSeries]);
 
   const otherProcessCpuSeries = useMemo(() => {
     if (!statsHistory) {
@@ -662,12 +473,7 @@ export default function GeneralMetrics({
         <div className="text-sm font-medium text-muted-foreground">
           {t("general.detector.title")}
         </div>
-        <div
-          className={cn(
-            "mt-4 grid w-full grid-cols-1 gap-2 sm:grid-cols-3",
-            detTempSeries && "sm:grid-cols-4",
-          )}
-        >
+        <div className="mt-4 grid w-full grid-cols-1 gap-2 sm:grid-cols-3">
           {statsHistory.length != 0 ? (
             <div className="rounded-lg bg-background_alt p-2.5 md:rounded-2xl">
               <div className="mb-5">{t("general.detector.inferenceSpeed")}</div>
@@ -686,29 +492,6 @@ export default function GeneralMetrics({
             </div>
           ) : (
             <Skeleton className="aspect-video w-full rounded-lg md:rounded-2xl" />
-          )}
-          {statsHistory.length != 0 && (
-            <>
-              {detTempSeries && (
-                <div className="rounded-lg bg-background_alt p-2.5 md:rounded-2xl">
-                  <div className="mb-5">
-                    {t("general.detector.temperature")}
-                  </div>
-                  {detTempSeries.map((series) => (
-                    <ThresholdBarGraph
-                      key={series.name}
-                      graphId={`${series.name}-temp`}
-                      name={series.name}
-                      unit="°C"
-                      threshold={DetectorTempThreshold}
-                      updateTimes={updateTimes}
-                      data={[series]}
-                      isActive={isActive}
-                    />
-                  ))}
-                </div>
-              )}
-            </>
           )}
           {statsHistory.length != 0 ? (
             <div className="rounded-lg bg-background_alt p-2.5 md:rounded-2xl">
@@ -770,13 +553,11 @@ export default function GeneralMetrics({
           )}
         </div>
 
-        {(statsHistory.length == 0 ||
-          gpuSeries.length > 0 ||
-          npuSeries.length > 0) && (
+        {(statsHistory.length == 0 || gpuSeries.length > 0) && (
           <>
             <div className="mt-4 flex items-center justify-between">
               <div className="text-sm font-medium text-muted-foreground">
-                {hardwareType}
+                {t("general.hardwareInfo.gpus")}
               </div>
               {canGetGpuInfo && (
                 <Button
@@ -872,31 +653,6 @@ export default function GeneralMetrics({
                   )}
                   {statsHistory.length != 0 ? (
                     <>
-                      {gpuComputeSeries && gpuComputeSeries?.length != 0 && (
-                        <div className="rounded-lg bg-background_alt p-2.5 md:rounded-2xl">
-                          <div className="mb-5">
-                            {t("general.hardwareInfo.gpuCompute")}
-                          </div>
-                          {gpuComputeSeries.map((series) => (
-                            <ThresholdBarGraph
-                              key={series.name}
-                              graphId={`${series.name}-compute`}
-                              unit="%"
-                              name={series.name}
-                              threshold={GPUMemThreshold}
-                              updateTimes={updateTimes}
-                              data={[series]}
-                              isActive={isActive}
-                            />
-                          ))}
-                        </div>
-                      )}
-                    </>
-                  ) : (
-                    <Skeleton className="aspect-video w-full" />
-                  )}
-                  {statsHistory.length != 0 ? (
-                    <>
                       {gpuDecSeries && gpuDecSeries?.length != 0 && (
                         <div className="rounded-lg bg-background_alt p-2.5 md:rounded-2xl">
                           <div className="mb-5">
@@ -944,57 +700,6 @@ export default function GeneralMetrics({
                     </>
                   ) : (
                     <Skeleton className="aspect-video w-full" />
-                  )}
-
-                  {statsHistory[0]?.npu_usages && (
-                    <>
-                      {statsHistory.length != 0 ? (
-                        <div className="rounded-lg bg-background_alt p-2.5 md:rounded-2xl">
-                          <div className="mb-5">
-                            {t("general.hardwareInfo.npuUsage")}
-                          </div>
-                          {npuSeries.map((series) => (
-                            <ThresholdBarGraph
-                              key={series.name}
-                              graphId={`${series.name}-npu`}
-                              name={series.name}
-                              unit="%"
-                              threshold={GPUUsageThreshold}
-                              updateTimes={updateTimes}
-                              data={[series]}
-                              isActive={isActive}
-                            />
-                          ))}
-                        </div>
-                      ) : (
-                        <Skeleton className="aspect-video w-full" />
-                      )}
-                      {statsHistory.length != 0 ? (
-                        <>
-                          {npuTempSeries && npuTempSeries?.length != 0 && (
-                            <div className="rounded-lg bg-background_alt p-2.5 md:rounded-2xl">
-                              <div className="mb-5">
-                                {t("general.hardwareInfo.npuTemperature")}
-                              </div>
-                              {npuTempSeries.map((series) => (
-                                <ThresholdBarGraph
-                                  key={series.name}
-                                  graphId={`${series.name}-temp`}
-                                  name={series.name}
-                                  unit="°C"
-                                  threshold={DetectorTempThreshold}
-                                  updateTimes={updateTimes}
-                                  data={[series]}
-                                  isActive={isActive}
-                                />
-                              ))}
-                            </div>
-                          )}
-                        </>
-                      ) : (
-                        <Skeleton className="aspect-video w-full" />
-                      )}
-                    </>
                   )}
                 </>
               )}
