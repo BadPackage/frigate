@@ -62,6 +62,11 @@ impl WebRtc {
 
         for candidate in extra {
             if let Some(stun_port) = candidate.strip_prefix("stun:") {
+                if stun_server.is_empty() {
+                    warning!("Ignoring WebRTC candidate {candidate}: no STUN server is set");
+                    continue;
+                }
+
                 let port: u16 = stun_port.parse().unwrap_or(port);
                 match public_address(stun_server).await {
                     Ok(ip) => candidates.push(SocketAddr::new(ip, port)),

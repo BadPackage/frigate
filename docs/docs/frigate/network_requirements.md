@@ -107,10 +107,10 @@ If an [MQTT broker](/integrations/mqtt) is configured, Frigate maintains a conne
 
 ## WebRTC (STUN)
 
-For [WebRTC live streaming](/configuration/live), Frigate uses STUN for NAT traversal:
+[WebRTC live streaming](/configuration/live) needs no internet access by default:
 
-- **The stream server** offers the addresses of the device's network interfaces. With the default candidates (`stun:8555`) it also asks Google's public STUN server (`stun.l.google.com:19302`) for its public address, which requires internet access from Frigate. Set `restream.webrtc.candidates` to your LAN address only (for example `192.168.1.10:8555`) to avoid this.
-- **The web UI** uses the servers in `restream.webrtc.ice_servers` for its WebRTC player and for the WebRTC connectivity check it runs when the Live view loads. If none are set, it uses Google's public STUN server (`stun:stun.l.google.com:19302`), which requires internet access from the browser. Set `ice_servers` to a STUN or TURN server on your network to avoid this.
+- **The stream server** offers the addresses of the device's network interfaces and any `restream.webrtc.candidates` you set. It only contacts a STUN server when you add a `stun:` candidate, and then uses the first STUN server in `restream.webrtc.ice_servers`. There is no default STUN server.
+- **The web UI** uses the servers in `restream.webrtc.ice_servers` for its WebRTC player and for the WebRTC connectivity check it runs when the Live view loads. If none are set, it uses none.
 
 ## Home Assistant Supervisor
 

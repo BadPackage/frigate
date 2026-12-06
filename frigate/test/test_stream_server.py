@@ -21,6 +21,7 @@ from frigate.video.stream_server import (
     record_audio_for,
     restream_name,
     server_config,
+    stun_server,
     supervisor_webrtc_candidate,
 )
 
@@ -137,6 +138,47 @@ SUPERVISOR_REPLIES = {
 }
 
 
+class TestNoInternetByDefault(unittest.TestCase):
+    camera = {
+        "ffmpeg": {"inputs": [{"path": "rtsp://10.0.0.1/a", "roles": ["detect"]}]},
+        "detect": {"width": 640, "height": 360, "fps": 5},
+    }
+
+    @patch.dict(os.environ, {}, clear=True)
+    def test_the_server_gets_no_stun_lookup_by_default(self):
+        webrtc = server_config(frigate_config(self.camera))["webrtc"]
+
+        assert webrtc["candidates"] == []
+        assert webrtc["stun_server"] == ""
+
+    @patch.dict(os.environ, {}, clear=True)
+    def test_a_configured_stun_server_is_used(self):
+        config = frigate_config(
+            self.camera,
+            restream={
+                "webrtc": {
+                    "candidates": ["stun:8555"],
+                    "ice_servers": [
+                        {"urls": "turn:turn.lan:3478", "username": "a"},
+                        {"urls": ["stun:stun.lan:3478"]},
+                    ],
+                }
+            },
+        )
+        webrtc = server_config(config)["webrtc"]
+
+        assert webrtc["candidates"] == ["stun:8555"]
+        assert webrtc["stun_server"] == "stun.lan:3478"
+
+    def test_stun_urls_become_host_and_port(self):
+        assert stun_server(None) == ""
+        assert stun_server([{"urls": "turn:t.lan"}]) == ""
+        assert stun_server([{"urls": "stun:stun.lan"}]) == "stun.lan:3478"
+        assert stun_server([{"urls": ["stun:10.0.0.2:19302?x=1"]}]) == (
+            "10.0.0.2:19302"
+        )
+
+
 class TestSupervisorWebrtcCandidate(unittest.TestCase):
     @patch.dict(os.environ, {}, clear=True)
     def test_outside_home_assistant_there_is_no_lookup(self):
@@ -161,8 +203,7 @@ class TestSupervisorWebrtcCandidate(unittest.TestCase):
                 }
             )
             assert server_config(config)["webrtc"]["candidates"] == [
-                "192.168.1.10:18555",
-                "stun:8555",
+                "192.168.1.10:18555"
             ]
 
     @patch.dict(os.environ, {"SUPERVISOR_TOKEN": "token"}, clear=True)

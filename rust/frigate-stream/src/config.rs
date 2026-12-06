@@ -79,8 +79,9 @@ pub struct WebrtcConfig {
     /// address with STUN.
     #[serde(default)]
     pub candidates: Vec<String>,
-    /// STUN server for stun: candidates.
-    #[serde(default = "default_stun_server")]
+    /// STUN server for stun: candidates, as host:port. There is none by
+    /// default, so the server doesn't reach the internet on its own.
+    #[serde(default)]
     pub stun_server: String,
 }
 
@@ -89,7 +90,7 @@ impl Default for WebrtcConfig {
         Self {
             listen: default_webrtc_listen(),
             candidates: Vec::new(),
-            stun_server: default_stun_server(),
+            stun_server: String::new(),
         }
     }
 }
@@ -288,10 +289,6 @@ fn default_rtsp_listen() -> String {
 
 fn default_webrtc_listen() -> String {
     ":8555".into()
-}
-
-fn default_stun_server() -> String {
-    "stun.l.google.com:19302".into()
 }
 
 fn default_ffmpeg_path() -> String {
