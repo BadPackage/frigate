@@ -144,7 +144,8 @@ pub fn parse(source: &str) -> Source {
                 }
                 "width" => ffmpeg.width = value.parse().ok(),
                 "height" => ffmpeg.height = value.parse().ok(),
-                "raw" => ffmpeg.raw.push(value.to_string()),
+                // go2rtc splits a raw value on spaces: #raw=-vf transpose=1
+                "raw" => ffmpeg.raw.extend(split_command(value)),
                 _ => {}
             }
         }
@@ -864,6 +865,15 @@ mod tests {
         assert_eq!(ffmpeg.hardware, Some(None));
         assert_eq!(ffmpeg.raw, vec!["-b:v", "500k"]);
         assert!(ffmpeg.drop_audio);
+    }
+
+    #[test]
+    fn raw_values_split_on_spaces() {
+        let Source::Ffmpeg(ffmpeg) = parse("ffmpeg:front#video=h264#raw=-vf transpose=1") else {
+            panic!("not ffmpeg");
+        };
+
+        assert_eq!(ffmpeg.raw, vec!["-vf", "transpose=1"]);
     }
 
     #[test]
