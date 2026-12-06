@@ -96,6 +96,9 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=[Tags.app])
 
+# frigate's log names the logger right after the timestamp, padded with spaces
+STREAM_SERVER_LOG_MARKER = "] frigate.stream "
+
 # Short timeout for the /genai/probe path. The probe is interactive — fail
 # fast on hung providers rather than holding an API worker thread.
 _PROBE_TIMEOUT_SECONDS = 10
@@ -1339,10 +1342,21 @@ async def logs(
 ):
     """Get logs for the requested service (frigate/nginx/go2rtc)"""
 
+    def service_lines(contents: str) -> str:
+        """Keep only the requested service's lines of a shared log."""
+        if service != "go2rtc":
+            return contents
+
+        return "".join(
+            line
+            for line in contents.splitlines(keepends=True)
+            if STREAM_SERVER_LOG_MARKER in line
+        )
+
     def download_logs(service_location: str):
         try:
             file = open(service_location)
-            contents = file.read()
+            contents = service_lines(file.read())
             file.close()
             return JSONResponse(jsonable_encoder(contents))
         except FileNotFoundError as e:
@@ -1361,7 +1375,7 @@ async def logs(
                 while True:
                     line = await file.readline()
                     if line:
-                        buffer += line
+                        buffer += service_lines(line)
                         # Process logs only when there are enough lines in the buffer
                         if "\n" in buffer:
                             _, processed_lines = process_logs(buffer, service)
@@ -1375,7 +1389,8 @@ async def logs(
 
     log_locations = {
         "frigate": "/dev/shm/logs/frigate/current",
-        "go2rtc": "/dev/shm/logs/go2rtc/current",
+        # the stream server that replaced go2rtc logs through frigate's log
+        "go2rtc": "/dev/shm/logs/frigate/current",
         "nginx": "/dev/shm/logs/nginx/current",
     }
     service_location = log_locations.get(service)
@@ -1395,7 +1410,7 @@ async def logs(
     # For full logs initially
     try:
         async with aiofiles.open(service_location) as file:
-            contents = await file.read()
+            contents = service_lines(await file.read())
 
         total_lines, log_lines = process_logs(contents, service, start, end)
         return JSONResponse(
