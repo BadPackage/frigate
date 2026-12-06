@@ -1,7 +1,7 @@
 /**
  * Camera live playback stream settings tests -- MEDIUM tier.
  *
- * The live streams field maps a display name to a go2rtc stream. Switching
+ * The live streams field maps a display name to a restream. Switching
  * cameras from the selector keeps the form mounted and only swaps its data, so
  * the stream name input has to follow the newly selected camera. It used to be
  * an uncontrolled input, which left the previous camera's stream name on screen
@@ -27,7 +27,7 @@ const CONFIG_SCHEMA = JSON.parse(
   ),
 );
 
-const GO2RTC_STREAMS = {
+const RESTREAMS = {
   front_door_main: ["rtsp://user:pass@192.168.0.20:554/Stream1"],
   backyard_main: ["rtsp://user:pass@192.168.0.21:554/Stream1"],
 };
@@ -44,7 +44,7 @@ async function installRoutes(
   frontDoorStreams: Record<string, string> = CAMERA_LIVE_STREAMS.front_door,
 ) {
   const config = configFactory({
-    go2rtc: { streams: GO2RTC_STREAMS },
+    restream: { streams: RESTREAMS },
     cameras: {
       front_door: { live: { streams: frontDoorStreams } },
       backyard: { live: { streams: CAMERA_LIVE_STREAMS.backyard } },
@@ -65,7 +65,7 @@ async function installRoutes(
   await page.route("**/api/config/raw_paths", (route) =>
     route.fulfill({
       json: {
-        go2rtc: { streams: GO2RTC_STREAMS },
+        restream: { streams: RESTREAMS },
         cameras: {
           front_door: { live: { streams: frontDoorStreams } },
           backyard: { live: { streams: CAMERA_LIVE_STREAMS.backyard } },
@@ -115,14 +115,14 @@ test.describe("camera live playback streams @medium", () => {
     });
     await expect(streamName).toHaveValue("front_door");
     await expect(
-      frigateApp.page.getByRole("combobox", { name: "go2rtc stream" }),
+      frigateApp.page.getByRole("combobox", { name: "Restream" }),
     ).toContainText("front_door_main");
 
     await selectCamera(frigateApp.page, "Backyard");
 
     await expect(streamName).toHaveValue("backyard");
     await expect(
-      frigateApp.page.getByRole("combobox", { name: "go2rtc stream" }),
+      frigateApp.page.getByRole("combobox", { name: "Restream" }),
     ).toContainText("backyard_main");
   });
 

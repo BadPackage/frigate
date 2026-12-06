@@ -31,7 +31,7 @@ from frigate.util.env import (
     candidate_env_vars,
     substitute_frigate_vars,
 )
-from frigate.util.live_streams import is_valid_go2rtc_stream_name
+from frigate.util.live_streams import is_valid_restream_name
 
 logger = logging.getLogger(__name__)
 
@@ -234,7 +234,8 @@ def get_bandwidth_stats(config) -> dict[str, dict]:
             stats = list(filter(lambda a: a != "", line.strip().split("\t")))
             try:
                 if re.search(
-                    r"(^ffmpeg|\/go2rtc|frigate\.detector\.[a-z]+)/([0-9]+)/", stats[0]
+                    r"(^ffmpeg|\/frigate-stream|frigate\.detector\.[a-z]+)/([0-9]+)/",
+                    stats[0],
                 ):
                     process = stats[0].split("/")
                     usages[process[len(process) - 2]] = {
@@ -395,7 +396,7 @@ def get_nvidia_gpu_stats() -> dict[int, dict]:
 _GO2RTC_ARBITRARY_EXEC_ENV = os.environ.get("GO2RTC_ALLOW_ARBITRARY_EXEC")
 
 
-def is_go2rtc_arbitrary_exec_allowed() -> bool:
+def is_arbitrary_exec_allowed() -> bool:
     """Read the GO2RTC_ALLOW_ARBITRARY_EXEC override from env, docker
     secrets, or the Home Assistant add-on options file."""
     raw: str | None = None
@@ -422,7 +423,7 @@ def is_go2rtc_arbitrary_exec_allowed() -> bool:
     return raw is not None and str(raw).lower() in ("true", "1", "yes")
 
 
-def is_restricted_go2rtc_source(stream_source: str) -> bool:
+def is_restricted_restream_source(stream_source: str) -> bool:
     """Check if a stream source is restricted and the
     GO2RTC_ALLOW_ARBITRARY_EXEC override is not set.
 
@@ -433,7 +434,7 @@ def is_restricted_go2rtc_source(stream_source: str) -> bool:
     source = stream_source.strip()
     if not source.startswith(("echo:", "expr:", "exec:")) and "${" not in source:
         return False
-    return not is_go2rtc_arbitrary_exec_allowed()
+    return not is_arbitrary_exec_allowed()
 
 
 # go2rtc expands an `ffmpeg:` source into an `exec:` command line built from its
@@ -449,7 +450,7 @@ _GO2RTC_FFMPEG_NAME_VALUE = re.compile(r"^([A-Za-z0-9_]*|[A-Za-z0-9_]+/[0-9]{1,6
 _GO2RTC_FFMPEG_NUMERIC_VALUE = re.compile(r"^-?[0-9]+[kKmM]?$")
 
 
-def _is_safe_go2rtc_ffmpeg_source(stream_source: str) -> bool:
+def _is_safe_ffmpeg_source(stream_source: str) -> bool:
     """Check that an `ffmpeg:` source only uses allowlisted parameters."""
     if any(c in stream_source for c in "'\"") or re.search(r"\s", stream_source):
         return False
@@ -472,7 +473,7 @@ def _is_safe_go2rtc_ffmpeg_source(stream_source: str) -> bool:
     return True
 
 
-def is_restricted_go2rtc_api_source(stream_source: str) -> bool:
+def is_restricted_api_source(stream_source: str) -> bool:
     """Check if a stream source submitted through the API is restricted.
 
     In addition to the echo/expr/exec sources, this restricts `ffmpeg:` sources
@@ -480,21 +481,21 @@ def is_restricted_go2rtc_api_source(stream_source: str) -> bool:
     GO2RTC_ALLOW_ARBITRARY_EXEC override lifts both restrictions.
     """
     source = stream_source.strip()
-    if is_restricted_go2rtc_source(source):
+    if is_restricted_restream_source(source):
         return True
     if not source.startswith("ffmpeg:"):
         return False
-    if _is_safe_go2rtc_ffmpeg_source(source[len("ffmpeg:") :]):
+    if _is_safe_ffmpeg_source(source[len("ffmpeg:") :]):
         return False
-    return not is_go2rtc_arbitrary_exec_allowed()
+    return not is_arbitrary_exec_allowed()
 
 
-def _go2rtc_stream_sources(stream: Any) -> list[Any]:
+def _restream_sources(stream: Any) -> list[Any]:
     return stream if isinstance(stream, list) else [stream]
 
 
-class Go2rtcStreamIssue(str, Enum):
-    """Why a go2rtc stream source was rejected."""
+class RestreamSourceIssue(str, Enum):
+    """Why a restream source was rejected."""
 
     restricted = "restricted"
     unknown_variable = "unknown_variable"
@@ -509,49 +510,49 @@ def _resolve_running_frigate_vars(source: str) -> str | None:
         return None
 
 
-def find_restricted_go2rtc_stream_changes(
+def find_restricted_restream_changes(
     old_streams: dict[str, Any] | None,
     new_streams: dict[str, Any] | None,
     new_env_vars: object,
-) -> dict[str, Go2rtcStreamIssue]:
-    """Return the go2rtc streams with new sources that must be rejected.
+) -> dict[str, RestreamSourceIssue]:
+    """Return the restreams with new sources that must be rejected.
 
     Used when the config is changed through the API. Every source must resolve
     its {FRIGATE_*} placeholders against the new config's environment_vars. A
     source that is already in the saved config for the same stream and
     resolves to the same value as it does now is left alone, so streams the
     operator configured on disk keep working; any other source must pass
-    `is_restricted_go2rtc_api_source`. New stream names must pass
-    `is_valid_go2rtc_stream_name`.
+    `is_restricted_api_source`. New stream names must pass
+    `is_valid_restream_name`.
     """
     old_streams = old_streams if isinstance(old_streams, dict) else {}
     new_streams = new_streams if isinstance(new_streams, dict) else {}
-    issues: dict[str, Go2rtcStreamIssue] = {}
+    issues: dict[str, RestreamSourceIssue] = {}
 
     for name, stream in new_streams.items():
-        if name not in old_streams and not is_valid_go2rtc_stream_name(str(name)):
-            issues[name] = Go2rtcStreamIssue.invalid_name
+        if name not in old_streams and not is_valid_restream_name(str(name)):
+            issues[name] = RestreamSourceIssue.invalid_name
             continue
 
-        existing = _go2rtc_stream_sources(old_streams.get(name))
+        existing = _restream_sources(old_streams.get(name))
 
-        for source in _go2rtc_stream_sources(stream):
+        for source in _restream_sources(stream):
             if not isinstance(source, str):
                 # the map form is only usable with arbitrary exec enabled
-                if source in existing or is_go2rtc_arbitrary_exec_allowed():
+                if source in existing or is_arbitrary_exec_allowed():
                     continue
-                issues[name] = Go2rtcStreamIssue.restricted
+                issues[name] = RestreamSourceIssue.restricted
                 break
 
-            # the resolved value checked below is what go2rtc loads at startup
+            # the resolved value checked below is what the stream server loads at startup
             try:
                 with candidate_env_vars(new_env_vars):
                     resolved_source = substitute_frigate_vars(source)
             except UnknownVariableError:
-                issues[name] = Go2rtcStreamIssue.unknown_variable
+                issues[name] = RestreamSourceIssue.unknown_variable
                 break
             except ValueError:
-                issues[name] = Go2rtcStreamIssue.invalid_placeholder
+                issues[name] = RestreamSourceIssue.invalid_placeholder
                 break
 
             if source in existing and resolved_source == (
@@ -559,39 +560,40 @@ def find_restricted_go2rtc_stream_changes(
             ):
                 continue
 
-            if is_restricted_go2rtc_api_source(
-                source
-            ) or is_restricted_go2rtc_api_source(resolved_source):
-                issues[name] = Go2rtcStreamIssue.restricted
+            if is_restricted_api_source(source) or is_restricted_api_source(
+                resolved_source
+            ):
+                issues[name] = RestreamSourceIssue.restricted
                 break
 
     return issues
 
 
-# go2rtc runs `ffmpeg.bin` and `ngrok.command`, and every other `ffmpeg` key is a
-# template of ffmpeg arguments that `#video=<name>` and friends can reference.
-# `exec.allow_paths` and `echo.allow_paths` choose the binaries go2rtc may run.
-_GO2RTC_EXEC_SECTIONS = ("ffmpeg", "ngrok", "exec", "echo")
+# go2rtc ran `ffmpeg.bin` and `ngrok.command`, every other `ffmpeg` key is a
+# template of ffmpeg arguments that `#video=<name>` and friends can reference, and
+# `exec.allow_paths` and `echo.allow_paths` chose the binaries it could run. A config
+# written for go2rtc can still carry them, so the API keeps refusing changes to them.
+_EXEC_SECTIONS = ("ffmpeg", "ngrok", "exec", "echo")
 
 
-def find_restricted_go2rtc_exec_changes(
-    old_go2rtc: dict[str, Any] | None, new_go2rtc: dict[str, Any] | None
+def find_restricted_exec_changes(
+    old_restream: dict[str, Any] | None, new_restream: dict[str, Any] | None
 ) -> list[str]:
-    """Return the go2rtc exec-related keys added or changed through the API.
+    """Return the exec-related keys added or changed through the API.
 
     These are only accepted with arbitrary exec enabled. Keys already in the
     saved config are left alone, the same as stream sources.
     """
-    if is_go2rtc_arbitrary_exec_allowed():
+    if is_arbitrary_exec_allowed():
         return []
 
-    old_go2rtc = old_go2rtc if isinstance(old_go2rtc, dict) else {}
-    new_go2rtc = new_go2rtc if isinstance(new_go2rtc, dict) else {}
+    old_restream = old_restream if isinstance(old_restream, dict) else {}
+    new_restream = new_restream if isinstance(new_restream, dict) else {}
     changed: list[str] = []
 
-    for section in _GO2RTC_EXEC_SECTIONS:
-        old = old_go2rtc.get(section)
-        new = new_go2rtc.get(section)
+    for section in _EXEC_SECTIONS:
+        old = old_restream.get(section)
+        new = new_restream.get(section)
 
         if not isinstance(new, dict):
             if new is not None and new != old:
@@ -604,47 +606,6 @@ def find_restricted_go2rtc_exec_changes(
         )
 
     return changed
-
-
-def apply_go2rtc_ffmpeg_config(
-    go2rtc_config: dict[str, Any], ffmpeg_path: str
-) -> list[str]:
-    """Set go2rtc's ffmpeg binary and exec allowlist for startup.
-
-    Unless arbitrary exec is enabled, `ffmpeg.bin` is forced to Frigate's ffmpeg,
-    `ngrok` is disabled, and go2rtc may only run Frigate's ffmpeg from `exec:` and
-    `echo:` sources. Templates in the saved config are kept.
-
-    Returns:
-        The keys that were overridden or removed
-    """
-    allowed = is_go2rtc_arbitrary_exec_allowed()
-    restricted: list[str] = []
-
-    ffmpeg = go2rtc_config.get("ffmpeg")
-    if not isinstance(ffmpeg, dict):
-        ffmpeg = go2rtc_config["ffmpeg"] = {}
-
-    if ffmpeg.get("bin") is None:
-        ffmpeg["bin"] = ffmpeg_path
-    elif ffmpeg["bin"] != ffmpeg_path and not allowed:
-        restricted.append("ffmpeg.bin")
-        ffmpeg["bin"] = ffmpeg_path
-
-    # go2rtc merges its config files and this one loads last, so setting these
-    # keys also overrides the HomeKit file and anything saved through its API
-    if not allowed:
-        forced = {
-            "ngrok": {"command": ""},
-            "exec": {"allow_paths": [ffmpeg_path]},
-            "echo": {"allow_paths": [ffmpeg_path]},
-        }
-        for key, value in forced.items():
-            if key in go2rtc_config and go2rtc_config[key] != value:
-                restricted.append(key)
-            go2rtc_config[key] = value
-
-    return restricted
 
 
 def ffprobe_stream(ffmpeg, path: str, detailed: bool = False) -> sp.CompletedProcess:

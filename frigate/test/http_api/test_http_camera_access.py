@@ -11,7 +11,7 @@ from frigate.api.auth import (
 from frigate.models import Event, Recordings, ReviewSegment
 from frigate.test.http_api.base_http_test import AuthTestClient, BaseTestHttp
 
-# Minimal multi-camera config used by go2rtc stream access tests.
+# Minimal multi-camera config used by restream access tests.
 # front_door has a stream alias "front_door_main"; back_door uses its own name.
 # The "limited_user" role is restricted to front_door only.
 _MULTI_CAMERA_CONFIG = {
@@ -221,8 +221,8 @@ class TestCameraAccessEventReview(BaseTestHttp):
             assert len(summary_list) == 2
 
 
-class TestGo2rtcStreamAccess(BaseTestHttp):
-    """Tests for require_go2rtc_stream_access — the auth dependency on
+class TestRestreamStreamAccess(BaseTestHttp):
+    """Tests for require_restream_access — the auth dependency on
     GET /go2rtc/streams/{stream_name}.
 
     go2rtc is not running in unit tests, so an authorized request returns
@@ -268,7 +268,7 @@ class TestGo2rtcStreamAccess(BaseTestHttp):
         """Issue GET /go2rtc/streams/{stream_name} with the given role."""
         with AuthTestClient(app) as client:
             return client.get(
-                f"/go2rtc/streams/{stream_name}",
+                f"/restream/streams/{stream_name}",
                 headers={"remote-user": user, "remote-role": role},
             )
 
@@ -294,7 +294,7 @@ class TestGo2rtcStreamAccess(BaseTestHttp):
         app = self._make_app(_MULTI_CAMERA_CONFIG)
         # Use plain TestClient (not AuthTestClient) so no headers are injected.
         with TestClient(app, raise_server_exceptions=False) as client:
-            resp = client.get("/go2rtc/streams/front_door")
+            resp = client.get("/restream/streams/front_door")
         assert resp.status_code == 401, f"Expected 401, got {resp.status_code}"
 
     def test_unconfigured_role_can_access_any_stream(self):
@@ -359,7 +359,7 @@ class TestGo2rtcStreamAccess(BaseTestHttp):
         )
 
     def test_add_stream_rejects_restricted_source(self):
-        """PUT /go2rtc/streams must reject exec:/echo:/expr: sources even for
+        """PUT /restream/streams must reject exec:/echo:/expr: sources even for
         admins"""
         app = self._make_app(_MULTI_CAMERA_CONFIG)
         with AuthTestClient(app) as client:
@@ -369,7 +369,7 @@ class TestGo2rtcStreamAccess(BaseTestHttp):
                 "expr:bar",
                 "  exec:/tmp/rev.sh",
             ):
-                resp = client.put(f"/go2rtc/streams/revshell?src={src}")
+                resp = client.put(f"/restream/streams/revshell?src={src}")
                 assert resp.status_code == 400, (
                     f"Expected 400 for restricted src {src!r}; got {resp.status_code}"
                 )
@@ -380,7 +380,7 @@ class TestGo2rtcStreamAccess(BaseTestHttp):
         the (unavailable in tests) go2rtc proxy — so we expect 500, not 400."""
         app = self._make_app(_MULTI_CAMERA_CONFIG)
         with AuthTestClient(app) as client:
-            resp = client.put("/go2rtc/streams/legit?src=rtsp://10.0.0.1:554/video")
+            resp = client.put("/restream/streams/legit?src=rtsp://10.0.0.1:554/video")
             assert resp.status_code != 400, (
                 f"Non-restricted source should not be rejected with 400; got {resp.status_code}"
             )
@@ -397,7 +397,7 @@ class TestGo2rtcStreamAccess(BaseTestHttp):
                 "frigate.api.camera.httpx.put", return_value=mock_response
             ) as mock_put:
                 with AuthTestClient(app) as client:
-                    resp = client.put("/go2rtc/streams/legit?src=exec:/tmp/something")
+                    resp = client.put("/restream/streams/legit?src=exec:/tmp/something")
                 assert resp.status_code == 200, (
                     f"Restricted src should be forwarded when override set; got {resp.status_code}"
                 )
@@ -413,14 +413,14 @@ class TestGo2rtcStreamAccess(BaseTestHttp):
         with patch.dict(os.environ, {"GO2RTC_ALLOW_ARBITRARY_EXEC": "true"}):
             with patch("frigate.api.camera.httpx.put") as mock_put:
                 with AuthTestClient(app) as client:
-                    resp = client.put("/go2rtc/streams/legit?src=exec:/tmp/something")
+                    resp = client.put("/restream/streams/legit?src=exec:/tmp/something")
         # A live go2rtc would also answer 400, so assert on the forward.
         mock_put.assert_not_called()
         assert resp.status_code == 400
         assert resp.json().get("success") is False
 
     def test_add_stream_rejects_ffmpeg_argument_injection(self):
-        """PUT /go2rtc/streams must reject ffmpeg: sources whose parameters can
+        """PUT /restream/streams must reject ffmpeg: sources whose parameters can
         inject arbitrary ffmpeg arguments, since go2rtc expands them to exec:"""
         app = self._make_app(_MULTI_CAMERA_CONFIG)
         with patch("frigate.api.camera.httpx.put") as mock_put:
@@ -440,7 +440,7 @@ class TestGo2rtcStreamAccess(BaseTestHttp):
                     "ffmpeg:'front_door'",
                     "  ffmpeg:#input=-re",
                 ):
-                    resp = client.put("/go2rtc/streams/injected", params={"src": src})
+                    resp = client.put("/restream/streams/injected", params={"src": src})
                     assert resp.status_code == 400, (
                         f"Expected 400 for ffmpeg src {src!r}; got {resp.status_code}"
                     )
@@ -469,7 +469,7 @@ class TestGo2rtcStreamAccess(BaseTestHttp):
                     "ffmpeg:front_door#video=h264#width=1280#height=720#audio=opus/16000",
                     "ffmpeg:http://10.0.0.1/flv?port=1935&app=bcs#video=copy",
                 ):
-                    resp = client.put("/go2rtc/streams/legit", params={"src": src})
+                    resp = client.put("/restream/streams/legit", params={"src": src})
                     assert resp.status_code == 200, (
                         f"Expected 200 for ffmpeg src {src!r}; got {resp.status_code}"
                     )
@@ -488,7 +488,7 @@ class TestGo2rtcStreamAccess(BaseTestHttp):
             ) as mock_put:
                 with AuthTestClient(app) as client:
                     resp = client.put(
-                        "/go2rtc/streams/legit",
+                        "/restream/streams/legit",
                         params={"src": "ffmpeg:front_door#raw=-vn"},
                     )
                 assert resp.status_code == 200

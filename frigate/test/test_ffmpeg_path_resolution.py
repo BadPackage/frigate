@@ -75,7 +75,7 @@ class TestConfigFfmpegRootGuard(unittest.TestCase):
             f"{CUSTOM}/bin/ffmpeg",
         )
 
-    def test_custom_path_ignored_for_go2rtc_when_go2rtc_is_a_root_service(
+    def test_custom_path_ignored_for_restream_when_restream_is_a_root_service(
         self,
     ) -> None:
         self.assertEqual(
@@ -88,7 +88,7 @@ class TestConfigFfmpegRootGuard(unittest.TestCase):
             BUNDLED,
         )
 
-    def test_go2rtc_keeps_custom_path_when_only_frigate_is_root(self) -> None:
+    def test_restream_keeps_custom_path_when_only_frigate_is_root(self) -> None:
         self.assertEqual(
             self._resolve(
                 CUSTOM,
@@ -99,14 +99,14 @@ class TestConfigFfmpegRootGuard(unittest.TestCase):
             f"{CUSTOM}/bin/ffmpeg",
         )
 
-    def test_go2rtc_custom_path_used_in_default_drop_mode(self) -> None:
+    def test_restream_custom_path_used_in_default_drop_mode(self) -> None:
         # the run scripts resolve as root but probe as the service user
         self.assertEqual(
             self._resolve(CUSTOM, euid=0, env={}, service="go2rtc"),
             f"{CUSTOM}/bin/ffmpeg",
         )
 
-    def test_escape_hatch_keeps_go2rtc_custom_path(self) -> None:
+    def test_escape_hatch_keeps_restream_custom_path(self) -> None:
         self.assertEqual(
             self._resolve(
                 CUSTOM,
@@ -117,7 +117,7 @@ class TestConfigFfmpegRootGuard(unittest.TestCase):
             f"{CUSTOM}/bin/ffmpeg",
         )
 
-    def test_go2rtc_root_owned_path_is_left_alone(self) -> None:
+    def test_restream_root_owned_path_is_left_alone(self) -> None:
         self.assertEqual(
             self._resolve(
                 "/opt/custom-ffmpeg",

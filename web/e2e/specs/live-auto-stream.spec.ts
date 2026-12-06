@@ -1,8 +1,8 @@
 /**
  * Auto live stream selection in the single-camera view.
  *
- * go2rtc is mocked per stream. A failing stream answers MSE codec
- * negotiation with go2rtc's "codecs not matched" error, the one ladder
+ * the stream server is mocked per stream. A failing stream answers MSE codec
+ * negotiation with the stream server's "codecs not matched" error, the one ladder
  * trigger Chromium reproduces without real media. A healthy stream
  * answers negotiation and then sends nothing, so it waits quietly.
  */
@@ -15,7 +15,7 @@ const STREAM_KEY = "front_door-stream:admin";
 const CODEC_ERROR = "mse: streams: codecs not matched: H265 => H264";
 
 const CONFIG = {
-  go2rtc: {
+  restream: {
     streams: {
       front_door: ["rtsp://127.0.0.1:8554/front_door"],
       front_door_sub: ["rtsp://127.0.0.1:8554/front_door_sub"],
@@ -68,7 +68,7 @@ async function readIdb(page: Page, key: string) {
 }
 
 // records the src of every MSE socket in open order
-async function mockGo2rtc(page: Page, failing: string[] = []) {
+async function mockRestream(page: Page, failing: string[] = []) {
   const opened: string[] = [];
 
   await page.routeWebSocket("**/live/mse/api/ws**", (ws) => {
@@ -91,7 +91,7 @@ async function mockGo2rtc(page: Page, failing: string[] = []) {
     });
   });
 
-  await page.route("**/api/go2rtc/streams/**", (route) =>
+  await page.route("**/api/restream/streams/**", (route) =>
     route.fulfill({
       json: {
         producers: [{ medias: ["video, recvonly, H264"] }],
@@ -123,7 +123,7 @@ test.describe("Auto live stream @mobile", () => {
     frigateApp,
   }) => {
     await frigateApp.installDefaults({ config: CONFIG });
-    const opened = await mockGo2rtc(frigateApp.page, ["front_door"]);
+    const opened = await mockRestream(frigateApp.page, ["front_door"]);
 
     await frigateApp.goto("/#front_door");
 
@@ -136,7 +136,7 @@ test.describe("Auto live stream @mobile", () => {
 
 test.describe("Transcoded live stream @mobile", () => {
   test("a pinned transcoded stream plays over MSE", async ({ frigateApp }) => {
-    // go2rtc.streams lists only yaml streams; transcoded ones are generated
+    // restream.streams lists only yaml streams; transcoded ones are generated
     await frigateApp.installDefaults({
       config: {
         ...CONFIG,
@@ -157,7 +157,7 @@ test.describe("Transcoded live stream @mobile", () => {
         },
       },
     });
-    const opened = await mockGo2rtc(frigateApp.page);
+    const opened = await mockRestream(frigateApp.page);
 
     await frigateApp.goto("/");
     await writeIdb(frigateApp.page, {
@@ -180,7 +180,7 @@ test.describe("Auto live stream selector", () => {
     frigateApp,
   }) => {
     await frigateApp.installDefaults({ config: CONFIG });
-    const opened = await mockGo2rtc(frigateApp.page);
+    const opened = await mockRestream(frigateApp.page);
 
     await frigateApp.goto("/#front_door");
 
@@ -191,7 +191,7 @@ test.describe("Auto live stream selector", () => {
 
   test("a codec error shows the codec reason", async ({ frigateApp }) => {
     await frigateApp.installDefaults({ config: CONFIG });
-    const opened = await mockGo2rtc(frigateApp.page, ["front_door"]);
+    const opened = await mockRestream(frigateApp.page, ["front_door"]);
 
     await frigateApp.goto("/#front_door");
 
@@ -209,7 +209,7 @@ test.describe("Auto live stream selector", () => {
     frigateApp,
   }) => {
     await frigateApp.installDefaults({ config: CONFIG });
-    const opened = await mockGo2rtc(frigateApp.page, ["front_door"]);
+    const opened = await mockRestream(frigateApp.page, ["front_door"]);
 
     await frigateApp.goto("/#front_door");
 
@@ -229,7 +229,7 @@ test.describe("Auto live stream selector", () => {
     frigateApp,
   }) => {
     await frigateApp.installDefaults({ config: CONFIG });
-    const opened = await mockGo2rtc(frigateApp.page, ["front_door"]);
+    const opened = await mockRestream(frigateApp.page, ["front_door"]);
 
     await frigateApp.goto("/");
     await writeIdb(frigateApp.page, { [STREAM_KEY]: "front_door" });
@@ -244,7 +244,7 @@ test.describe("Auto live stream selector", () => {
 
   test("selecting Auto clears the saved stream", async ({ frigateApp }) => {
     await frigateApp.installDefaults({ config: CONFIG });
-    await mockGo2rtc(frigateApp.page);
+    await mockRestream(frigateApp.page);
 
     await frigateApp.goto("/");
     await writeIdb(frigateApp.page, { [STREAM_KEY]: "front_door_sub" });
@@ -260,7 +260,7 @@ test.describe("Auto live stream selector", () => {
 
   test("a stale pin falls back to Auto", async ({ frigateApp }) => {
     await frigateApp.installDefaults({ config: CONFIG });
-    const opened = await mockGo2rtc(frigateApp.page);
+    const opened = await mockRestream(frigateApp.page);
 
     await frigateApp.goto("/");
     await writeIdb(frigateApp.page, { [STREAM_KEY]: "removed_stream" });
@@ -272,7 +272,7 @@ test.describe("Auto live stream selector", () => {
 
   test("a single-stream camera offers no Auto", async ({ frigateApp }) => {
     await frigateApp.installDefaults({ config: CONFIG });
-    await mockGo2rtc(frigateApp.page);
+    await mockRestream(frigateApp.page);
 
     await frigateApp.goto("/#backyard");
 
@@ -290,7 +290,7 @@ test.describe("Auto live stream selector", () => {
     frigateApp,
   }) => {
     await frigateApp.installDefaults({ config: CONFIG });
-    const opened = await mockGo2rtc(frigateApp.page, [
+    const opened = await mockRestream(frigateApp.page, [
       "front_door",
       "front_door_sub",
     ]);

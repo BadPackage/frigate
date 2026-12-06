@@ -79,7 +79,7 @@
     "systemFfmpeg": "FFmpeg",
     "systemDetectorsAndModel": "Detection models",
     "systemMqtt": "MQTT",
-    "systemGo2rtcStreams": "go2rtc streams",
+    "systemGo2rtcStreams": "Restreams",
     "integrationSemanticSearch": "Semantic search",
     "integrationGenerativeAi": "Generative AI",
     "integrationFaceRecognition": "Face recognition",
@@ -453,7 +453,7 @@
       },
       "featuresPopover": {
         "title": "Stream Features",
-        "description": "Use go2rtc restreaming to reduce connections to your camera."
+        "description": "Restream the camera to reduce connections to it."
       },
       "ptz": {
         "title": "Enable PTZ Controls",
@@ -485,7 +485,7 @@
       "estimatedBandwidth": "Estimated Bandwidth",
       "roles": "Roles",
       "ffmpegModule": "Use stream compatibility mode",
-      "ffmpegModuleDescription": "If the stream does not load after several attempts, try enabling this. When enabled, Frigate will use the ffmpeg module with go2rtc. This may provide better compatibility with some camera streams.",
+      "ffmpegModuleDescription": "If the stream does not load after several attempts, try enabling this. When enabled, Frigate will read the stream through ffmpeg. This may provide better compatibility with some camera streams.",
       "none": "None",
       "error": "Error",
       "streamValidated": "Stream {{number}} validated successfully",
@@ -523,7 +523,7 @@
     "deleteCamera": "Delete Camera",
     "deleteCameraDialog": {
       "title": "Delete Camera",
-      "description": "Deleting a camera will permanently remove all recordings, tracked objects, and configuration for that camera. Any go2rtc streams associated with this camera may still need to be manually removed.",
+      "description": "Deleting a camera will permanently remove all recordings, tracked objects, and configuration for that camera. Any restreams associated with this camera may still need to be manually removed.",
       "selectPlaceholder": "Choose camera…",
       "confirmTitle": "Are you sure?",
       "confirmWarning": "Deleting <strong>{{cameraName}}</strong> cannot be undone.",
@@ -538,7 +538,7 @@
     "streams": {
       "title": "Camera State and Details",
       "label": "Camera state",
-      "description": "Set the operating state for each camera.<br /><br /><strong>On</strong>: streams are processed normally.<br /><strong>Off</strong>: temporarily pauses processing. Does not persist across Frigate restarts.<br /><strong>Disabled</strong>: stops processing and saves the change to your configuration. A restart is required to re-enable a disabled camera.<br /><br /><em>Note: Disabling does not affect go2rtc restreams.</em><br /><br />Drag the handle to reorder active cameras as they appear throughout the UI, including the Live dashboard and camera selection dropdowns.",
+      "description": "Set the operating state for each camera.<br /><br /><strong>On</strong>: streams are processed normally.<br /><strong>Off</strong>: temporarily pauses processing. Does not persist across Frigate restarts.<br /><strong>Disabled</strong>: stops processing and saves the change to your configuration. A restart is required to re-enable a disabled camera.<br /><br /><em>Note: Disabling does not affect restreams.</em><br /><br />Drag the handle to reorder active cameras as they appear throughout the UI, including the Live dashboard and camera selection dropdowns.",
       "disabledSubheading": "Disabled in configuration",
       "status": {
         "on": "On",
@@ -586,10 +586,10 @@
         "removeInput": "Remove Input Stream",
         "inputsRequired": "At least one input stream is required"
       },
-      "go2rtcStreams": "go2rtc Streams",
+      "go2rtcStreams": "Restreams",
       "streamUrls": "Stream URLs",
       "addUrl": "Add URL",
-      "addGo2rtcStream": "Add go2rtc Stream",
+      "addGo2rtcStream": "Add Restream",
       "toast": {
         "success": "Camera {{cameraName}} saved successfully"
       }
@@ -1494,10 +1494,10 @@
     "liveStreams": {
       "streamNameLabel": "Stream name",
       "streamNamePlaceholder": "e.g., Main HD Stream",
-      "go2rtcStreamLabel": "go2rtc stream",
-      "go2rtcStreamPlaceholder": "Select a go2rtc stream",
+      "go2rtcStreamLabel": "Restream",
+      "go2rtcStreamPlaceholder": "Select a restream",
       "go2rtcStreamSearch": "Search or enter a stream name…",
-      "noGo2rtcStreams": "No go2rtc streams configured",
+      "noGo2rtcStreams": "No restreams configured",
       "availableStreams": "Available streams",
       "useCustom": "Use \"{{value}}\"",
       "addStream": "Add stream",
@@ -1512,8 +1512,8 @@
     },
     "liveTranscode": {
       "title": "Transcoded streams",
-      "description": "Adds lower-quality streams that go2rtc transcodes in real time while someone is watching.",
-      "unavailable": "Transcoded streams need a go2rtc stream to read from. Add one under go2rtc streams first.",
+      "description": "Adds lower-quality streams that Frigate transcodes in real time while someone is watching.",
+      "unavailable": "Transcoded streams need a restream to read from. Add one under Restreams first.",
       "enable": "Enable transcoded streams",
       "source": "Source stream",
       "height": "Height",
@@ -1553,8 +1553,8 @@
         "preset-http-reolink": "HTTP - Reolink Cameras",
         "preset-rtmp-generic": "RTMP (Generic)",
         "preset-rtsp-generic": "RTSP (Generic)",
-        "preset-rtsp-restream": "RTSP - Restream from go2rtc",
-        "preset-rtsp-restream-low-latency": "RTSP - Restream from go2rtc (Low Latency)",
+        "preset-rtsp-restream": "RTSP - Restream",
+        "preset-rtsp-restream-low-latency": "RTSP - Restream (Low Latency)",
         "preset-rtsp-udp": "RTSP - UDP",
         "preset-rtsp-blue-iris": "RTSP - Blue Iris",
         "preset-record-generic": "Record (Generic, no audio)",
@@ -1568,11 +1568,11 @@
     "cameraInputs": {
       "itemTitle": "Stream {{index}}",
       "sourceMode": {
-        "restream": "Restream (go2rtc)",
+        "restream": "Restream",
         "manual": "Manual input path",
-        "go2rtcStreamLabel": "go2rtc stream",
-        "go2rtcStreamPlaceholder": "Select a go2rtc stream",
-        "noGo2rtcStreams": "No go2rtc streams configured",
+        "go2rtcStreamLabel": "Restream",
+        "go2rtcStreamPlaceholder": "Select a restream",
+        "noGo2rtcStreams": "No restreams configured",
         "go2rtcStreamSearch": "Search streams...",
         "availableStreams": "Available streams",
         "noMatchingStreams": "No matching streams"
@@ -1597,7 +1597,7 @@
       "auth": "Authentication",
       "tls": "TLS",
       "proxy": "Proxy",
-      "go2rtc": "go2rtc",
+      "restream": "Restream",
       "ffmpeg": "FFmpeg",
       "detectors": "Detectors",
       "model": "Model",
@@ -1754,7 +1754,7 @@
   "toast": {
     "success": "Settings saved successfully",
     "applied": "Settings applied successfully",
-    "go2rtcSyncFailed": "Saved, but go2rtc couldn't be updated. Restart Frigate to apply.",
+    "go2rtcSyncFailed": "Saved, but the stream server couldn't be updated. Restart Frigate to apply.",
     "successRestartRequired": "Settings saved successfully. Restart Frigate to apply your changes.",
     "error": "Failed to save settings",
     "validationError": "Validation failed: {{message}}",
@@ -1815,8 +1815,8 @@
   "resetToDefaultDescription": "This will reset all settings in this section to their default values. This action cannot be undone.",
   "resetToGlobalDescription": "This will reset the settings in this section to the global defaults. This action cannot be undone.",
   "go2rtcStreams": {
-    "title": "go2rtc Streams",
-    "description": "Manage go2rtc stream configurations for camera restreaming. Each stream has a name and one or more source URLs.",
+    "title": "Restreams",
+    "description": "Manage the streams Frigate restreams for live view. Each stream has a name and one or more source URLs.",
     "addStream": "Add stream",
     "addStreamDesc": "Enter a name for the new stream. This name will be used to reference the stream in your camera configuration.",
     "addUrl": "Add URL",
@@ -1826,7 +1826,7 @@
     "streamUrlPlaceholder": "e.g., rtsp://user:pass@192.168.1.100/stream",
     "deleteStream": "Delete stream",
     "deleteStreamConfirm": "Are you sure you want to delete the stream \"{{streamName}}\"? Cameras that reference this stream may stop working.",
-    "noStreams": "No go2rtc streams configured. Add a stream to get started.",
+    "noStreams": "No restreams configured. Add a stream to get started.",
     "validation": {
       "nameRequired": "Stream name is required",
       "nameDuplicate": "A stream with this name already exists",
@@ -1945,7 +1945,7 @@
       "genaiImageSourceRecordingsRecordRuntimeDisabled": "Image source is set to 'recordings', but recording is currently turned off for this camera even though your config enables it. Frigate will fall back to preview images."
     },
     "live": {
-      "noGo2rtcStream": "Live view for this camera is using a basic player with a lower frame rate and no audio. Set up a go2rtc stream for this camera to get smoother video and audio."
+      "noGo2rtcStream": "Live view for this camera is using a basic player with a lower frame rate and no audio. Set up a restream for this camera to get smoother video and audio."
     },
     "audio": {
       "noAudioRole": "No streams have the audio role defined. You must enable the audio role for audio detection to function."
@@ -1974,7 +1974,7 @@
     },
     "ffmpeg": {
       "hwaccelManualNotRecommended": "Manual hardware acceleration arguments are not recommended. Unless a specific requirement exists, select the preset that matches your hardware.",
-      "inputsMissingGo2rtcStream": "An input below points at a go2rtc restream that no longer exists. Select an existing restream or enter the camera's URL manually, otherwise this camera will fail to connect."
+      "inputsMissingGo2rtcStream": "An input below points at a restream that no longer exists. Select an existing restream or enter the camera's URL manually, otherwise this camera will fail to connect."
     },
     "objects": {
       "genaiNoDescriptionsProvider": "You must configure a GenAI provider with the 'descriptions' role for descriptions to be generated."

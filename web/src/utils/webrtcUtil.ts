@@ -11,7 +11,7 @@ const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
   { urls: "stun:stun.l.google.com:19302" },
 ];
 
-type ConfiguredIceServers = FrigateConfig["go2rtc"]["webrtc"]["ice_servers"];
+type ConfiguredIceServers = FrigateConfig["restream"]["webrtc"]["ice_servers"];
 
 /** ICE servers for browser peer connections, falling back to public STUN. */
 export function webRTCIceServers(
@@ -102,7 +102,7 @@ export function logWebRTCUnavailable(
   console.warn(message);
 }
 
-/** Clears the emitted messages (e.g. when go2rtc config changes). */
+/** Clears the emitted messages (e.g. when restream config changes). */
 export function resetWebRTCUnavailableLog(): void {
   loggedMessages.clear();
 }

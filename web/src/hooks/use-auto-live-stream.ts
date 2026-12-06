@@ -25,7 +25,7 @@ function governorFor(cameraName: string, streams: string[]) {
 
 type UseAutoLiveStreamProps = {
   cameraName: string;
-  // go2rtc stream names in config order
+  // restream names in config order
   streams: string[];
   // auto is the stream setting
   selected: boolean;

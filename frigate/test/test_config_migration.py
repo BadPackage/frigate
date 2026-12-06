@@ -15,6 +15,7 @@ from frigate.util.config import (
     migrate_models,
     migrate_onnx_detectors,
     remove_analytics,
+    rename_go2rtc_section,
 )
 
 
@@ -228,6 +229,21 @@ class TestRemoveAnalytics(unittest.TestCase):
         )
 
 
+class TestRenameGo2rtcSection(unittest.TestCase):
+    def test_the_section_is_renamed_in_place(self):
+        migrated = rename_go2rtc_section(
+            {"mqtt": {}, "go2rtc": {"streams": {"cam": "rtsp://a"}}, "cameras": {}}
+        )
+
+        self.assertEqual(list(migrated), ["mqtt", "restream", "cameras"])
+        self.assertEqual(migrated["restream"], {"streams": {"cam": "rtsp://a"}})
+
+    def test_an_existing_restream_section_is_left_alone(self):
+        config = {"go2rtc": {"streams": {}}, "restream": {"streams": {}}}
+
+        self.assertEqual(rename_go2rtc_section(config), config)
+
+
 class TestMigrateConfigFile(unittest.TestCase):
     """The full file migration, which is gated on shape as well as version."""
 
@@ -399,3 +415,26 @@ class TestMigrateConfigFile(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+    def test_a_current_config_with_a_go2rtc_section_is_renamed(self):
+        with open(self.config_file, "w") as f:
+            f.write(
+                f"version: {CURRENT_CONFIG_VERSION}\n"
+                "mqtt:\n"
+                "  enabled: false\n"
+                "# live view restreams\n"
+                "go2rtc:\n"
+                "  streams:\n"
+                "    # the front camera\n"
+                "    front: rtsp://a\n"
+                "cameras: {}\n"
+            )
+
+        migrate_frigate_config(self.config_file)
+
+        with open(self.config_file) as f:
+            text = f.read()
+
+        self.assertNotIn("go2rtc", text)
+        self.assertIn("# live view restreams\nrestream:\n", text)
+        self.assertIn("    # the front camera\n    front: rtsp://a\n", text)

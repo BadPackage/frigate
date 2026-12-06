@@ -362,16 +362,16 @@ export function LiveStreamsField(props: FieldProps) {
   const transcode = formContext?.formData?.transcode as
     LiveTranscodeConfig | undefined;
 
-  const go2rtcStreamNames = useMemo<string[]>(() => {
-    const streams = formContext?.fullConfig?.go2rtc?.streams;
+  const restreamNames = useMemo<string[]>(() => {
+    const streams = formContext?.fullConfig?.restream?.streams;
     if (!streams || typeof streams !== "object") return [];
     return Object.keys(streams).sort();
-  }, [formContext?.fullConfig?.go2rtc?.streams]);
+  }, [formContext?.fullConfig?.restream?.streams]);
 
   const isGenerated = useCallback(
     (name: string) =>
-      isTranscodeStreamName(camera, name) && !go2rtcStreamNames.includes(name),
-    [camera, go2rtcStreamNames],
+      isTranscodeStreamName(camera, name) && !restreamNames.includes(name),
+    [camera, restreamNames],
   );
 
   const emptyPath = useMemo(() => [] as FieldPathList, []);
@@ -521,7 +521,7 @@ export function LiveStreamsField(props: FieldProps) {
 
         try {
           const response = await axios.get(
-            `go2rtc/streams/${encodeURIComponent(name)}/bitrate`,
+            `restream/streams/${encodeURIComponent(name)}/bitrate`,
           );
           return [name, { kbps: response.data.kbps, set: false }];
         } catch {
@@ -589,7 +589,7 @@ export function LiveStreamsField(props: FieldProps) {
               data={data}
               generated={isGenerated(data[key] ?? "")}
               rate={rates[data[key] ?? ""]}
-              options={go2rtcStreamNames}
+              options={restreamNames}
               disabled={disabled}
               readonly={readonly}
               onRename={handleRenameKey}

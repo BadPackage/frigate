@@ -252,8 +252,8 @@ export class ApiMocker {
         : route.fulfill({ json: { message: "ok" } }),
     );
 
-    // Go2RTC streams
-    await this.page.route("**/api/go2rtc/streams**", (route) =>
+    // Restreams
+    await this.page.route("**/api/restream/streams**", (route) =>
       route.fulfill({ json: {} }),
     );
 

@@ -6,7 +6,7 @@ const live: SectionConfigOverrides = {
     sectionDocs: "/configuration/live",
     messages: [
       {
-        key: "no-go2rtc-stream",
+        key: "no-restream",
         health: true,
         messageKey: "configMessages.live.noGo2rtcStream",
         severity: "info",

@@ -87,11 +87,11 @@ export function CameraStreamingDialog({
     [config, streamName],
   );
 
-  // Fetch the go2rtc stream metadata directly when the parent didn't provide it
+  // Fetch the restream metadata directly when the parent didn't provide it
   // so codec/availability detection works regardless of caller
   const { data: fetchedMetadata } = useSWR<LiveStreamMetadata>(
     isRestreamed && streamName && !streamMetadata?.[streamName]
-      ? `go2rtc/streams/${streamName}`
+      ? `restream/streams/${streamName}`
       : null,
     {
       revalidateOnFocus: false,

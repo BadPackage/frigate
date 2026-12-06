@@ -204,7 +204,7 @@ def _route_markers(route: APIRoute) -> tuple[set[str], list[str] | None]:
                     admin_roles = list(roles)
             except TypeError, ValueError:
                 pass
-        elif name in ("require_camera_access", "require_go2rtc_stream_access"):
+        elif name in ("require_camera_access", "require_restream_access"):
             markers.add(CAMERA)
         elif name == "require_full_camera_access":
             markers.add(ALL_CAMERAS)

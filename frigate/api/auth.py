@@ -99,6 +99,7 @@ def require_admin_by_default():
         "/recordings/storage",
         "/recordings/summary",
         "/recordings/unavailable",
+        "/restream/streams",
         "/go2rtc/streams",
         "/event_ids",
         "/events",
@@ -114,7 +115,8 @@ def require_admin_by_default():
         "/reviews/",  # /reviews/viewed, /reviews/delete
         "/events/",  # /events/{id}/thumbnail, /events/summary, etc. (camera-scoped)
         "/export/",  # /export/{camera}/start/..., /export/{id}/rename, /export/{id}
-        "/go2rtc/streams/",  # /go2rtc/streams/{camera}
+        "/restream/streams/",  # /restream/streams/{camera}
+        "/go2rtc/streams/",  # the old name of /restream/streams/{camera}
         "/users/",  # /users/{username}/password (has own auth)
         "/preview/",  # /preview/{file}/thumbnail.jpg
         "/cases/",  # /cases/{case_id}
@@ -737,8 +739,8 @@ def auth(request: Request):
         int(request.headers.get("x-server-port", default=0))
         == request.app.auth_internal_port
     ):
-        # go2rtc runs the producer an unknown src describes for any caller
-        deny_status = deny_response_for_go2rtc_stream(
+        # the stream server runs the producer an unknown src describes for any caller
+        deny_status = deny_response_for_restream(
             request.headers.get("x-original-url"), None, request
         )
         if deny_status is not None:
@@ -785,7 +787,7 @@ def auth(request: Request):
         if deny_status is not None:
             return Response("", status_code=deny_status)
 
-        deny_status = deny_response_for_go2rtc_stream(original_url, role, request)
+        deny_status = deny_response_for_restream(original_url, role, request)
         if deny_status is not None:
             return Response("", status_code=deny_status)
 
@@ -882,7 +884,7 @@ def auth(request: Request):
         if deny_status is not None:
             return Response("", status_code=deny_status)
 
-        deny_status = deny_response_for_go2rtc_stream(original_url, role, request)
+        deny_status = deny_response_for_restream(original_url, role, request)
         if deny_status is not None:
             return Response("", status_code=deny_status)
 
@@ -1271,10 +1273,10 @@ def _get_stream_owner_cameras(request: Request, stream_name: str) -> set[str]:
     return owner_cameras
 
 
-def _is_existing_go2rtc_stream(request: Request, stream_name: str) -> bool:
-    """Check that `stream_name` names a stream go2rtc already knows about.
+def _is_existing_restream(request: Request, stream_name: str) -> bool:
+    """Check that `stream_name` names a stream the stream server already knows about.
 
-    go2rtc turns any `src` that is not an existing stream name into a new ad hoc
+    the stream server turns any `src` that is not an existing stream name into a new ad hoc
     stream and starts the producer it describes, so the proxied live-stream
     paths must only ever reference existing streams.
     """
@@ -1288,17 +1290,19 @@ def _is_existing_go2rtc_stream(request: Request, stream_name: str) -> bool:
     ):
         return True
 
-    config_streams = getattr(frigate_config.go2rtc, "streams", None) or {}
+    config_streams = getattr(frigate_config.restream, "streams", None) or {}
     if stream_name in config_streams:
         return True
 
-    # streams added at runtime through PUT /go2rtc/streams only exist in go2rtc
+    # streams added at runtime through PUT /restream/streams only exist in the stream server
     try:
         r = httpx.get(
             "http://127.0.0.1:1984/api/streams", timeout=2, follow_redirects=True
         )
     except httpx.HTTPError:
-        logger.warning("Unable to fetch streams from go2rtc to authorize request")
+        logger.warning(
+            "Unable to fetch streams from the stream server to authorize request"
+        )
         return False
 
     if r.is_error:
@@ -1310,29 +1314,30 @@ def _is_existing_go2rtc_stream(request: Request, stream_name: str) -> bool:
         return False
 
 
-# nginx proxies these paths straight to go2rtc with authentication-only checks
+# nginx proxies these paths straight to the stream server with authentication-only checks
 # (see auth_request.conf). Each names the desired stream via the `src` query
 # param, so the camera-level check must happen here in the `/auth` subrequest —
-# `require_go2rtc_stream_access` only guards the REST `/go2rtc/streams/{name}`
+# `require_restream_access` only guards the REST `/restream/streams/{name}`
 # endpoint, not these proxied live-stream paths. The nginx locations are prefix
 # matches, so anything under these paths is proxied too.
-GO2RTC_STREAM_PROXY_PATHS = frozenset(
+STREAM_PROXY_PATHS = frozenset(
     {
         "/live/mse/api/ws",
         "/live/webrtc/api/ws",
+        "/api/restream/webrtc",
         "/api/go2rtc/webrtc",
     }
 )
 
 
-def _is_go2rtc_stream_proxy_request(path: str, request: Request) -> bool:
-    # nginx marks requests routed through the go2rtc stream locations, and the
+def _is_stream_proxy_request(path: str, request: Request) -> bool:
+    # nginx marks requests routed through the restream locations, and the
     # normalized path catches them if that marker is ever missing
-    if request.headers.get("x-go2rtc-stream-proxy") == "1":
+    if request.headers.get("x-stream-proxy") == "1":
         return True
 
     normalized = normalize_request_path(path)
-    return any(normalized.startswith(p) for p in GO2RTC_STREAM_PROXY_PATHS)
+    return any(normalized.startswith(p) for p in STREAM_PROXY_PATHS)
 
 
 def _is_cross_origin_stream_request(original_url: str | None, request: Request) -> bool:
@@ -1340,7 +1345,7 @@ def _is_cross_origin_stream_request(original_url: str | None, request: Request) 
     # stopped before that early return
     upgrade = request.headers.get("x-original-upgrade", "").lower()
     path = split_request_uri(original_url or "")[0]
-    if upgrade != "websocket" and not _is_go2rtc_stream_proxy_request(path, request):
+    if upgrade != "websocket" and not _is_stream_proxy_request(path, request):
         return False
 
     return not origin_allowed(
@@ -1350,32 +1355,32 @@ def _is_cross_origin_stream_request(original_url: str | None, request: Request) 
     )
 
 
-def deny_response_for_go2rtc_stream(
+def deny_response_for_restream(
     original_url: str | None, role: str | None, request: Request
 ) -> int | None:
-    """Block go2rtc live-stream requests the current role may not make.
+    """Block live-stream requests the current role may not make.
 
-    Returns 403 when any `src` named in `original_url` is not an existing go2rtc
+    Returns 403 when any `src` named in `original_url` is not an existing
     stream (for every role), or when it resolves to a camera outside a
     restricted role's allow-list (or no `src` is provided for such a role),
     otherwise None. Mirrors the resolution logic in
-    `require_go2rtc_stream_access` so substream names map to their owning
+    `require_restream_access` so substream names map to their owning
     camera correctly.
     """
     if not original_url:
         return None
 
     path, query = split_request_uri(original_url)
-    if not _is_go2rtc_stream_proxy_request(path, request):
+    if not _is_stream_proxy_request(path, request):
         return None
 
     frigate_config = request.app.frigate_config
     sources = parse_qs(query, keep_blank_values=True).get("src", [])
 
-    # an unknown src would make go2rtc create an ad hoc stream from it, which
-    # bypasses the restricted-source checks on PUT /go2rtc/streams
+    # an unknown src would make the stream server create an ad hoc stream from it, which
+    # bypasses the restricted-source checks on PUT /restream/streams
     for src in sources:
-        if not _is_existing_go2rtc_stream(request, src):
+        if not _is_existing_restream(request, src):
             return 403
 
     # admin and full-access roles (no allow-list) bypass the camera check
@@ -1403,11 +1408,11 @@ def deny_response_for_go2rtc_stream(
     return None
 
 
-async def require_go2rtc_stream_access(
+async def require_restream_access(
     stream_name: str | None = None,
     request: Request = None,
 ):
-    """Dependency to enforce go2rtc stream access based on owning camera access."""
+    """Dependency to enforce restream access based on owning camera access."""
     if stream_name is None:
         return
 

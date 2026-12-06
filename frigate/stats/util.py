@@ -221,9 +221,8 @@ def frame_percent(fps: float, camera_fps: float, enabled: bool) -> float:
     return round(fps / camera_fps * 100, 1)
 
 
-def get_go2rtc_pid(cpu_usages: dict[str, dict[str, Any]]) -> int | None:
-    """Find the pid of the stream server, which took go2rtc's place, in the
-    cpu usages."""
+def get_stream_server_pid(cpu_usages: dict[str, dict[str, Any]]) -> int | None:
+    """Find the pid of the stream server in the cpu usages."""
     for pid, usage in cpu_usages.items():
         if usage.get("cmdline", "").split(" ")[0].endswith("/frigate-stream"):
             return int(pid)
@@ -363,10 +362,10 @@ def stats_snapshot(
     cpu_usages = stats.get("cpu_usages", {})
 
     # the stream server's pid changes when it is restarted
-    go2rtc_pid = get_go2rtc_pid(cpu_usages)
+    stream_server_pid = get_stream_server_pid(cpu_usages)
 
-    if go2rtc_pid is not None:
-        stats_tracking["processes"]["go2rtc"] = go2rtc_pid
+    if stream_server_pid is not None:
+        stats_tracking["processes"]["stream_server"] = stream_server_pid
 
     stats["processes"] = {}
     for name, pid in stats_tracking["processes"].items():

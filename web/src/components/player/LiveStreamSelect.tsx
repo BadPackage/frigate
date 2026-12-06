@@ -22,7 +22,7 @@ const GRID_ITEM =
   "h-auto min-h-10 min-w-[calc((100%-1rem)/3)] grow whitespace-normal bg-secondary [overflow-wrap:anywhere] px-2 py-2 text-secondary-foreground hover:bg-secondary hover:text-secondary-foreground data-[state=on]:bg-selected data-[state=on]:text-selected-foreground data-[state=on]:hover:bg-selected data-[state=on]:hover:text-selected-foreground";
 
 type LiveStreamSelectProps = {
-  // friendly name to go2rtc stream name, in ladder order
+  // friendly name to restream name, in ladder order
   streams: Record<string, string>;
   pinnedStream: string | undefined;
   playingStream: string;

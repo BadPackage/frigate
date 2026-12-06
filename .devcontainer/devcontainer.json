@@ -49,7 +49,7 @@
       "onAutoForward": "silent"
     },
     "8555": {
-      "label": "go2rtc WebRTC",
+      "label": "WebRTC",
       "onAutoForward": "silent"
     }
   },

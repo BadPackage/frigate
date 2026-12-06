@@ -1,4 +1,4 @@
-"""Same-origin check for browser WebSocket handshakes and go2rtc stream requests."""
+"""Same-origin check for browser WebSocket handshakes and restream requests."""
 
 from urllib.parse import urlsplit
 

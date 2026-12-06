@@ -300,8 +300,25 @@ paths:
     get:
       tags:
         - Camera
-      summary: Go2Rtc Streams
-      operationId: go2rtc_streams_go2rtc_streams_get
+      summary: Restreams
+      operationId: restreams_go2rtc_streams_get
+      deprecated: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+        - frigateUserAuth: []
+      x-required-role: any
+      description: '**Access:** Any authenticated user.'
+  /restream/streams:
+    get:
+      tags:
+        - Camera
+      summary: Restreams
+      operationId: restreams_restream_streams_get
       responses:
         '200':
           description: Successful Response
@@ -316,8 +333,9 @@ paths:
     get:
       tags:
         - Camera
-      summary: Go2Rtc Camera Stream
-      operationId: go2rtc_camera_stream_go2rtc_streams__stream_name__get
+      summary: Get Restream
+      operationId: get_restream_go2rtc_streams__stream_name__get
+      deprecated: true
       parameters:
         - name: stream_name
           in: path
@@ -346,12 +364,13 @@ paths:
     put:
       tags:
         - Camera
-      summary: Go2Rtc Add Stream
+      summary: Add Restream
       description: |-
         **Access:** Admin role required.
 
-        Add or update a go2rtc stream configuration.
-      operationId: go2rtc_add_stream_go2rtc_streams__stream_name__put
+        Add or update a restream configuration.
+      operationId: add_restream_go2rtc_streams__stream_name__put
+      deprecated: true
       parameters:
         - name: stream_name
           in: path
@@ -384,12 +403,113 @@ paths:
     delete:
       tags:
         - Camera
-      summary: Go2Rtc Delete Stream
+      summary: Delete Restream
       description: |-
         **Access:** Admin role required.
 
-        Delete a go2rtc stream.
-      operationId: go2rtc_delete_stream_go2rtc_streams__stream_name__delete
+        Delete a restream.
+      operationId: delete_restream_go2rtc_streams__stream_name__delete
+      deprecated: true
+      parameters:
+        - name: stream_name
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Stream Name
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /restream/streams/{stream_name}:
+    get:
+      tags:
+        - Camera
+      summary: Get Restream
+      operationId: get_restream_restream_streams__stream_name__get
+      parameters:
+        - name: stream_name
+          in: path
+          required: true
+          schema:
+            anyOf:
+              - type: string
+              - type: 'null'
+            title: Stream Name
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateUserAuth: []
+      x-required-role: camera
+      description: '**Access:** Authenticated user with access to the referenced camera.'
+    put:
+      tags:
+        - Camera
+      summary: Add Restream
+      description: |-
+        **Access:** Admin role required.
+
+        Add or update a restream configuration.
+      operationId: add_restream_restream_streams__stream_name__put
+      parameters:
+        - name: stream_name
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Stream Name
+        - name: src
+          in: query
+          required: false
+          schema:
+            type: string
+            default: ''
+            title: Src
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+    delete:
+      tags:
+        - Camera
+      summary: Delete Restream
+      description: |-
+        **Access:** Admin role required.
+
+        Delete a restream.
+      operationId: delete_restream_restream_streams__stream_name__delete
       parameters:
         - name: stream_name
           in: path
@@ -416,13 +536,45 @@ paths:
     get:
       tags:
         - Camera
-      summary: Go2Rtc Stream Bitrate
+      summary: Restream Bitrate
       description: |-
         **Access:** Admin role required.
 
-        Measure a go2rtc stream's bitrate over a few seconds.
-      operationId: 
-        go2rtc_stream_bitrate_go2rtc_streams__stream_name__bitrate_get
+        Measure a restream's bitrate over a few seconds.
+      operationId: restream_bitrate_go2rtc_streams__stream_name__bitrate_get
+      deprecated: true
+      parameters:
+        - name: stream_name
+          in: path
+          required: true
+          schema:
+            type: string
+            title: Stream Name
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+        - frigateAdminAuth: []
+      x-required-role: admin
+  /restream/streams/{stream_name}/bitrate:
+    get:
+      tags:
+        - Camera
+      summary: Restream Bitrate
+      description: |-
+        **Access:** Admin role required.
+
+        Measure a restream's bitrate over a few seconds.
+      operationId: restream_bitrate_restream_streams__stream_name__bitrate_get
       parameters:
         - name: stream_name
           in: path
@@ -2696,7 +2848,7 @@ paths:
       description: |-
         **Access:** Admin role required.
 
-        Admin-only endpoint that returns camera paths and go2rtc streams without credential masking.
+        Admin-only endpoint that returns camera paths and restreams without credential masking.
       operationId: config_raw_paths_config_raw_paths_get
       responses:
         '200':
@@ -2827,7 +2979,9 @@ paths:
       description: |-
         **Access:** Admin role required.
 
-        Get logs for the requested service (frigate/nginx/go2rtc)
+        Get logs for the requested service (frigate/nginx/stream).
+
+        go2rtc is the stream server's log under its old name.
       operationId: logs_logs__service__get
       parameters:
         - name: service
@@ -2838,6 +2992,7 @@ paths:
             enum:
               - frigate
               - nginx
+              - stream
               - go2rtc
             title: Service
         - name: download
@@ -5616,7 +5771,7 @@ paths:
       description: |-
         **Access:** Authenticated user with access to the referenced camera.
 
-        An MJPEG stream of the camera's latest processed frame, intended for debugging only. Every frame of every open stream is color converted, annotated, resized, and JPEG encoded in Frigate's main process, which adds load to the system and can slow down Frigate's processing. It is strictly not recommended to view this stream continuously, such as on a dashboard. For live viewing, use a go2rtc restream instead. The frame rate and resolution can be raised with the fps and height parameters, for example ?fps=10&height=1080, at the cost of additional load.
+        An MJPEG stream of the camera's latest processed frame, intended for debugging only. Every frame of every open stream is color converted, annotated, resized, and JPEG encoded in Frigate's main process, which adds load to the system and can slow down Frigate's processing. It is strictly not recommended to view this stream continuously, such as on a dashboard. For live viewing, use a restream instead. The frame rate and resolution can be raised with the fps and height parameters, for example ?fps=10&height=1080, at the cost of additional load.
       operationId: mjpeg_feed__camera_name__get
       parameters:
         - name: camera_name

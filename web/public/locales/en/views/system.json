@@ -6,7 +6,7 @@
     "enrichments": "Enrichments Stats - Frigate",
     "logs": {
       "frigate": "Frigate Logs - Frigate",
-      "go2rtc": "Go2RTC Logs - Frigate",
+      "stream": "Stream Server Logs - Frigate",
       "nginx": "Nginx Logs - Frigate",
       "websocket": "Messages Logs - Frigate"
     },
@@ -59,7 +59,7 @@
         "update_available": "Frigate {{version}} is available"
       },
       "streamPrefix": "Stream {{index}}: {{message}}",
-      "streamPrefixRestream": "Stream {{index}} (via go2rtc): {{message}}",
+      "streamPrefixRestream": "Stream {{index}} (via restream): {{message}}",
       "streamProbeFailed": "Stream {{index}} could not be probed: {{error}}",
       "cameraProbeFailed": "Streams could not be probed: {{error}}"
     },
@@ -210,7 +210,7 @@
       "processCpuUsage": "Process CPU Usage",
       "processMemoryUsage": "Process Memory Usage",
       "series": {
-        "go2rtc": "go2rtc",
+        "stream_server": "stream server",
         "recording": "recording",
         "review_segment": "review segment",
         "embeddings": "embeddings",

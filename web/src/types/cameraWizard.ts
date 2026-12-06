@@ -187,7 +187,7 @@ export type CameraConfigData = {
       };
     };
   };
-  go2rtc?: {
+  restream?: {
     streams: {
       [streamName: string]: string[];
     };
