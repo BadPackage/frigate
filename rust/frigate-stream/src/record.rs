@@ -10,7 +10,7 @@ use std::io::{BufWriter, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::av::{AudioDecoder, AudioEncoder};
 use crate::config::{RecordAudio, RecordOutput};
@@ -19,6 +19,9 @@ use crate::media::{Codec, Frame, Kind, Track};
 use crate::mp4::{self, SampleInfo};
 use crate::stats::RecordStats;
 use crate::{debug, error, info, warning};
+
+/// How long without frames before the open segment is finished.
+const OUTAGE_CLOSE: Duration = Duration::from_secs(5);
 
 /// The cache file name of a segment starting at `wall`, in local time as
 /// ffmpeg's strftime wrote it.
@@ -249,10 +252,25 @@ impl Recorder {
         let mut audio_track: Option<Track> = None;
         let mut planned_for: Option<u64> = None;
         let mut timescale = 0;
+        let mut last_frame = Instant::now();
 
         while !stop.load(Ordering::Relaxed) {
             let frame = match sub.recv_blocking(Duration::from_secs(1)) {
-                None => continue,
+                None => {
+                    // finish the footage from before an outage now: a part
+                    // left open can't be recovered if the server dies
+                    if segment.is_some() && last_frame.elapsed() > OUTAGE_CLOSE {
+                        warning!("{label} got no frames for {OUTAGE_CLOSE:?}; closing the segment");
+                        self.close(
+                            &mut segment,
+                            &audio_plan,
+                            audio_track.as_ref(),
+                            timescale,
+                            stats,
+                        );
+                    }
+                    continue;
+                }
                 Some(Ok(frame)) => frame,
                 Some(Err(RecvError::Lagged(n))) => {
                     warning!("{label} fell {n} frames behind; starting a new segment");
@@ -267,6 +285,7 @@ impl Recorder {
                 }
                 Some(Err(RecvError::Closed)) => break,
             };
+            last_frame = Instant::now();
 
             if planned_for != Some(frame.tracks.session) {
                 audio_track = frame.tracks.audio.clone();

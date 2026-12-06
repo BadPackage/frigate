@@ -8,7 +8,11 @@ from unittest.mock import MagicMock, patch
 
 from frigate.config import FrigateConfig
 from frigate.const import STREAM_TYPE_MAIN, STREAM_TYPE_SUB
-from frigate.video.watchdog import NO_FRAMES_TIMEOUT, CameraWatchdog
+from frigate.video.watchdog import (
+    DETECT_OFFLINE_GRACE,
+    NO_FRAMES_TIMEOUT,
+    CameraWatchdog,
+)
 
 
 class FakeServer:
@@ -202,7 +206,9 @@ class TestCameraWatchdogStreamHealth(unittest.TestCase):
 
 
 class TestCameraWatchdogReconnects(unittest.TestCase):
-    def _healthy_stats(self, last_frame: float) -> dict[str, Any]:
+    def _healthy_stats(
+        self, last_frame: float, detect_online: bool = True
+    ) -> dict[str, Any]:
         return {
             "pid": 1234,
             "cameras": {
@@ -210,6 +216,7 @@ class TestCameraWatchdogReconnects(unittest.TestCase):
                     "camera_fps": 5.0,
                     "skipped_fps": 0.0,
                     "last_frame": last_frame,
+                    "detect_online": detect_online,
                 }
             },
             "streams": {
@@ -234,16 +241,52 @@ class TestCameraWatchdogReconnects(unittest.TestCase):
     def test_no_frames_reconnects_the_detect_stream(self):
         watchdog = build_watchdog()
         server: FakeServer = watchdog.server  # type: ignore[assignment]
-        server.current_stats = self._healthy_stats(100.0)
+        server.current_stats = self._healthy_stats(100.0, detect_online=False)
         watchdog._check_health(0)
 
         # the same frame time, long after it last changed
         watchdog.last_frame_change = time.monotonic() - NO_FRAMES_TIMEOUT - 1
+        watchdog.detect_offline_since = time.monotonic() - NO_FRAMES_TIMEOUT - 1
         watchdog._check_health(0)
 
         assert server.reconnected == ["_frigate_front_door_1"]
         assert watchdog.detect_status.last_status == "offline"
         assert watchdog.camera_metrics.camera_fps.value == 0
+
+    def test_detect_goes_offline_after_a_short_grace(self):
+        watchdog = build_watchdog()
+        server: FakeServer = watchdog.server  # type: ignore[assignment]
+        server.current_stats = self._healthy_stats(time.time())
+        watchdog._check_health(0)
+        assert watchdog.detect_status.last_status == "online"
+
+        server.current_stats = self._healthy_stats(time.time(), detect_online=False)
+        watchdog._check_health(0)
+
+        # a hiccup shorter than the grace keeps the camera online
+        assert watchdog.detect_status.last_status == "online"
+        assert watchdog.camera_metrics.camera_fps.value == 0
+
+        assert watchdog.detect_offline_since is not None
+        watchdog.detect_offline_since -= DETECT_OFFLINE_GRACE
+        watchdog._check_health(0)
+
+        assert watchdog.detect_status.last_status == "offline"
+        assert server.reconnected == []
+
+    def test_reconnecting_does_not_bring_detect_back_online(self):
+        watchdog = build_watchdog()
+        server: FakeServer = watchdog.server  # type: ignore[assignment]
+        server.current_stats = self._healthy_stats(100.0, detect_online=False)
+        watchdog._check_health(0)
+        watchdog.last_frame_change = time.monotonic() - NO_FRAMES_TIMEOUT - 1
+        watchdog.detect_offline_since = time.monotonic() - NO_FRAMES_TIMEOUT - 1
+        watchdog._check_health(0)
+
+        # the reconnect resets the frame timer, but the camera is still down
+        watchdog._check_health(time.monotonic())
+
+        assert watchdog.detect_status.last_status == "offline"
 
     def test_reconnects_wait_for_the_retry_interval(self):
         watchdog = build_watchdog()

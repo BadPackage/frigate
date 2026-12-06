@@ -133,21 +133,38 @@ pub fn parse(source: &str) -> Source {
     })
 }
 
-/// A source URL with its password hidden, for logs.
-pub fn masked(source: &str) -> String {
-    let Some(scheme_end) = source.find("://") else {
-        return source.to_string();
-    };
-    let rest = &source[scheme_end + 3..];
-    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+/// Text with the password of every URL in it hidden, for logs: a source,
+/// an ffmpeg command line or ffmpeg's own error output.
+pub fn masked(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
 
-    match rest[..authority_end].rfind('@') {
-        Some(at) => {
-            let user = rest[..at].split(':').next().unwrap_or_default();
-            format!("{}{user}:*@{}", &source[..scheme_end + 3], &rest[at + 1..])
+    while let Some(scheme_end) = rest.find("://") {
+        let (head, tail) = rest.split_at(scheme_end + 3);
+        out.push_str(head);
+
+        // the URL ends at whitespace or a quote; a password may hold '/',
+        // '?' or '#', so the user info runs to the URL's last '@'
+        let url_end = tail
+            .find(|c: char| c.is_whitespace() || matches!(c, '\'' | '"'))
+            .unwrap_or(tail.len());
+        let url = &tail[..url_end];
+
+        match url.rfind('@') {
+            Some(at) => {
+                let user = url[..at].split(':').next().unwrap_or_default();
+                out.push_str(user);
+                out.push_str(":*");
+                out.push_str(&url[at..]);
+            }
+            None => out.push_str(url),
         }
-        None => source.to_string(),
+
+        rest = &tail[url_end..];
     }
+
+    out.push_str(rest);
+    out
 }
 
 /// Keeps the stream connected to the first of its sources that works, until
@@ -176,6 +193,7 @@ pub async fn run(stream: Arc<Stream>) {
                     None
                 }
                 Err(e) => {
+                    let e = masked(&e);
                     warning!("{}: {shown} failed: {e}", stream.name);
                     Some(e)
                 }
@@ -609,6 +627,8 @@ async fn read_child(stream: &Arc<Stream>, mut args: Vec<String>) -> Result<(), S
         let mut lines = BufReader::new(stderr).lines();
 
         while let Ok(Some(line)) = lines.next_line().await {
+            // ffmpeg names the input, credentials and all, in its errors
+            let line = masked(&line);
             debug!("{name} ffmpeg: {line}");
             let mut last = lock(&lines_out);
             last.push(line);
@@ -700,6 +720,18 @@ mod tests {
             "rtsp://admin:*@10.0.0.2:554/h264"
         );
         assert_eq!(masked("rtsp://10.0.0.2/x"), "rtsp://10.0.0.2/x");
+    }
+
+    #[test]
+    fn masks_every_url_in_ffmpeg_output() {
+        let line = "Error opening input file rtsp://admin:pa/ss#1@10.0.0.2:554/main. \
+                    -i 'rtsp://u:p@cam/sub' and http://cam/snap.jpg";
+
+        assert_eq!(
+            masked(line),
+            "Error opening input file rtsp://admin:*@10.0.0.2:554/main. \
+             -i 'rtsp://u:*@cam/sub' and http://cam/snap.jpg"
+        );
     }
 
     #[test]

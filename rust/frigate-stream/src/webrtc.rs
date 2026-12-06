@@ -5,7 +5,7 @@
 //! as the camera sends it (H.264, or H.265 for browsers that offer it); G.711
 //! and Opus audio go out as they are, AAC is transcoded to Opus.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -124,6 +124,9 @@ impl WebRtc {
                     continue;
                 }
             };
+            // a socket on [::] sees IPv4 viewers as ::ffff:a.b.c.d, which
+            // matches none of the IPv4 candidates
+            let source = SocketAddr::new(source.ip().to_canonical(), source.port());
             let data = buf[..n].to_vec();
             let peer = {
                 let mut routes = lock(&self.routes);
@@ -263,6 +266,7 @@ impl WebRtc {
             timelines: HashMap::new(),
             need_key: true,
             transcoder: None,
+            pending_audio: VecDeque::new(),
         };
 
         tokio::spawn(async move {
@@ -359,6 +363,9 @@ struct Peer {
     timelines: HashMap<Kind, Timeline>,
     need_key: bool,
     transcoder: Option<(AudioDecoder, AudioEncoder)>,
+    /// Opus packets made from one AAC frame, written one per poll: str0m
+    /// takes a single write between polls.
+    pending_audio: VecDeque<(MediaTime, Vec<u8>)>,
 }
 
 impl Peer {
@@ -375,7 +382,8 @@ impl Peer {
                 match self.rtc.poll_output().map_err(|e| e.to_string())? {
                     Output::Timeout(at) => break at,
                     Output::Transmit(t) => {
-                        let _ = self.socket.send_to(&t.contents, t.destination).await;
+                        let destination = socket_destination(self.local, t.destination);
+                        let _ = self.socket.send_to(&t.contents, destination).await;
                     }
                     Output::Event(event) => match event {
                         Event::Connected => {
@@ -400,6 +408,11 @@ impl Peer {
 
             if !connected && started.elapsed() > CONNECT_TIMEOUT {
                 return Err("timed out connecting".into());
+            }
+
+            if let Some((time, packet)) = self.pending_audio.pop_front() {
+                self.write_audio(time, packet)?;
+                continue;
             }
 
             let sleep = deadline.saturating_duration_since(Instant::now());
@@ -483,9 +496,9 @@ impl Peer {
                 }
             }
             (Kind::Audio, Codec::Aac) => {
-                let Some((mid, pt, _)) = self.audio else {
+                if self.audio.is_none() {
                     return Ok(());
-                };
+                }
 
                 if self.transcoder.is_none() {
                     let extradata = track
@@ -522,16 +535,8 @@ impl Peer {
                 }
 
                 for (pts, packet) in encoder.encode(&samples)? {
-                    if let Some(writer) = self.rtc.writer(mid) {
-                        writer
-                            .write(
-                                pt,
-                                now,
-                                MediaTime::new(pts.max(0) as u64, Frequency::FORTY_EIGHT_KHZ),
-                                packet,
-                            )
-                            .map_err(|e| e.to_string())?;
-                    }
+                    let time = MediaTime::new(pts.max(0) as u64, Frequency::FORTY_EIGHT_KHZ);
+                    self.pending_audio.push_back((time, packet));
                 }
             }
             (Kind::Audio, codec) => {
@@ -553,6 +558,31 @@ impl Peer {
         }
 
         Ok(())
+    }
+
+    fn write_audio(&mut self, time: MediaTime, packet: Vec<u8>) -> Result<(), String> {
+        let Some((mid, pt, _)) = self.audio else {
+            return Ok(());
+        };
+
+        if let Some(writer) = self.rtc.writer(mid) {
+            writer
+                .write(pt, Instant::now(), time, packet)
+                .map_err(|e| e.to_string())?;
+        }
+
+        Ok(())
+    }
+}
+
+/// Where to send a packet from a socket bound to `local`: an IPv6 socket
+/// reaches IPv4 viewers through their mapped address.
+fn socket_destination(local: SocketAddr, destination: SocketAddr) -> SocketAddr {
+    match (local, destination) {
+        (SocketAddr::V6(_), SocketAddr::V4(v4)) => {
+            SocketAddr::new(IpAddr::V6(v4.ip().to_ipv6_mapped()), v4.port())
+        }
+        _ => destination,
     }
 }
 
