@@ -15,13 +15,14 @@ use frigate_detector::{error, info, server};
 const USAGE: &str = "usage: frigate-detector < config.json
        frigate-detector bench [runs] [key=value ...]
 
-bench loads a model and times inference on the selected device. The keys are
-the detector config keys, defaulting to Frigate's default model:
-  path=/yolox_nano.onnx model_type=yolox width=416 height=416
-  input_tensor=nchw input_dtype=float_denorm device=AUTO
-For example, TensorRT with a custom YOLO model:
-  frigate-detector bench 1000 device=Tensorrt path=/config/model_cache/yolov9-t.onnx \\
-    model_type=yolo-generic width=320 height=320 input_dtype=float";
+bench loads a model and times inference on the selected device (device=AUTO
+unless given). The keys are the model config keys. Without path it times
+Frigate's default model. With path the other keys default as in Frigate's
+model config (model_type=ssd width=320 height=320 input_tensor=nhwc
+input_dtype=int), so give the ones the model's config sets.
+For example, a custom YOLO model on the first GPU:
+  frigate-detector bench 1000 device=0 path=/config/model_cache/yolov9-t.onnx \\
+    model_type=yolo-generic width=320 height=320 input_tensor=nchw input_dtype=float";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -67,22 +68,29 @@ fn run() -> Result<(), String> {
     server::serve(&config, &mut engine)
 }
 
-fn bench(args: &[String]) -> Result<(), String> {
-    let (runs, overrides) = match args.first().map(|a| a.parse::<usize>()) {
-        Some(Ok(runs)) => (runs, &args[1..]),
-        _ => (500, args),
-    };
+/// The detector config `bench` runs, from its key=value arguments.
+fn bench_config(overrides: &[String]) -> Result<Config, String> {
+    let custom = overrides.iter().any(|arg| arg.starts_with("path="));
 
-    let mut config = serde_json::json!({
-        "name": "bench",
-        "path": "/yolox_nano.onnx",
-        "model_type": "yolox",
-        "width": 416,
-        "height": 416,
-        "input_tensor": "nchw",
-        "input_dtype": "float_denorm",
-        "tensorrt_fp16": std::env::var("USE_FP16").is_ok_and(|v| v.eq_ignore_ascii_case("true")),
-    });
+    // A custom model inherits nothing from the default model, whose input
+    // settings would not fit it, but starts from the defaults of Frigate's
+    // model config, as it would there.
+    let mut config = if custom {
+        serde_json::json!({ "model_type": "ssd", "width": 320, "height": 320 })
+    } else {
+        serde_json::json!({
+            "path": "/yolox_nano.onnx",
+            "model_type": "yolox",
+            "width": 416,
+            "height": 416,
+            "input_tensor": "nchw",
+            "input_dtype": "float_denorm",
+        })
+    };
+    config["name"] = "bench".into();
+    config["tensorrt_fp16"] = std::env::var("USE_FP16")
+        .is_ok_and(|v| v.eq_ignore_ascii_case("true"))
+        .into();
 
     for arg in overrides {
         let (key, value) = arg
@@ -96,7 +104,16 @@ fn bench(args: &[String]) -> Result<(), String> {
         };
     }
 
-    let config = Config::from_json(&config.to_string())?;
+    Config::from_json(&config.to_string())
+}
+
+fn bench(args: &[String]) -> Result<(), String> {
+    let (runs, overrides) = match args.first().map(|a| a.parse::<usize>()) {
+        Some(Ok(runs)) => (runs, &args[1..]),
+        _ => (500, args),
+    };
+
+    let config = bench_config(overrides)?;
     let env = init_runtime()?;
 
     let started = Instant::now();
@@ -142,4 +159,40 @@ fn bench(args: &[String]) -> Result<(), String> {
         times[times.len() - 1],
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use frigate_detector::config::{InputDType, InputTensor};
+
+    use super::*;
+
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn without_a_path_bench_runs_the_default_model() {
+        let config = bench_config(&args(&["device=0"])).unwrap();
+
+        assert_eq!(config.path, std::path::Path::new("/yolox_nano.onnx"));
+        assert_eq!(config.input_dtype, InputDType::FloatDenorm);
+        assert_eq!(config.device, "0");
+    }
+
+    #[test]
+    fn a_custom_model_gets_frigates_model_defaults() {
+        let config = bench_config(&args(&[
+            "path=/config/model.onnx",
+            "model_type=yolo-generic",
+            "width=640",
+            "height=640",
+            "input_tensor=nchw",
+        ]))
+        .unwrap();
+
+        assert_eq!(config.width, 640);
+        assert_eq!(config.input_tensor, InputTensor::Nchw);
+        assert_eq!(config.input_dtype, InputDType::Int);
+    }
 }

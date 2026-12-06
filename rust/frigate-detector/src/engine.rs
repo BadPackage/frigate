@@ -18,19 +18,13 @@ use crate::{info, warning};
 
 const MIGRAPHX: &str = "MIGraphXExecutionProvider";
 
-/// Load ONNX Runtime from ORT_DYLIB_PATH, the library of the image's build.
+/// The image's Python installation, whose onnxruntime package carries the
+/// ONNX Runtime build of the GPU images and the arm64 image.
+const PYTHON_LIB: &str = "/usr/local/python/current/lib";
+
+/// Load the ONNX Runtime library of the image's build.
 pub fn init_runtime() -> Result<Environment, String> {
-    let path = std::env::var_os("ORT_DYLIB_PATH")
-        .filter(|p| !p.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            format!(
-                "{}onnxruntime{}",
-                std::env::consts::DLL_PREFIX,
-                std::env::consts::DLL_SUFFIX
-            )
-            .into()
-        });
+    let path = runtime_library(Path::new(PYTHON_LIB));
 
     ort::init_from(&path)
         .map_err(|e| format!("failed to load ONNX Runtime from {}: {e}", path.display()))?
@@ -44,6 +38,48 @@ pub fn init_runtime() -> Result<Environment, String> {
         ))
         .build()
         .map_err(|e| format!("failed to start ONNX Runtime: {e}"))
+}
+
+/// The ONNX Runtime library to load, found the same way as the Python
+/// supervisor finds it: ORT_DYLIB_PATH when it names an existing file (the
+/// OpenVINO build of the amd64 image), otherwise the library of the onnxruntime
+/// package. The supervisor passes its choice on, so this matters when the
+/// detector is run by hand, as for `bench`.
+fn runtime_library(python_lib: &Path) -> PathBuf {
+    std::env::var_os("ORT_DYLIB_PATH")
+        .filter(|p| !p.is_empty())
+        .map(PathBuf::from)
+        .filter(|p| p.exists())
+        .or_else(|| package_library(python_lib))
+        .unwrap_or_else(|| {
+            format!(
+                "{}onnxruntime{}",
+                std::env::consts::DLL_PREFIX,
+                std::env::consts::DLL_SUFFIX
+            )
+            .into()
+        })
+}
+
+/// The libonnxruntime in `<python_lib>/python3.*/site-packages/onnxruntime/capi`.
+fn package_library(python_lib: &Path) -> Option<PathBuf> {
+    let mut libraries: Vec<PathBuf> = std::fs::read_dir(python_lib)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path().join("site-packages/onnxruntime/capi"))
+        .filter_map(|capi| std::fs::read_dir(capi).ok())
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("libonnxruntime."))
+        })
+        .collect();
+
+    libraries.sort();
+    libraries.into_iter().next()
 }
 
 /// Execution provider setups, tried in order until one loads the model.
@@ -360,6 +396,28 @@ fn to_output(value: &DynValue) -> Result<Output, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_package_library_is_found_in_site_packages() {
+        let root = std::env::temp_dir().join(format!("frigate-ort-{}", std::process::id()));
+        let capi = root.join("python3.14/site-packages/onnxruntime/capi");
+        std::fs::create_dir_all(&capi).unwrap();
+        for name in [
+            "libonnxruntime.so.1.32.0",
+            "libonnxruntime_providers_cuda.so",
+            "onnxruntime_pybind11_state.so",
+        ] {
+            std::fs::write(capi.join(name), b"").unwrap();
+        }
+
+        assert_eq!(
+            package_library(&root),
+            Some(capi.join("libonnxruntime.so.1.32.0"))
+        );
+        assert_eq!(package_library(&root.join("missing")), None);
+
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 
     #[test]
     fn devices_fall_back_to_the_cpu() {
