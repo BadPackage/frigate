@@ -22,6 +22,7 @@ from frigate.const import (
     INCLUDED_FFMPEG_VERSIONS,
     REDACTED_CREDENTIAL_SENTINEL,
 )
+from frigate.detectors.detector_config import DETECTOR_TYPE, DEVICE_PATTERN
 from frigate.util.builtin import deep_merge
 from frigate.util.services import get_video_properties
 
@@ -1036,6 +1037,20 @@ def migrate_models(config: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any
         detector = detector or {}
         detector_type = detector.get("type", "cpu")
         device = detector.get(DETECTOR_DEVICE_FIELDS.get(detector_type, "device"))
+
+        if (
+            detector_type == DETECTOR_TYPE
+            and device is not None
+            and not re.match(DEVICE_PATTERN, str(device))
+        ):
+            # the onnx detector used to run any device it didn't recognize,
+            # such as 'cuda' or 'gpu', on the best hardware available
+            logger.warning(
+                "Detector '%s' set device '%s', which is not a supported device. It now runs on the best available hardware",
+                name,
+                device,
+            )
+            device = None
 
         device_string = detector_type if device is None else f"{detector_type}:{device}"
 
