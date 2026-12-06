@@ -378,6 +378,13 @@ impl Peer {
         let mut connected = false;
 
         loop {
+            // str0m sends what was written only once its clock passes the
+            // write, and frames arriving every 20 ms would keep the timer
+            // below from ever firing
+            self.rtc
+                .handle_input(Input::Timeout(Instant::now()))
+                .map_err(|e| e.to_string())?;
+
             let deadline = loop {
                 match self.rtc.poll_output().map_err(|e| e.to_string())? {
                     Output::Timeout(at) => break at,

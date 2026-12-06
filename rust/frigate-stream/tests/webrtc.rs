@@ -1,5 +1,5 @@
 //! A WebRTC viewer, played by a second str0m peer, receives the camera's
-//! video and audio. Needs ffmpeg with libx264 on the PATH.
+//! video and audio in real time. Needs ffmpeg with libx264 on the PATH.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -87,15 +87,23 @@ async fn view(source: &str, port: u16, audio_codec: Codec) {
 
     let mut video = (0, false, None);
     let mut audio = (0, None);
+    // when the first audio arrived, and the media time of the first and last
+    let mut audio_span: Option<(Instant, f64, f64)> = None;
     let started = Instant::now();
     let mut buf = vec![0u8; 2048];
 
-    while started.elapsed() < Duration::from_secs(20) && (video.0 < 10 || audio.0 < 10) {
+    while started.elapsed() < Duration::from_secs(20)
+        && audio_span.is_none_or(|(first, _, _)| first.elapsed() < PLAYED)
+    {
         let deadline = loop {
             match rtc.poll_output().unwrap() {
                 Output::Timeout(at) => break at,
+                // once media flows the viewer goes quiet, as browsers mostly
+                // are: the server can't rely on its packets to keep sending
                 Output::Transmit(t) => {
-                    socket.send_to(&t.contents, t.destination).await.unwrap();
+                    if audio_span.is_none() {
+                        socket.send_to(&t.contents, t.destination).await.unwrap();
+                    }
                 }
                 Output::Event(Event::MediaData(data)) => match data.params.spec().codec {
                     Codec::H264 => {
@@ -112,6 +120,9 @@ async fn view(source: &str, port: u16, audio_codec: Codec) {
                     codec => {
                         audio.0 += 1;
                         audio.1 = Some(codec);
+                        let time = data.time.as_seconds();
+                        let span = audio_span.get_or_insert((Instant::now(), time, time));
+                        span.2 = time;
                     }
                 },
                 Output::Event(_) => {}
@@ -138,9 +149,24 @@ async fn view(source: &str, port: u16, audio_codec: Codec) {
         }
     }
 
-    assert!(video.0 >= 10, "got {} video frames", video.0);
+    // media arrives as fast as the camera makes it: a viewer that got a
+    // seventh of it once still passed a count of 10 frames
+    let (_, first, last) = audio_span.expect("no audio arrived");
+    let played = PLAYED.as_secs_f64();
+    assert!(
+        last - first > played * 0.75,
+        "{:.2}s of audio arrived in {played}s",
+        last - first
+    );
+    assert!(
+        video.0 as f64 > 25.0 * played * 0.75,
+        "{} video frames arrived in {played}s",
+        video.0
+    );
     assert!(video.1, "the first frame has no SPS");
     assert_eq!(video.2, Some(Codec::H264));
-    assert!(audio.0 >= 10, "got {} audio frames", audio.0);
     assert_eq!(audio.1, Some(audio_codec));
 }
+
+/// How long the viewer plays once audio arrives.
+const PLAYED: Duration = Duration::from_secs(4);
