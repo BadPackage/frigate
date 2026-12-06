@@ -521,7 +521,7 @@ function MSEPlayer({
       };
     };
 
-    // go2rtc answers a codec it cannot provide with an error message
+    // the stream server answers a codec it cannot provide with an error message
     // instead of a negotiation reply
     onmessageRef.current["error"] = (msg) => {
       if (msg.type !== "error" || !msg.value?.includes("codecs not matched")) {

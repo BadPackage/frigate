@@ -2,7 +2,7 @@
  * Camera ffmpeg streams settings tests -- MEDIUM tier.
  *
  * Covers the input-path source toggle: each ffmpeg input can either point at a
- * go2rtc restream (picked from a dropdown, which writes the rtsp://127.0.0.1:8554
+ * restream (picked from a dropdown, which writes the rtsp://127.0.0.1:8554
  * path plus the preset-rtsp-restream input_args) or use a manually typed path.
  */
 
@@ -21,7 +21,7 @@ const CONFIG_SCHEMA = JSON.parse(
   ),
 );
 
-const GO2RTC_STREAMS = {
+const RESTREAMS = {
   dome_main: ["rtsp://user:pass@192.168.0.20:554/Stream1"],
   dome_sub: ["rtsp://user:pass@192.168.0.20:554/Stream2"],
 };
@@ -38,7 +38,7 @@ async function installRoutes(
   rawInputs: CameraInput[] = frontDoorInputs,
 ) {
   const config = configFactory({
-    go2rtc: { streams: GO2RTC_STREAMS },
+    restream: { streams: RESTREAMS },
     cameras: {
       front_door: {
         ffmpeg: { inputs: frontDoorInputs },
@@ -61,7 +61,7 @@ async function installRoutes(
     route.fulfill({
       json: {
         cameras: { front_door: { ffmpeg: { inputs: rawInputs } } },
-        go2rtc: { streams: GO2RTC_STREAMS },
+        restream: { streams: RESTREAMS },
       },
     }),
   );
@@ -82,7 +82,7 @@ async function installRoutes(
   return { capturedConfig: () => lastSavedConfig };
 }
 
-const RESTREAM_RADIO = "Restream (go2rtc)";
+const RESTREAM_RADIO = "Restream";
 const MANUAL_RADIO = "Manual input path";
 
 test.describe("camera ffmpeg input source toggle @medium", () => {
@@ -117,9 +117,9 @@ test.describe("camera ffmpeg input source toggle @medium", () => {
     await expect(
       frigateApp.page.getByRole("radio", { name: RESTREAM_RADIO }),
     ).toBeChecked();
-    // The dropdown is preselected to the matching go2rtc stream.
+    // The dropdown is preselected to the matching restream.
     await expect(
-      frigateApp.page.getByRole("combobox", { name: /go2rtc stream/i }),
+      frigateApp.page.getByRole("combobox", { name: "Restream" }),
     ).toContainText("dome_main");
   });
 
@@ -132,9 +132,7 @@ test.describe("camera ffmpeg input source toggle @medium", () => {
     await frigateApp.goto("/settings?page=cameraFfmpeg&camera=front_door");
 
     await frigateApp.page.getByRole("radio", { name: RESTREAM_RADIO }).click();
-    await frigateApp.page
-      .getByRole("combobox", { name: /go2rtc stream/i })
-      .click();
+    await frigateApp.page.getByRole("combobox", { name: "Restream" }).click();
 
     // The dropdown is searchable: typing narrows the list to matches only,
     // with no option to enter a custom stream name.

@@ -80,9 +80,9 @@ from frigate.util.live_streams import (
 from frigate.util.object_names import get_categorized_object_names
 from frigate.util.schema import get_config_schema
 from frigate.util.services import (
-    Go2rtcStreamIssue,
-    find_restricted_go2rtc_exec_changes,
-    find_restricted_go2rtc_stream_changes,
+    RestreamSourceIssue,
+    find_restricted_exec_changes,
+    find_restricted_restream_changes,
     get_nvidia_driver_info,
     process_logs,
     restart_frigate,
@@ -391,11 +391,11 @@ def config(request: Request):
                 camera_dict.get("base_config", {}).get("notifications", {}), "email"
             )
 
-    # remove go2rtc stream passwords
-    go2rtc: dict[str, Any] = config_obj.go2rtc.model_dump(
+    # remove restream passwords
+    restream: dict[str, Any] = config_obj.restream.model_dump(
         mode="json", warnings="none", exclude_none=True
     )
-    for stream_name, stream in go2rtc.get("streams", {}).items():
+    for stream_name, stream in restream.get("streams", {}).items():
         if stream is None:
             continue
         if isinstance(stream, str):
@@ -406,18 +406,21 @@ def config(request: Request):
             for item in stream:
                 cleaned.append(clean_camera_user_pass(item))
 
-        config["go2rtc"]["streams"][stream_name] = cleaned
+        config["restream"]["streams"][stream_name] = cleaned
 
-    _redact_go2rtc_credentials(config["go2rtc"])
+    _redact_restream_credentials(config["restream"])
 
     if not is_admin:
-        # go2rtc allows arbitrary extra keys, so non-admins get only what the
-        # UI reads: stream names, and webrtc, whose ice_servers credentials
-        # the browser needs
-        config["go2rtc"] = {
-            "streams": {name: [] for name in config["go2rtc"].get("streams", {})},
-            "webrtc": config["go2rtc"].get("webrtc", {}),
+        # the section allows arbitrary extra keys, so non-admins get only what
+        # the UI reads: stream names, and webrtc, whose ice_servers
+        # credentials the browser needs
+        config["restream"] = {
+            "streams": {name: [] for name in config["restream"].get("streams", {})},
+            "webrtc": config["restream"].get("webrtc", {}),
         }
+
+    # the Home Assistant integration still reads the section's old name
+    config["go2rtc"] = config["restream"]
 
     for index, model in enumerate(config_obj.models):
         model_dict = config["models"][index]
@@ -434,8 +437,8 @@ def _drop_ffmpeg_args(ffmpeg: dict[str, Any]) -> None:
         ffmpeg.pop(key, None)
 
 
-def _redact_go2rtc_credentials(go2rtc: dict[str, Any]) -> None:
-    """Redact go2rtc secrets outside of stream URLs, in place."""
+def _redact_restream_credentials(go2rtc: dict[str, Any]) -> None:
+    """Redact restream secrets outside of stream URLs, in place."""
     for section in ("rtsp", "api", "mqtt"):
         if isinstance(go2rtc.get(section), dict):
             redact_credential(go2rtc[section], "username")
@@ -515,10 +518,10 @@ def ffmpeg_presets():
 
 @router.get("/config/raw_paths", dependencies=[Depends(require_role(["admin"]))])
 def config_raw_paths(request: Request):
-    """Admin-only endpoint that returns camera paths and go2rtc streams without credential masking."""
+    """Admin-only endpoint that returns camera paths and restreams without credential masking."""
     config_obj: FrigateConfig = request.app.frigate_config
 
-    raw_paths = {"cameras": {}, "go2rtc": {"streams": {}}}
+    raw_paths = {"cameras": {}, "restream": {"streams": {}}}
 
     # Extract raw camera ffmpeg input paths
     for camera_name, camera in config_obj.cameras.items():
@@ -531,14 +534,14 @@ def config_raw_paths(request: Request):
             }
         }
 
-    # Extract raw go2rtc stream URLs
-    go2rtc_config = config_obj.go2rtc.model_dump(
+    # Extract raw restream URLs
+    restream_config = config_obj.restream.model_dump(
         mode="json", warnings="none", exclude_none=True
     )
-    for stream_name, stream in go2rtc_config.get("streams", {}).items():
+    for stream_name, stream in restream_config.get("streams", {}).items():
         if stream is None:
             continue
-        raw_paths["go2rtc"]["streams"][stream_name] = stream
+        raw_paths["restream"]["streams"][stream_name] = stream
 
     return JSONResponse(content=raw_paths)
 
@@ -562,9 +565,10 @@ def config_raw():
         )
 
 
-def _go2rtc_config(raw_config: str) -> tuple[dict[str, Any], Any]:
-    """Load the go2rtc section and environment_vars with the same loader Frigate
-    and go2rtc startup use.
+def _restream_config(raw_config: str) -> tuple[dict[str, Any], Any]:
+    """Load the restream section and environment_vars with the same loader
+    Frigate's startup uses. A config that still uses the section's old name,
+    go2rtc, is read under it.
 
     Raises ruamel.yaml.YAMLError when the config cannot be parsed.
     """
@@ -572,20 +576,23 @@ def _go2rtc_config(raw_config: str) -> tuple[dict[str, Any], Any]:
     if not isinstance(loaded, dict):
         return {}, None
 
-    go2rtc = loaded.get("go2rtc")
-    return go2rtc if isinstance(go2rtc, dict) else {}, loaded.get("environment_vars")
+    restream = loaded.get("restream", loaded.get("go2rtc"))
+    return (
+        restream if isinstance(restream, dict) else {},
+        loaded.get("environment_vars"),
+    )
 
 
-def _restricted_go2rtc_response(
+def _restricted_restream_response(
     old_raw_config: str, new_raw_config: str
 ) -> JSONResponse | None:
-    """Reject config changes that add restricted go2rtc sources or options.
+    """Reject config changes that add restricted restream sources or options.
 
-    The same sources are rejected by PUT /go2rtc/streams, and go2rtc would
+    The same sources are rejected by PUT /restream/streams, and the stream server would
     otherwise load them from the saved config on the next restart.
     """
     try:
-        new_go2rtc, new_env_vars = _go2rtc_config(new_raw_config)
+        new_restream, new_env_vars = _restream_config(new_raw_config)
     except ruamel.yaml.YAMLError:
         logger.warning("Rejected config change that could not be parsed")
         return JSONResponse(
@@ -594,29 +601,29 @@ def _restricted_go2rtc_response(
         )
 
     try:
-        old_go2rtc, _ = _go2rtc_config(old_raw_config)
+        old_restream, _ = _restream_config(old_raw_config)
     except ruamel.yaml.YAMLError:
         # with no readable saved config, every source is treated as new
-        old_go2rtc = {}
+        old_restream = {}
 
-    issues = find_restricted_go2rtc_stream_changes(
-        old_go2rtc.get("streams"), new_go2rtc.get("streams"), new_env_vars
+    issues = find_restricted_restream_changes(
+        old_restream.get("streams"), new_restream.get("streams"), new_env_vars
     )
-    exec_keys = find_restricted_go2rtc_exec_changes(old_go2rtc, new_go2rtc)
+    exec_keys = find_restricted_exec_changes(old_restream, new_restream)
     if not issues and not exec_keys:
         return None
 
     messages = []
     if exec_keys:
-        messages.append(f"Restricted go2rtc option: {', '.join(exec_keys)}")
+        messages.append(f"Restricted restream option: {', '.join(exec_keys)}")
     for issue, label in (
-        (Go2rtcStreamIssue.restricted, "Restricted go2rtc stream source in"),
-        (Go2rtcStreamIssue.unknown_variable, "Unknown variable in go2rtc stream"),
+        (RestreamSourceIssue.restricted, "Restricted restream source in"),
+        (RestreamSourceIssue.unknown_variable, "Unknown variable in restream"),
         (
-            Go2rtcStreamIssue.invalid_placeholder,
-            "Invalid variable placeholder in go2rtc stream",
+            RestreamSourceIssue.invalid_placeholder,
+            "Invalid variable placeholder in restream",
         ),
-        (Go2rtcStreamIssue.invalid_name, "Invalid go2rtc stream name"),
+        (RestreamSourceIssue.invalid_name, "Invalid restream name"),
     ):
         names = [name for name, found in issues.items() if found == issue]
         if names:
@@ -713,7 +720,7 @@ def config_save(save_option: str, body: Any = Body(media_type="text/plain")):
     except OSError:
         old_raw_config = ""
 
-    restricted_response = _restricted_go2rtc_response(old_raw_config, new_config)
+    restricted_response = _restricted_restream_response(old_raw_config, new_config)
     if restricted_response is not None:
         return restricted_response
 
@@ -1191,7 +1198,7 @@ def config_set(request: Request, body: AppConfigSetBody):
                         ),
                         status_code=400,
                     )
-                restricted_response = _restricted_go2rtc_response(
+                restricted_response = _restricted_restream_response(
                     old_raw_config, new_raw_config
                 )
                 if restricted_response is not None:
@@ -1210,12 +1217,12 @@ def config_set(request: Request, body: AppConfigSetBody):
             if request.app.dispatcher is not None:
                 request.app.dispatcher.clear_runtime_state_for_yaml_keys(updates.keys())
 
-            go2rtc_synced = True
+            restream_synced = True
 
             if body.requires_restart == 0 or body.update_topic:
                 old_config: FrigateConfig = request.app.frigate_config
                 swap_runtime_config(request.app, config)
-                go2rtc_synced = sync_transcode_streams(
+                restream_synced = sync_transcode_streams(
                     generated_transcode_streams(old_config),
                     generated_transcode_streams(config),
                 )
@@ -1278,7 +1285,7 @@ def config_set(request: Request, body: AppConfigSetBody):
                             if body.requires_restart == 0
                             else "Config successfully updated, restart to apply"
                         ),
-                        "go2rtc_synced": go2rtc_synced,
+                        "restream_synced": restream_synced,
                     }
                 ),
                 status_code=200,
@@ -1334,17 +1341,22 @@ def nvinfo():
     dependencies=[Depends(require_role(["admin"]))],
 )
 async def logs(
-    service: str = Path(json_schema_extra={"enum": ["frigate", "nginx", "go2rtc"]}),
+    service: str = Path(
+        json_schema_extra={"enum": ["frigate", "nginx", "stream", "go2rtc"]}
+    ),
     download: str | None = None,
     stream: bool | None = False,
     start: int | None = 0,
     end: int | None = None,
 ):
-    """Get logs for the requested service (frigate/nginx/go2rtc)"""
+    """Get logs for the requested service (frigate/nginx/stream).
+
+    go2rtc is the stream server's log under its old name.
+    """
 
     def service_lines(contents: str) -> str:
         """Keep only the requested service's lines of a shared log."""
-        if service != "go2rtc":
+        if service not in ("stream", "go2rtc"):
             return contents
 
         return "".join(
@@ -1389,7 +1401,8 @@ async def logs(
 
     log_locations = {
         "frigate": "/dev/shm/logs/frigate/current",
-        # the stream server that replaced go2rtc logs through frigate's log
+        # the stream server logs through frigate's log
+        "stream": "/dev/shm/logs/frigate/current",
         "go2rtc": "/dev/shm/logs/frigate/current",
         "nginx": "/dev/shm/logs/nginx/current",
     }

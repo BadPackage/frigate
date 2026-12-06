@@ -40,7 +40,7 @@ from frigate.util.image import create_mask
 from frigate.util.live_streams import (
     default_transcode_source,
     is_transcode_stream_name,
-    is_valid_go2rtc_stream_name,
+    is_valid_restream_name,
     transcode_stream_name,
     transcode_streams,
 )
@@ -302,11 +302,11 @@ def apply_live_transcode_streams(
 
     Enabled qualities missing from live.streams are appended, and entries the
     user placed keep their position. Transcoded names that are no longer
-    generated are dropped unless they name a real go2rtc stream.
+    generated are dropped unless they name a real restream.
     """
     live = camera_config.live
     transcode = live.transcode
-    go2rtc_streams = frigate_config.go2rtc.model_dump().get("streams") or {}
+    restreams = frigate_config.restream.model_dump().get("streams") or {}
     generated: dict[str, str] = {}
 
     if transcode.enabled:
@@ -315,14 +315,14 @@ def apply_live_transcode_streams(
                 camera_config.name, live.streams
             )
 
-        if transcode.source not in go2rtc_streams:
+        if transcode.source not in restreams:
             raise ValueError(
-                f"Camera {camera_config.name} has transcoded streams enabled, but its source {transcode.source} is not a go2rtc stream."
+                f"Camera {camera_config.name} has transcoded streams enabled, but its source {transcode.source} is not a restream."
             )
 
-        if not is_valid_go2rtc_stream_name(transcode.source):
+        if not is_valid_restream_name(transcode.source):
             raise ValueError(
-                f"Camera {camera_config.name} transcodes go2rtc stream {transcode.source}, whose name contains '#', whitespace or quotes."
+                f"Camera {camera_config.name} transcodes restream {transcode.source}, whose name contains '#', whitespace or quotes."
             )
 
         generated = transcode_streams(
@@ -332,16 +332,16 @@ def apply_live_transcode_streams(
         )
 
         for name in generated:
-            if name in go2rtc_streams:
+            if name in restreams:
                 raise ValueError(
-                    f"Camera {camera_config.name} generates transcoded stream {name}, which collides with a go2rtc stream of the same name."
+                    f"Camera {camera_config.name} generates transcoded stream {name}, which collides with a restream of the same name."
                 )
 
     streams = {
         label: name
         for label, name in live.streams.items()
         if name in generated
-        or name in go2rtc_streams
+        or name in restreams
         or not is_transcode_stream_name(camera_config.name, name)
     }
     placed = set(streams.values())
@@ -374,7 +374,7 @@ def verify_valid_live_stream_names(
 
         if (
             stream_name
-            not in frigate_config.go2rtc.model_dump().get("streams", {}).keys()
+            not in frigate_config.restream.model_dump().get("streams", {}).keys()
         ):
             return ValueError(
                 f"No restream with name {stream_name} exists for camera {camera_config.name}."
@@ -577,10 +577,10 @@ class FrigateConfig(FrigateBaseModel):
         title="Database",
         description="Settings for the SQLite database used by Frigate to store tracked object and recording metadata.",
     )
-    go2rtc: RestreamConfig = Field(
+    restream: RestreamConfig = Field(
         default_factory=RestreamConfig,
-        title="go2rtc",
-        description="Settings for the integrated go2rtc restreaming service used for live stream relaying and translation.",
+        title="Restream",
+        description="Settings for the integrated stream server that restreams cameras for live view over MSE, WebRTC and RTSP. Stream sources use go2rtc's syntax.",
     )
     mqtt: MqttConfig = Field(
         title="MQTT",
@@ -656,7 +656,7 @@ class FrigateConfig(FrigateBaseModel):
     live: CameraLiveConfig = Field(
         default_factory=CameraLiveConfig,
         title="Live playback",
-        description="Settings to control the jsmpeg live stream resolution and quality. This does not affect restreamed cameras that use go2rtc for live view.",
+        description="Settings to control the jsmpeg live stream resolution and quality. This does not affect restreamed cameras.",
     )
     motion: MotionConfig | None = Field(
         default=None,
@@ -1002,6 +1002,28 @@ class FrigateConfig(FrigateBaseModel):
             DEFAULT_SCENE,
         )
         return default
+
+    @model_validator(mode="before")
+    @classmethod
+    def rename_go2rtc(cls, data: Any) -> Any:
+        """Accept the go2rtc section under its old name.
+
+        The config file is migrated at startup, but a read-only one or a
+        config sent through the API can still use it.
+        """
+        if not isinstance(data, dict) or "go2rtc" not in data:
+            return data
+
+        if "restream" in data:
+            raise ValueError(
+                "go2rtc was renamed to restream; keep only the restream section"
+            )
+
+        logger.warning("The go2rtc config section was renamed to restream")
+        return {
+            ("restream" if key == "go2rtc" else key): value
+            for key, value in data.items()
+        }
 
     @model_validator(mode="after")
     def post_validation(self, info: ValidationInfo) -> Self:

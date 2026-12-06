@@ -7,6 +7,9 @@ import struct
 import tempfile
 import threading
 import unittest
+from unittest.mock import MagicMock, patch
+
+import requests
 
 from frigate.config import FrigateConfig
 from frigate.video.frames import FrameReceiver
@@ -17,6 +20,8 @@ from frigate.video.stream_server import (
     is_internal_stream_of,
     record_audio_for,
     restream_name,
+    server_config,
+    supervisor_webrtc_candidate,
 )
 
 
@@ -60,7 +65,7 @@ class TestStreamServerConfig(unittest.TestCase):
                 "detect": {"width": 640, "height": 360, "fps": 5},
                 "record": {"enabled": True},
             },
-            go2rtc={"streams": {"front": "rtsp://10.0.0.1:554/main"}},
+            restream={"streams": {"front": "rtsp://10.0.0.1:554/main"}},
         )
         streams = configured_streams(config)
         camera, internal = camera_server_config(
@@ -93,7 +98,7 @@ class TestStreamServerConfig(unittest.TestCase):
                     "inputs": [{"path": "rtsp://10.0.0.1/a", "roles": ["detect"]}]
                 }
             },
-            go2rtc={
+            restream={
                 "streams": {
                     "ok": ["rtsp://10.0.0.1/a", "exec:ffmpeg -i x {output}"],
                     "bad": "exec:rm -rf /",
@@ -116,6 +121,69 @@ class TestStreamServerConfig(unittest.TestCase):
         assert hwaccel_for("preset-vaapi") == "vaapi"
         assert hwaccel_for("") == "none"
         assert hwaccel_for(["-hwaccel", "cuda"]) == "cuda"
+
+
+def supervisor_response(data: dict) -> MagicMock:
+    response = MagicMock()
+    response.json.return_value = {"result": "ok", "data": data}
+    return response
+
+
+SUPERVISOR_REPLIES = {
+    "http://supervisor/network/interface/default/info": {
+        "ipv4": {"address": ["192.168.1.10/24"]}
+    },
+    "http://supervisor/addons/self/info": {"network": {"8555/tcp": 18555}},
+}
+
+
+class TestSupervisorWebrtcCandidate(unittest.TestCase):
+    @patch.dict(os.environ, {}, clear=True)
+    def test_outside_home_assistant_there_is_no_lookup(self):
+        with patch("frigate.video.stream_server.requests.get") as get:
+            assert supervisor_webrtc_candidate() is None
+            get.assert_not_called()
+
+    @patch.dict(os.environ, {"SUPERVISOR_TOKEN": "token"}, clear=True)
+    def test_the_host_address_and_mapped_port_are_offered(self):
+        with patch(
+            "frigate.video.stream_server.requests.get",
+            side_effect=lambda url, **_: supervisor_response(SUPERVISOR_REPLIES[url]),
+        ):
+            assert supervisor_webrtc_candidate() == "192.168.1.10:18555"
+
+            config = frigate_config(
+                {
+                    "ffmpeg": {
+                        "inputs": [{"path": "rtsp://10.0.0.1/a", "roles": ["detect"]}]
+                    },
+                    "detect": {"width": 640, "height": 360, "fps": 5},
+                }
+            )
+            assert server_config(config)["webrtc"]["candidates"] == [
+                "192.168.1.10:18555",
+                "stun:8555",
+            ]
+
+    @patch.dict(os.environ, {"SUPERVISOR_TOKEN": "token"}, clear=True)
+    def test_an_unreachable_supervisor_leaves_the_defaults(self):
+        with patch(
+            "frigate.video.stream_server.requests.get",
+            side_effect=requests.ConnectionError,
+        ):
+            with self.assertLogs("frigate.video.stream_server", "WARNING"):
+                assert supervisor_webrtc_candidate() is None
+
+    @patch.dict(os.environ, {"SUPERVISOR_TOKEN": "token"}, clear=True)
+    def test_an_unmapped_port_is_ignored(self):
+        replies = {**SUPERVISOR_REPLIES, "http://supervisor/addons/self/info": {}}
+
+        with patch(
+            "frigate.video.stream_server.requests.get",
+            side_effect=lambda url, **_: supervisor_response(replies[url]),
+        ):
+            with self.assertLogs("frigate.video.stream_server", "WARNING"):
+                assert supervisor_webrtc_candidate() is None
 
 
 class TestFrameReceiver(unittest.TestCase):

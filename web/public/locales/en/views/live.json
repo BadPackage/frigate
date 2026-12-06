@@ -147,7 +147,7 @@
     },
     "audio": {
       "tips": {
-        "title": "Audio must be output from your camera and configured in go2rtc for this stream."
+        "title": "Audio must be output from your camera and configured in the restream for this stream."
       },
       "available": "Audio is available for this stream",
       "unavailable": "Audio is not available for this stream"
@@ -191,11 +191,11 @@
       },
       "unavailable": {
         "browser": "Your browser does not support WebRTC.",
-        "not-configured": "To enable, add this server's IP:8555 under go2rtc → webrtc → candidates.",
+        "not-configured": "To enable, add this server's IP:8555 under restream → webrtc → candidates.",
         "notConfiguredOptional": "Optional: live view works without it. WebRTC is mainly needed for two-way talk.",
         "unreachable": "WebRTC could not connect. Check that port 8555 is reachable and any STUN/TURN server is correct.",
         "video-codec": "This stream's video codec is not supported by WebRTC in this browser.",
-        "audio-codec": "This stream's audio codec is not supported by WebRTC. Transcode to opus or G.711 with go2rtc.",
+        "audio-codec": "This stream's audio codec is not supported by WebRTC. Transcode the restream's audio to opus or G.711.",
         "checking": "Checking WebRTC availability…"
       }
     }

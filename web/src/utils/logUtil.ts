@@ -78,7 +78,7 @@ export function parseLogLines(logService: LogType, logs: string[]) {
         };
       })
       .filter((value) => value != null) as LogLine[];
-  } else if (logService == "go2rtc") {
+  } else if (logService == "stream") {
     return logs
       .map((line) => {
         if (line.length == 0) {

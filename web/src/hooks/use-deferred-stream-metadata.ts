@@ -9,7 +9,7 @@ const emptyObject: Readonly<{ [key: string]: LiveStreamMetadata }> =
   Object.freeze({});
 
 /**
- * Hook that fetches go2rtc stream metadata with deferred loading.
+ * Hook that fetches restream metadata with deferred loading.
  *
  * Metadata fetching is delayed to prevent blocking initial page load
  * and camera image requests.
@@ -44,7 +44,7 @@ export default function useDeferredStreamMetadata(streamNames: string[]) {
 
       try {
         const response = await fetch(
-          `${baseUrl}api/go2rtc/streams/${streamName}`,
+          `${baseUrl}api/restream/streams/${streamName}`,
           {
             priority: "low",
             signal: controller.signal,

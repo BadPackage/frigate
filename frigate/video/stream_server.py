@@ -10,6 +10,7 @@ The server reads its config as one JSON line on stdin, then commands, one
 per line, and exits when stdin closes.
 """
 
+import ipaddress
 import json
 import logging
 import os
@@ -20,6 +21,8 @@ import time
 from collections import deque
 from multiprocessing.synchronize import Event as MpEvent
 from typing import IO, Any
+
+import requests
 
 from frigate.config import CameraConfig, FrigateConfig
 from frigate.const import (
@@ -33,7 +36,7 @@ from frigate.ffmpeg_presets import parse_preset_hardware_acceleration_encode
 from frigate.util.builtin import get_ffmpeg_arg_list, get_record_segment_time
 from frigate.util.env import substitute_frigate_vars
 from frigate.util.live_streams import generated_transcode_streams
-from frigate.util.services import is_restricted_go2rtc_source
+from frigate.util.services import is_restricted_restream_source
 
 logger = logging.getLogger(__name__)
 
@@ -170,15 +173,15 @@ def input_source(camera: CameraConfig, index: int) -> str:
 
 
 def configured_streams(config: FrigateConfig) -> dict[str, list[str]]:
-    """The restreams from the go2rtc config, transcodes and birdseye.
+    """The restreams from the restream config, transcodes and birdseye.
 
-    Sources go2rtc would refuse (echo, expr and exec unless arbitrary exec is
+    Sources the stream server would refuse (echo, expr and exec unless arbitrary exec is
     allowed) are left out with an error, as they were for go2rtc.
     """
-    go2rtc = config.go2rtc.model_dump()
+    restream = config.restream.model_dump()
     streams: dict[str, list[str]] = {}
 
-    for name, value in (go2rtc.get("streams") or {}).items():
+    for name, value in (restream.get("streams") or {}).items():
         if isinstance(value, str):
             sources = [value]
         elif isinstance(value, list):
@@ -200,7 +203,7 @@ def configured_streams(config: FrigateConfig) -> dict[str, list[str]]:
                 logger.error("Stream %s has an invalid substitution", name)
                 continue
 
-            if is_restricted_go2rtc_source(source):
+            if is_restricted_restream_source(source):
                 logger.error(
                     "Stream %s uses a restricted source (echo/expr/exec or "
                     "${VAR}), which is disabled by default for security. Set "
@@ -298,20 +301,70 @@ def camera_server_config(
     }, internal
 
 
+SUPERVISOR_URL = "http://supervisor"
+
+
+def _supervisor_data(path: str, token: str) -> Any:
+    response = requests.get(
+        f"{SUPERVISOR_URL}{path}",
+        headers={"Authorization": f"Bearer {token}"},
+        timeout=5,
+    )
+    response.raise_for_status()
+    return response.json()["data"]
+
+
+def supervisor_webrtc_candidate() -> str | None:
+    """The host address and WebRTC port Home Assistant reaches the app on.
+
+    Inside the Home Assistant app the container's own addresses are not
+    reachable from the LAN, so the Supervisor is asked for the host's address
+    and the port 8555 is mapped to.
+    """
+    token = os.environ.get("SUPERVISOR_TOKEN")
+
+    if not token:
+        return None
+
+    try:
+        network = _supervisor_data("/network/interface/default/info", token)
+        app = _supervisor_data("/addons/self/info", token)
+    except requests.RequestException, ValueError, KeyError:
+        logger.warning("Failed to get the WebRTC address from the Supervisor")
+        return None
+
+    try:
+        address = ipaddress.ip_interface(network["ipv4"]["address"][0]).ip
+        port = int(app["network"]["8555/tcp"])
+    except KeyError, IndexError, TypeError, ValueError:
+        logger.warning("The Supervisor returned no WebRTC address or port")
+        return None
+
+    if not 0 < port < 65536:
+        logger.warning("The Supervisor returned an invalid WebRTC port")
+        return None
+
+    logger.info("WebRTC address from the Supervisor: %s:%s", address, port)
+    return f"{address}:{port}"
+
+
 def server_config(config: FrigateConfig) -> dict[str, Any]:
     """The server's startup config: its listeners and the restreams.
 
     Cameras are added by the camera maintainer once their frame slots exist.
     """
-    go2rtc = config.go2rtc.model_dump()
-    rtsp = go2rtc.get("rtsp") or {}
-    webrtc = go2rtc.get("webrtc") or {}
+    restream = config.restream.model_dump()
+    rtsp = restream.get("rtsp") or {}
+    webrtc = restream.get("webrtc") or {}
     candidates = webrtc.get("candidates")
 
     if candidates is None:
         candidates = []
-        # the add-on discovers the address Home Assistant reaches it on
-        internal = os.environ.get("FRIGATE_GO2RTC_WEBRTC_CANDIDATE_INTERNAL")
+        # the Home Assistant app's address on the LAN; the variable overrides
+        internal = (
+            os.environ.get("FRIGATE_GO2RTC_WEBRTC_CANDIDATE_INTERNAL")
+            or supervisor_webrtc_candidate()
+        )
 
         if internal:
             candidates.append(internal)

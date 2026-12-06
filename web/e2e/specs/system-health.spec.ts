@@ -14,9 +14,9 @@ const NOW = Math.floor(Date.now() / 1000);
 // the fixture detector runs at 75.5 ms, above the live warning threshold
 const QUIET_STATS = { detectors: { cpu: { inference_speed: 10 } } };
 
-// the fixture has no go2rtc streams, which gives every camera a live view hint
+// the fixture has no restreams, which gives every camera a live view hint
 const RESTREAMED = {
-  go2rtc: {
+  restream: {
     streams: {
       front_door: ["rtsp://x"],
       backyard: ["rtsp://x"],
@@ -867,24 +867,24 @@ test.describe("System — Health notices sources @medium", () => {
     ).toBeVisible({ timeout: 15_000 });
   });
 
-  test("a camera without a go2rtc stream gets a live view hint", async ({
+  test("a camera without a restream gets a live view hint", async ({
     frigateApp,
   }) => {
     await frigateApp.installDefaults({
-      config: { go2rtc: { streams: { front_door: ["rtsp://x"] } } },
+      config: { restream: { streams: { front_door: ["rtsp://x"] } } },
       stats: QUIET_STATS,
     });
     await frigateApp.goto("/system#health");
 
     const row = frigateApp.page.getByTestId(
-      "health-problem-config:live:no-go2rtc-stream:camera.backyard",
+      "health-problem-config:live:no-restream:camera.backyard",
     );
     await expect(row).toBeVisible({ timeout: 15_000 });
     await expect(row).toHaveAttribute("data-severity", "info");
     await expect(row).toContainText("lower frame rate and no audio");
     await expect(
       frigateApp.page.getByTestId(
-        "health-problem-config:live:no-go2rtc-stream:camera.front_door",
+        "health-problem-config:live:no-restream:camera.front_door",
       ),
     ).toHaveCount(0);
   });

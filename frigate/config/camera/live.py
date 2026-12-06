@@ -25,12 +25,12 @@ class LiveTranscodeConfig(FrigateBaseModel):
     enabled: bool = Field(
         default=False,
         title="Enable transcoded streams",
-        description="Add lower-quality live streams that go2rtc transcodes in real time while someone is watching.",
+        description="Add lower-quality live streams that Frigate transcodes in real time while someone is watching.",
     )
     source: str | None = Field(
         default=None,
         title="Source stream",
-        description="go2rtc stream to transcode. Defaults to the first live stream.",
+        description="Restream to transcode. Defaults to the first live stream.",
     )
     qualities: list[LiveTranscodeQualityConfig] = Field(
         default_factory=lambda: [
@@ -58,12 +58,12 @@ class CameraLiveConfig(FrigateBaseModel):
     streams: dict[str, str] = Field(
         default_factory=list,
         title="Live stream names",
-        description="Mapping of configured stream names to restream/go2rtc names used for live playback.",
+        description="Mapping of configured stream names to the restream names used for live playback.",
     )
     transcode: LiveTranscodeConfig = Field(
         default_factory=LiveTranscodeConfig,
         title="Transcoded streams",
-        description="Lower-quality live streams transcoded on demand by go2rtc.",
+        description="Lower-quality live streams transcoded on demand.",
     )
     height: int = Field(
         default=720,

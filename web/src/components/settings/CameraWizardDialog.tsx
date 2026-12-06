@@ -201,12 +201,12 @@ export default function CameraWizardDialog({
               ...(appleCompatibility && { apple_compatibility: true }),
               inputs: wizardData.streams.map((stream, index) => {
                 if (stream.restream) {
-                  const go2rtcStreamName =
+                  const restreamName =
                     wizardData.streams!.length === 1
                       ? finalCameraName
                       : `${finalCameraName}_${index + 1}`;
                   return {
-                    path: `rtsp://127.0.0.1:8554/${go2rtcStreamName}`,
+                    path: `rtsp://127.0.0.1:8554/${restreamName}`,
                     input_args: "preset-rtsp-restream",
                     roles: stream.roles,
                   };
@@ -241,19 +241,19 @@ export default function CameraWizardDialog({
         }
       }
 
-      // Add live.streams configuration for go2rtc streams
+      // Add live.streams configuration for restreams
       if (wizardData.streams && wizardData.streams.length > 0) {
         configData.cameras[finalCameraName].live = {
           streams: {},
         };
         wizardData.streams.forEach((_, index) => {
-          const go2rtcStreamName =
+          const restreamName =
             wizardData.streams!.length === 1
               ? finalCameraName
               : `${finalCameraName}_${index + 1}`;
           configData.cameras[finalCameraName].live!.streams[
             `Stream ${index + 1}`
-          ] = go2rtcStreamName;
+          ] = restreamName;
         });
       }
 
@@ -288,7 +288,7 @@ export default function CameraWizardDialog({
               )?.testResult?.videoCodec,
             });
 
-            // Configure go2rtc streams for all streams
+            // Configure restreams for all streams
             if (wizardData.streams && wizardData.streams.length > 0) {
               const go2rtcStreams: Record<string, string[]> = {};
 
@@ -317,26 +317,26 @@ export default function CameraWizardDialog({
               });
 
               if (Object.keys(go2rtcStreams).length > 0) {
-                // Update frigate go2rtc config for persistence
-                const go2rtcConfigData = {
-                  go2rtc: {
+                // Update frigate restream config for persistence
+                const restreamConfigData = {
+                  restream: {
                     streams: go2rtcStreams,
                   },
                 };
 
-                const go2rtcRequestBody = {
+                const restreamRequestBody = {
                   requires_restart: 0,
-                  config_data: go2rtcConfigData,
+                  config_data: restreamConfigData,
                 };
 
                 axios
-                  .put("config/set", go2rtcRequestBody)
+                  .put("config/set", restreamRequestBody)
                   .then(() => {
-                    // also update the running go2rtc instance for immediate effect
+                    // also update the running stream server for immediate effect
                     const updatePromises = Object.entries(go2rtcStreams).map(
                       ([streamName, urls]) =>
                         axios.put(
-                          `go2rtc/streams/${streamName}?src=${encodeURIComponent(urls[0])}`,
+                          `restream/streams/${streamName}?src=${encodeURIComponent(urls[0])}`,
                         ),
                     );
 

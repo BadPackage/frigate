@@ -4,7 +4,7 @@
  * Rungs index the camera's live streams in config order, followed by
  * the jsmpeg floor. Evidence is media delivery falling behind wall
  * time while bytes still arrive, which separates congestion from a
- * dead camera or a go2rtc restart. No browser API reports spare
+ * dead camera or a stream server restart. No browser API reports spare
  * bandwidth, so upswitching is try-and-see with backoff.
  *
  * Time comes from an injected clock and the owner calls tick() once a
@@ -17,7 +17,7 @@ import type {
   LivePlayerError,
 } from "@/types/live";
 
-// go2rtc bursts its GOP cache when a consumer attaches
+// the stream server bursts its GOP cache when a consumer attaches
 const WARMUP_MS = 3000;
 // media per wall second below this is a low sample. Low samples reset
 // the upswitch clock and feed the chronic window
@@ -135,7 +135,7 @@ export class LiveStreamGovernor {
       return false;
     }
 
-    // go2rtc's codec reply is proof, so the rung is not retried this session
+    // the stream server's codec reply is proof, so the rung is not retried this session
     if (error === "mse-codec") {
       this.unplayable.add(rung);
       return this.stepDown();

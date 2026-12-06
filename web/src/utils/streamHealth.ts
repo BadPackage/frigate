@@ -104,11 +104,11 @@ export function streamHealth(
 
       const restream = resolveRestreamSource(
         input.path,
-        config.go2rtc?.streams,
+        config.restream?.streams,
       );
       const url = restream?.url ?? input.path;
-      // a restreamed input's probe describes go2rtc's output, and a missing
-      // AAC track is fixed on the go2rtc stream, not on the camera
+      // a restreamed input's probe describes the stream server's output, and a missing
+      // AAC track is fixed on the restream, not on the camera
       const streamLink = restream ? "/settings?page=systemGo2rtcStreams" : link;
       const prefixKey = restream
         ? "health.notices.streamPrefixRestream"
