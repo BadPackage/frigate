@@ -39,6 +39,8 @@ RECORD_GRACE_SECONDS = 90
 
 # a camera that delivers no frame for this long is offline and reconnected
 NO_FRAMES_TIMEOUT = 20
+# seconds without frames before detect is reported offline
+DETECT_OFFLINE_GRACE = 3
 
 
 @dataclass
@@ -85,6 +87,7 @@ class CameraWatchdog(threading.Thread):
         # monotonic time it last changed for the no frames check
         self.last_frame_value = 0.0
         self.last_frame_change = time.monotonic()
+        self.detect_offline_since: float | None = None
 
         self.config_subscriber = CameraConfigUpdateSubscriber(
             None,
@@ -300,8 +303,21 @@ class CameraWatchdog(threading.Thread):
         can_restart = now - last_restart_time >= self.sleeptime
         detect_stream = self.server.camera_stream(name, "detect")
 
+        # the server knows within a second when frames stop; a short grace
+        # keeps a hiccup from flapping the status
+        if camera.get("detect_online", False):
+            self.detect_offline_since = None
+            self.detect_status.send("online", now)
+        else:
+            if self.detect_offline_since is None:
+                self.detect_offline_since = now
+
+            self.camera_metrics.camera_fps.value = 0
+
+            if now - self.detect_offline_since >= DETECT_OFFLINE_GRACE:
+                self.detect_status.send("offline", now)
+
         if self._no_frames_received(float(camera.get("last_frame", 0)), now):
-            self.detect_status.send("offline", now)
             self.camera_metrics.camera_fps.value = 0
 
             if can_restart and detect_stream is not None:
@@ -315,8 +331,6 @@ class CameraWatchdog(threading.Thread):
                 self.server.reconnect(detect_stream)
                 self.last_frame_change = now
                 last_restart_time = now
-        else:
-            self.detect_status.send("online", now)
 
         if detect_stream is not None:
             self.camera_metrics.reconnects_last_hour.value = int(

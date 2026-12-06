@@ -262,6 +262,7 @@ class AudioEventMaintainer(threading.Thread):
         self.chunk_size = int(round(AUDIO_DURATION * AUDIO_SAMPLE_RATE * 2))
         self.logger = logging.getLogger(f"audio.{self.camera_config.name}")
         self.audio_listener: AudioSocket | None = None
+        self.audio_status: str | None = None
         self.audio_transcription_model_runner = audio_transcription_model_runner
         self.genai_manager = genai_manager
         self.transcription_processor = None
@@ -400,8 +401,6 @@ class AudioEventMaintainer(threading.Thread):
             # the server hasn't started the camera yet
             return
 
-        self.requestor.send_data(f"{self.camera_config.name}/status/audio", "online")
-
     def stop_listening(self) -> None:
         if self.audio_listener is not None:
             self.audio_listener.close()
@@ -420,16 +419,22 @@ class AudioEventMaintainer(threading.Thread):
         chunk = self.audio_listener.read(self.chunk_size, timeout=AUDIO_DURATION * 5)
 
         if chunk is None:
-            self.requestor.send_data(
-                f"{self.camera_config.name}/status/audio", "offline"
-            )
+            self.send_audio_status("offline")
             self.logger.debug("No audio from the stream server, reconnecting")
             self.stop_listening()
             self.stop_event.wait(self.camera_config.ffmpeg.retry_interval)
             return
 
+        # online only once audio arrives: the socket connects while the
+        # camera is still down
+        self.send_audio_status("online")
         audio = np.frombuffer(chunk, dtype=np.int16)
         self.detect_audio(audio)
+
+    def send_audio_status(self, status: str) -> None:
+        if status != self.audio_status:
+            self.audio_status = status
+            self.requestor.send_data(f"{self.camera_config.name}/status/audio", status)
 
     def stop(self) -> None:
         """Signal this maintainer to exit its run loop and clean up."""
@@ -454,9 +459,7 @@ class AudioEventMaintainer(threading.Thread):
                     )
                     self.start_listening()
                 else:
-                    self.requestor.send_data(
-                        f"{self.camera_config.name}/status/audio", "disabled"
-                    )
+                    self.send_audio_status("disabled")
                     self.logger.debug(
                         f"Disabling audio detections for {self.camera_config.name}, ending events"
                     )
