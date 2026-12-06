@@ -1,0 +1,193 @@
+//! Each camera's consumers: detection, recording (main and sub) and audio,
+//! one thread each, all fed from the camera's streams in the hub.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+
+use crate::audio::{self, AudioOutput};
+use crate::config::{CameraConfig, Role};
+use crate::detect::{self, Detector};
+use crate::hub::{Hub, lock};
+use crate::record::Recorder;
+use crate::stats::{CameraSnapshot, CameraStats};
+use crate::{info, warning};
+
+struct Running {
+    config: CameraConfig,
+    stop: Arc<AtomicBool>,
+    threads: Vec<JoinHandle<()>>,
+    stats: Arc<CameraStats>,
+}
+
+impl Running {
+    fn stop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+
+        for thread in self.threads.drain(..) {
+            let _ = thread.join();
+        }
+    }
+}
+
+pub struct Cameras {
+    hub: Arc<Hub>,
+    shm_dir: PathBuf,
+    cache_dir: PathBuf,
+    cameras: Mutex<BTreeMap<String, Running>>,
+}
+
+impl Cameras {
+    pub fn new(hub: Arc<Hub>, shm_dir: PathBuf, cache_dir: PathBuf) -> Self {
+        Self {
+            hub,
+            shm_dir,
+            cache_dir,
+            cameras: Mutex::new(BTreeMap::new()),
+        }
+    }
+
+    /// Starts a camera, or restarts it with a changed config.
+    pub fn set(&self, name: &str, config: CameraConfig) {
+        let mut cameras = lock(&self.cameras);
+        let stats = match cameras.get_mut(name) {
+            Some(running) if running.config == config => return,
+            Some(running) => {
+                running.stop();
+                running.stats.clone()
+            }
+            None => Arc::new(CameraStats::default()),
+        };
+
+        let stop = Arc::new(AtomicBool::new(false));
+        let threads = if config.enabled {
+            self.start(name, &config, &stats, &stop)
+        } else {
+            info!("{name} is disabled");
+            Vec::new()
+        };
+
+        cameras.insert(
+            name.to_string(),
+            Running {
+                config,
+                stop,
+                threads,
+                stats,
+            },
+        );
+    }
+
+    pub fn remove(&self, name: &str) {
+        if let Some(mut running) = lock(&self.cameras).remove(name) {
+            running.stop();
+            info!("Removed camera {name}");
+        }
+    }
+
+    /// Stops every camera's threads, which need the runtime until they end.
+    pub fn stop_all(&self) {
+        let mut cameras = lock(&self.cameras);
+
+        for running in cameras.values_mut() {
+            running.stop.store(true, Ordering::Relaxed);
+        }
+
+        for running in cameras.values_mut() {
+            running.stop();
+        }
+    }
+
+    pub fn snapshot(&self) -> BTreeMap<String, CameraSnapshot> {
+        lock(&self.cameras)
+            .iter()
+            .map(|(name, running)| (name.clone(), running.stats.snapshot()))
+            .collect()
+    }
+
+    fn start(
+        &self,
+        name: &str,
+        config: &CameraConfig,
+        stats: &Arc<CameraStats>,
+        stop: &Arc<AtomicBool>,
+    ) -> Vec<JoinHandle<()>> {
+        let mut threads = Vec::new();
+
+        let spawn =
+            |label: String, role: Role, work: Box<dyn FnOnce(Arc<crate::hub::Stream>) + Send>| {
+                let stream_name = config.stream_for(role)?;
+                let Some(stream) = self.hub.get(stream_name) else {
+                    warning!("{name}: stream {stream_name} for {role:?} doesn't exist");
+                    return None;
+                };
+                std::thread::Builder::new()
+                    .name(label)
+                    .spawn(move || work(stream))
+                    .map_err(|e| warning!("{name}: can't start a thread: {e}"))
+                    .ok()
+            };
+
+        {
+            let detector = Detector {
+                camera: name.to_string(),
+                config: config.detect.clone(),
+                shm_dir: self.shm_dir.clone(),
+                socket: detect::socket_path(&self.cache_dir, name),
+            };
+            let (stats, stop) = (stats.clone(), stop.clone());
+            threads.extend(spawn(
+                format!("detect:{name}"),
+                Role::Detect,
+                Box::new(move |stream| detector.run(stream, &stats, &stop)),
+            ));
+        }
+
+        if config.record.enabled {
+            let recorder = Recorder {
+                camera: name.to_string(),
+                tag: "",
+                output: config.record.main.clone(),
+                dir: self.cache_dir.clone(),
+            };
+            let (main_stats, main_stop) = (stats.clone(), stop.clone());
+            threads.extend(spawn(
+                format!("record:{name}"),
+                Role::Record,
+                Box::new(move |stream| recorder.run(stream, &main_stats.record_main, &main_stop)),
+            ));
+
+            if let Some(output) = &config.record.sub {
+                let recorder = Recorder {
+                    camera: name.to_string(),
+                    tag: "@sub",
+                    output: output.clone(),
+                    dir: self.cache_dir.clone(),
+                };
+                let (stats, stop) = (stats.clone(), stop.clone());
+                threads.extend(spawn(
+                    format!("record_sub:{name}"),
+                    Role::RecordSub,
+                    Box::new(move |stream| recorder.run(stream, &stats.record_sub, &stop)),
+                ));
+            }
+        }
+
+        {
+            let output = AudioOutput {
+                camera: name.to_string(),
+                socket: audio::socket_path(&self.cache_dir, name),
+            };
+            let (stats, stop) = (stats.clone(), stop.clone());
+            threads.extend(spawn(
+                format!("audio:{name}"),
+                Role::Audio,
+                Box::new(move |stream| output.run(stream, &stats, &stop)),
+            ));
+        }
+
+        threads
+    }
+}
