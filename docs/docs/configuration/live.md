@@ -24,7 +24,7 @@ The jsmpeg live view will use more browser and client GPU resources. Using a res
 
 :::info
 
-WebRTC may use an external STUN server for NAT traversal. MSE and HLS streaming do not require any internet access. See [Network Requirements](/frigate/network_requirements#webrtc-stun) for details.
+Live streaming does not require internet access. WebRTC only contacts a STUN or TURN server when you configure one. See [Network Requirements](/frigate/network_requirements#webrtc-stun) for details.
 
 :::
 
@@ -180,9 +180,9 @@ Each quality becomes a restream named `<camera>_transcode_<height>p`. It is enco
 
 ### WebRTC extra configuration:
 
-WebRTC works by creating a TCP or UDP connection on port `8555`. However, it requires additional configuration:
+WebRTC works by creating a UDP connection on port `8555`. However, it requires additional configuration:
 
-- For external access, over the internet, setup your router to forward port `8555` to port `8555` on the Frigate device, for both TCP and UDP.
+- For external access, over the internet, setup your router to forward UDP port `8555` to port `8555` on the Frigate device, and add your public address or hostname as a candidate (for example `frigate.example.com:8555`). Frigate does not look up its public address on its own.
 - For internal/local access, unless you are running through the HA App, you will also need to set the WebRTC candidates list in the restream config. For example, if `192.168.1.10` is the local IP of the device running Frigate:
 
   ```yaml title="config.yml" {4-7}
@@ -192,10 +192,10 @@ WebRTC works by creating a TCP or UDP connection on port `8555`. However, it req
     webrtc:
       candidates:
         - 192.168.1.10:8555
-        - stun:8555
   ```
 
-- The web UI uses the STUN and TURN servers in `ice_servers` and falls back to Google's public STUN server when none are set:
+- To have Frigate look up its public address instead, add a `stun:8555` candidate and a STUN server in `ice_servers`. Frigate has no default STUN server, so a `stun:` candidate without one is ignored with a warning.
+- The web UI uses the STUN and TURN servers in `ice_servers`. When none are set, it uses none: on your local network the browser reaches Frigate's candidates directly. A TURN server is only needed when the browser and Frigate can't reach each other directly:
 
   ```yaml title="config.yml"
   restream:
@@ -239,8 +239,7 @@ services:
   frigate:
     ...
     ports:
-      - "8555:8555/tcp" # WebRTC over tcp
-      - "8555:8555/udp" # WebRTC over udp
+      - "8555:8555/udp" # WebRTC
 ```
 
 :::

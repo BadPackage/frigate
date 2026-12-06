@@ -73,16 +73,9 @@ ports:
     description: "Access RTSP restreams"
     defaultEnabled: true
 
-  - id: "8555-tcp"
-    host: 8555
-    container: 8555
-    protocol: "tcp"
-    description: "WebRTC over TCP"
-    defaultEnabled: true
-
   - id: "8555-udp"
     host: 8555
     container: 8555
     protocol: "udp"
-    description: "WebRTC over UDP"
+    description: "WebRTC"
     defaultEnabled: true

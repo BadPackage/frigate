@@ -348,6 +348,26 @@ def supervisor_webrtc_candidate() -> str | None:
     return f"{address}:{port}"
 
 
+def stun_server(ice_servers: Any) -> str:
+    """The first STUN server in restream.webrtc.ice_servers as host:port, or
+    an empty string when none is configured.
+
+    Frigate has no default STUN server, so the stream server only looks up
+    its public address when one is set.
+    """
+    for server in ice_servers or []:
+        urls = server.get("urls") if isinstance(server, dict) else None
+
+        for url in [urls] if isinstance(urls, str) else urls or []:
+            if not isinstance(url, str) or not url.startswith("stun:"):
+                continue
+
+            address = url.removeprefix("stun:").split("?")[0]
+            return address if ":" in address else f"{address}:3478"
+
+    return ""
+
+
 def server_config(config: FrigateConfig) -> dict[str, Any]:
     """The server's startup config: its listeners and the restreams.
 
@@ -369,8 +389,6 @@ def server_config(config: FrigateConfig) -> dict[str, Any]:
         if internal:
             candidates.append(internal)
 
-        candidates.append("stun:8555")
-
     def credential(value: Any) -> str | None:
         if value is None:
             return None
@@ -391,6 +409,7 @@ def server_config(config: FrigateConfig) -> dict[str, Any]:
         "webrtc": {
             "listen": str(webrtc.get("listen", ":8555")),
             "candidates": [str(candidate) for candidate in candidates],
+            "stun_server": stun_server(webrtc.get("ice_servers")),
         },
         "ffmpeg_path": config.ffmpeg.ffmpeg_path,
         "ffmpeg_hardware": hwaccel_for(config.ffmpeg.hwaccel_args),

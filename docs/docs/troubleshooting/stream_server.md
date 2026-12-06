@@ -150,8 +150,8 @@ Setting the camera firmware to AAC (and H.264) avoids transcoding entirely and i
 
 WebRTC is only attempted when MSE fails; the "All Cameras" dashboard never uses it. When it doesn't work, the cause is almost always one of:
 
-- **Codec mismatch**: WebRTC cannot carry H.265 or AAC. The stream backing the WebRTC view must provide Opus (or PCMA/PCMU) audio and H.264 video. Add an `ffmpeg:back#audio=opus` source as shown above.
-- **Port `8555` not reachable, or no candidates set**: WebRTC needs port `8555` (both TCP and UDP) open and a reachable candidate advertised. On Docker installs, the container's own addresses are usually unreachable from your browser, so list your host's LAN IP under `restream.webrtc.candidates`. See [WebRTC extra configuration](/configuration/live#webrtc-extra-configuration).
+- **Codec mismatch**: WebRTC carries H.264, and H.265 only in browsers that support it. The stream server converts AAC audio to Opus itself.
+- **Port `8555` not reachable, or no candidates set**: WebRTC needs UDP port `8555` open and a reachable candidate advertised. On Docker installs, the container's own addresses are usually unreachable from your browser, so list your host's LAN IP under `restream.webrtc.candidates`. See [WebRTC extra configuration](/configuration/live#webrtc-extra-configuration).
 
 Two-way talk is not supported by the stream server yet.
 

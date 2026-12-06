@@ -913,10 +913,13 @@ restream:
   webrtc:
     # Optional: Address to listen on (default: shown below)
     listen: ":8555"
-    # Optional: Addresses to offer to browsers (default: a STUN lookup on port 8555)
+    # Optional: Addresses to offer to browsers, besides the device's own (default: none)
+    # NOTE: stun:8555 looks up the public address with the first STUN server in ice_servers.
     candidates:
       - 192.168.1.10:8555
-      - stun:8555
+    # Optional: STUN and TURN servers for the web UI and for stun: candidates (default: none)
+    ice_servers:
+      - urls: [stun:stun.example.com:3478]
 
 # Optional: Live stream configuration for WebUI.
 # NOTE: Can be overridden at the camera level
