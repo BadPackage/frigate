@@ -8,7 +8,8 @@ class EmbeddingTypeEnum(str, Enum):
 
 class EnrichmentModelTypeEnum(str, Enum):
     arcface = "arcface"
-    facenet = "facenet"
+    mobilefacenet = "mobilefacenet"
+    scrfd = "scrfd"
     jina_v1 = "jina_v1"
     jina_v2 = "jina_v2"
     paddleocr = "paddleocr"
@@ -18,7 +19,8 @@ class EnrichmentModelTypeEnum(str, Enum):
 # which enrichment each model type belongs to; the single place this lives
 ENRICHMENT_FOR_MODEL_TYPE: dict[str, str] = {
     EnrichmentModelTypeEnum.arcface.value: "face_recognition",
-    EnrichmentModelTypeEnum.facenet.value: "face_recognition",
+    EnrichmentModelTypeEnum.mobilefacenet.value: "face_recognition",
+    EnrichmentModelTypeEnum.scrfd.value: "face_recognition",
     EnrichmentModelTypeEnum.jina_v1.value: "semantic_search",
     EnrichmentModelTypeEnum.jina_v2.value: "semantic_search",
     EnrichmentModelTypeEnum.paddleocr.value: "lpr",

@@ -334,7 +334,7 @@ class FaceRecognitionConfig(FrigateBaseModel):
     blur_confidence_filter: bool = Field(
         default=True,
         title="Blur confidence filter",
-        description="Adjust confidence scores based on image blur to reduce false positives for poor quality faces.",
+        description="Skip faces too smeared by motion blur to recognize reliably, and leave such faces out of a person's model when the person has sharper ones.",
     )
     device: str | None = Field(
         default=None,

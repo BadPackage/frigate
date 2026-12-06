@@ -14,7 +14,8 @@ class TestFoldRuntimeDevices(unittest.TestCase):
             set(ENRICHMENT_FOR_MODEL_TYPE),
             {
                 "arcface",
-                "facenet",
+                "mobilefacenet",
+                "scrfd",
                 "jina_v1",
                 "jina_v2",
                 "paddleocr",

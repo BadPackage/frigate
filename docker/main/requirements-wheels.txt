@@ -39,7 +39,8 @@ regex == 2026.12.*
 titlecase == 2.4.*
 # Image Manipulation
 numpy == 2.5.*
-opencv-contrib-python-headless == 5.0.0.*
+# the main modules only, nothing uses the contrib ones
+opencv-python-headless == 5.1.0.*
 scipy == 1.18.*
 # ONNX Runtime for the enrichment models; the detector brings its own on amd64
 onnxruntime == 1.32.*
