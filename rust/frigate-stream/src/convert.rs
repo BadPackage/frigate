@@ -24,12 +24,9 @@ pub struct AudioConversion {
 }
 
 impl AudioConversion {
-    /// None when the track is already in the target codec.
-    pub fn new(track: &Track, target: Codec) -> Result<Option<Self>, String> {
-        if track.codec == target {
-            return Ok(None);
-        }
-
+    /// Re-encodes even audio already in the target codec, as go2rtc's
+    /// `#audio=aac` did: some cameras send AAC that browsers can't decode.
+    pub fn new(track: &Track, target: Codec) -> Result<Self, String> {
         let (rate, channels) = match target {
             Codec::Aac => (track.clock_rate, track.channels.clamp(1, 2)),
             Codec::Opus => (48000, 2),
@@ -54,7 +51,7 @@ impl AudioConversion {
         };
         let parameters = parameters(target, rate, channels, &encoder.extradata())?;
 
-        Ok(Some(Self {
+        Ok(Self {
             decoder,
             encoder,
             track: Track {
@@ -67,7 +64,7 @@ impl AudioConversion {
             source_rate: track.clock_rate.max(1),
             offset: None,
             samples: Vec::new(),
-        }))
+        })
     }
 
     /// Converts one source frame, returning the frames completed with their
@@ -146,18 +143,29 @@ mod tests {
     }
 
     #[test]
-    fn same_codec_needs_no_conversion() {
-        let mut track = pcma();
-        track.codec = Codec::Aac;
+    fn aac_is_reencoded() {
+        // AAC from a camera, made here by encoding G.711
+        let mut camera = AudioConversion::new(&pcma(), Codec::Aac).unwrap();
+        let mut aac = Vec::new();
+        for i in 0..80 {
+            aac.extend(camera.convert(i * 160, &[0xd5; 160]).unwrap());
+        }
 
-        assert!(AudioConversion::new(&track, Codec::Aac).unwrap().is_none());
+        let mut conversion = AudioConversion::new(&camera.track, Codec::Aac).unwrap();
+        let frames: Vec<_> = aac
+            .iter()
+            .flat_map(|(pts, data)| conversion.convert(*pts, data).unwrap())
+            .collect();
+
+        assert_eq!(conversion.track.codec, Codec::Aac);
+        assert_eq!(conversion.track.clock_rate, 8000);
+        assert!(frames.len() >= 6, "{} frames", frames.len());
+        assert!(frames.windows(2).all(|w| w[1].0 - w[0].0 == 1024));
     }
 
     #[test]
     fn pcma_becomes_aac_on_the_source_clock() {
-        let mut conversion = AudioConversion::new(&pcma(), Codec::Aac)
-            .unwrap()
-            .expect("converts");
+        let mut conversion = AudioConversion::new(&pcma(), Codec::Aac).unwrap();
 
         assert_eq!(conversion.track.codec, Codec::Aac);
         assert_eq!(conversion.track.clock_rate, 8000);
@@ -185,9 +193,7 @@ mod tests {
 
     #[test]
     fn opus_runs_at_48_khz_stereo() {
-        let conversion = AudioConversion::new(&pcma(), Codec::Opus)
-            .unwrap()
-            .expect("converts");
+        let conversion = AudioConversion::new(&pcma(), Codec::Opus).unwrap();
 
         assert_eq!(conversion.track.clock_rate, 48000);
         assert_eq!(conversion.track.channels, 2);
