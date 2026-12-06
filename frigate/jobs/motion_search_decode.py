@@ -53,7 +53,9 @@ def resolve_motion_decode_args(camera_config: CameraConfig) -> list[str]:
     software decode, so results stay byte-identical.
     """
     raw = camera_config.ffmpeg.hwaccel_args
-    preset = auto_detect_hwaccel() if raw == "auto" else raw
+    preset = (
+        auto_detect_hwaccel(camera_config.ffmpeg.ffmpeg_path) if raw == "auto" else raw
+    )
 
     # Custom args (a list) decode in software so results stay byte-identical.
     if not isinstance(preset, str):

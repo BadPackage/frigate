@@ -218,6 +218,10 @@ pub enum Command {
     RemoveStream {
         name: String,
     },
+    /// Connects a stream's source again.
+    Reconnect {
+        name: String,
+    },
     SetDebug {
         enabled: bool,
     },

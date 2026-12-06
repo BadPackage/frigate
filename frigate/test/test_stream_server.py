@@ -1,0 +1,170 @@
+"""Tests for the stream server config and the frame socket receiver."""
+
+import os
+import queue
+import socket
+import struct
+import tempfile
+import threading
+import unittest
+
+from frigate.config import FrigateConfig
+from frigate.video.frames import FrameReceiver
+from frigate.video.stream_server import (
+    camera_server_config,
+    configured_streams,
+    hwaccel_for,
+    is_internal_stream_of,
+    record_audio_for,
+    restream_name,
+)
+
+
+def frigate_config(camera: dict, **extra) -> FrigateConfig:
+    return FrigateConfig(
+        **{"mqtt": {"host": "mqtt"}, "cameras": {"front": camera}, **extra}
+    )
+
+
+class TestStreamServerConfig(unittest.TestCase):
+    def test_restream_paths_resolve_to_their_stream(self):
+        streams = {"front": ["rtsp://cam/main"], "front_sub": ["rtsp://cam/sub"]}
+
+        assert restream_name("rtsp://127.0.0.1:8554/front", streams) == "front"
+        assert restream_name("rtsp://localhost:8554/front_sub?mp4", streams) == (
+            "front_sub"
+        )
+        assert restream_name("rtsp://user:pass@127.0.0.1:8554/front", streams) == (
+            "front"
+        )
+        # a stream the server doesn't have, or another host, is read directly
+        assert restream_name("rtsp://127.0.0.1:8554/back", streams) is None
+        assert restream_name("rtsp://10.0.0.2:8554/front", streams) is None
+
+    def test_direct_inputs_get_internal_streams(self):
+        config = frigate_config(
+            {
+                "ffmpeg": {
+                    "inputs": [
+                        {
+                            "path": "rtsp://127.0.0.1:8554/front",
+                            "roles": ["record"],
+                        },
+                        {
+                            "path": "rtsp://10.0.0.1:554/sub",
+                            "input_args": "preset-rtsp-udp",
+                            "roles": ["detect", "audio"],
+                        },
+                    ]
+                },
+                "detect": {"width": 640, "height": 360, "fps": 5},
+                "record": {"enabled": True},
+            },
+            go2rtc={"streams": {"front": "rtsp://10.0.0.1:554/main"}},
+        )
+        streams = configured_streams(config)
+        camera, internal = camera_server_config(
+            config.cameras["front"], streams, 20, True
+        )
+
+        assert internal == {
+            "_frigate_front_1": ["rtsp://10.0.0.1:554/sub#transport=udp"]
+        }
+        assert camera["inputs"] == [
+            {"stream": "front", "roles": ["record"]},
+            {"stream": "_frigate_front_1", "roles": ["detect", "audio"]},
+        ]
+        assert camera["detect"]["width"] == 640
+        assert camera["detect"]["slots"] == 20
+        assert camera["record"]["enabled"] is True
+        # the default record preset converts audio to AAC
+        assert camera["record"]["main"]["audio"] == "aac"
+        assert "sub" not in camera["record"]
+
+    def test_internal_streams_belong_to_one_camera(self):
+        assert is_internal_stream_of("front", "_frigate_front_0")
+        assert not is_internal_stream_of("front", "_frigate_front_yard_0")
+        assert not is_internal_stream_of("front", "front")
+
+    def test_restricted_sources_are_left_out(self):
+        config = frigate_config(
+            {
+                "ffmpeg": {
+                    "inputs": [{"path": "rtsp://10.0.0.1/a", "roles": ["detect"]}]
+                }
+            },
+            go2rtc={
+                "streams": {
+                    "ok": ["rtsp://10.0.0.1/a", "exec:ffmpeg -i x {output}"],
+                    "bad": "exec:rm -rf /",
+                }
+            },
+        )
+
+        assert configured_streams(config) == {"ok": ["rtsp://10.0.0.1/a"]}
+
+    def test_record_audio_follows_the_output_args(self):
+        assert record_audio_for("preset-record-generic") == "none"
+        assert record_audio_for("preset-record-generic-audio-copy") == "copy"
+        assert record_audio_for("preset-record-generic-audio-aac") == "aac"
+        assert record_audio_for("-f segment -c:v copy -c:a aac") == "aac"
+        assert record_audio_for("-f segment -c copy -an") == "none"
+        assert record_audio_for("-f segment -c copy") == "copy"
+
+    def test_hwaccel_follows_the_presets(self):
+        assert hwaccel_for("preset-nvidia") == "cuda"
+        assert hwaccel_for("preset-vaapi") == "vaapi"
+        assert hwaccel_for("") == "none"
+        assert hwaccel_for(["-hwaccel", "cuda"]) == "cuda"
+
+
+class TestFrameReceiver(unittest.TestCase):
+    def setUp(self) -> None:
+        self.dir = tempfile.TemporaryDirectory()
+        self.path = os.path.join(self.dir.name, "frames_front.sock")
+
+    def tearDown(self) -> None:
+        self.dir.cleanup()
+
+    def test_frames_arrive_as_queue_items_and_are_acked(self):
+        listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        listener.bind(self.path)
+        listener.listen(1)
+        acks: list[bytes] = []
+
+        def server() -> None:
+            conn, _ = listener.accept()
+            # one announcement split over two writes, then a second whole
+            first = struct.pack("<Id", 3, 1700000000.5)
+            conn.sendall(first[:5])
+            conn.sendall(first[5:] + struct.pack("<Id", 4, 1700000000.7))
+            acks.append(conn.recv(2))
+            acks.append(conn.recv(2) if len(acks[0]) < 2 else b"")
+            conn.close()
+
+        thread = threading.Thread(target=server)
+        thread.start()
+        receiver = FrameReceiver("front", self.path)
+
+        assert receiver.get(True, 2) == ("front_frame3", 1700000000.5)
+        assert receiver.get(True, 2) == ("front_frame4", 1700000000.7)
+        thread.join(2)
+        receiver.close()
+        listener.close()
+
+        assert b"".join(acks) == b"\x01\x01"
+
+    def test_no_server_means_empty(self):
+        receiver = FrameReceiver("front", self.path)
+
+        assert receiver.empty()
+
+        with self.assertRaises(queue.Empty):
+            receiver.get(True, 0.1)
+
+        with self.assertRaises(queue.Empty):
+            receiver.get(False)
+
+
+if __name__ == "__main__":
+    unittest.main()

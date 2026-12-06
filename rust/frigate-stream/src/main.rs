@@ -154,6 +154,12 @@ fn run() -> Result<(), String> {
             Ok(Command::RemoveStream { name }) => {
                 hub.remove(&name);
             }
+            Ok(Command::Reconnect { name }) => {
+                if let Some(stream) = hub.get(&name) {
+                    info!("Reconnecting {name}");
+                    stream.reconnect();
+                }
+            }
             Ok(Command::SetDebug { enabled }) => {
                 log::set_debug(enabled);
                 quiet_ffmpeg(enabled);
@@ -186,7 +192,7 @@ fn write_stats(path: &Path, hub: &Hub, cameras: &Cameras) {
         .iter()
         .map(|s| {
             let (online, reconnects, error) =
-                s.with_status(|st| (st.online, st.reconnects.len(), st.last_error.clone()));
+                s.with_status(|st| (st.online, st.reconnects_last_hour(), st.last_error.clone()));
             (
                 s.name.clone(),
                 StreamSnapshot {

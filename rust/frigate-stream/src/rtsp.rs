@@ -303,7 +303,8 @@ impl Connection {
         }
 
         // ffmpeg children publish from this host to a path nobody else knows
-        if publishing && !self.peer.ip().is_loopback() {
+        // a listener on [::] sees IPv4 peers as ::ffff:a.b.c.d
+        if publishing && !self.peer.ip().to_canonical().is_loopback() {
             return response(&cseq, "403 Forbidden", &[], b"");
         }
 
@@ -354,7 +355,7 @@ impl Connection {
     }
 
     async fn describe(&mut self, path: &str, request: &Request) -> Result<Reply, String> {
-        let Some(stream) = self.hub.get(path) else {
+        let Some(stream) = self.hub.get_public(path) else {
             return Err("404 Not Found".into());
         };
 

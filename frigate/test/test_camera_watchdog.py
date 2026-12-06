@@ -1,13 +1,41 @@
-"""Tests for per stream recording health tracking in the camera watchdog."""
+"""Tests for the camera watchdog: recording health and stream reconnects."""
 
-import subprocess as sp
+import time
 import unittest
 from datetime import UTC, datetime, timedelta
-from unittest.mock import MagicMock, call, patch
+from typing import Any
+from unittest.mock import MagicMock, patch
 
 from frigate.config import FrigateConfig
 from frigate.const import STREAM_TYPE_MAIN, STREAM_TYPE_SUB
-from frigate.video.ffmpeg import CameraWatchdog
+from frigate.video.watchdog import NO_FRAMES_TIMEOUT, CameraWatchdog
+
+
+class FakeServer:
+    """The parts of StreamServer the watchdog uses."""
+
+    def __init__(self) -> None:
+        self.pid = 1234
+        self.reconnected: list[str] = []
+        self.applied: list[bool] = []
+        self.current_stats: dict[str, Any] = {}
+        self.inputs = {
+            "record": "_frigate_front_door_0",
+            "detect": "_frigate_front_door_1",
+            "record_sub": "_frigate_front_door_1",
+        }
+
+    def set_camera(self, name, camera, slots, enabled) -> None:
+        self.applied.append(enabled)
+
+    def camera_stream(self, name: str, role: str) -> str | None:
+        return self.inputs.get(role)
+
+    def reconnect(self, name: str) -> None:
+        self.reconnected.append(name)
+
+    def stats(self) -> dict[str, Any]:
+        return self.current_stats
 
 
 def build_watchdog(
@@ -42,114 +70,25 @@ def build_watchdog(
     camera_config = config.cameras["front_door"]
 
     with (
-        patch("frigate.video.ffmpeg.LogPipe"),
-        patch("frigate.video.ffmpeg.InterProcessRequestor"),
-        patch("frigate.video.ffmpeg.RecordingsDataSubscriber"),
-        patch("frigate.video.ffmpeg.CameraConfigUpdateSubscriber"),
+        patch("frigate.video.watchdog.InterProcessRequestor"),
+        patch("frigate.video.watchdog.RecordingsDataSubscriber"),
+        patch("frigate.video.watchdog.CameraConfigUpdateSubscriber"),
     ):
         watchdog = CameraWatchdog(
             camera_config,
+            FakeServer(),  # type: ignore[arg-type]
             1,
-            MagicMock(),
-            MagicMock(),
-            MagicMock(),
-            MagicMock(),
-            MagicMock(),
-            MagicMock(),
             MagicMock(),
             MagicMock(),
         )
 
+    watchdog.camera_metrics.detection_frame.value = 0
     return watchdog
 
 
-class TestCameraWatchdogReset(unittest.TestCase):
-    def _build_resettable_watchdog(self) -> CameraWatchdog:
-        watchdog = build_watchdog()
-        watchdog.ffmpeg_detect_process = MagicMock()
-        watchdog.capture_thread = MagicMock()
-        watchdog.capture_thread.is_alive.return_value = False
-        watchdog.start_ffmpeg_detect = MagicMock()
-        return watchdog
-
-    def test_reset_does_not_buffer_raw_frames(self):
-        watchdog = self._build_resettable_watchdog()
-        process = watchdog.ffmpeg_detect_process
-
-        watchdog.reset_capture_thread()
-
-        process.terminate.assert_called_once()
-        process.wait.assert_called_once_with(timeout=30)
-        process.communicate.assert_not_called()
-        watchdog.start_ffmpeg_detect.assert_called_once()
-
-    def test_timed_out_reset_kills_and_reaps_without_reading_stdout(self):
-        watchdog = self._build_resettable_watchdog()
-        process = watchdog.ffmpeg_detect_process
-        process.wait.side_effect = [sp.TimeoutExpired("ffmpeg", 30), 0]
-
-        watchdog.reset_capture_thread()
-
-        process.kill.assert_called_once()
-        self.assertEqual(process.wait.call_args_list, [call(timeout=30), call()])
-        process.communicate.assert_not_called()
-        watchdog.start_ffmpeg_detect.assert_called_once()
-
-
-class TestCameraWatchdogStop(unittest.TestCase):
-    def _build_stopping_watchdog(self, capture_reading: bool) -> CameraWatchdog:
-        watchdog = build_watchdog()
-        watchdog.ffmpeg_detect_process = MagicMock()
-        watchdog.capture_thread = MagicMock()
-        watchdog.capture_thread.is_alive.return_value = capture_reading
-        return watchdog
-
-    def test_live_capture_thread_terminates_without_reading_stdout(self):
-        watchdog = self._build_stopping_watchdog(capture_reading=True)
-        process = watchdog.ffmpeg_detect_process
-
-        with patch("frigate.video.ffmpeg.stop_ffmpeg") as stop_ffmpeg:
-            watchdog.stop_all_ffmpeg()
-
-        process.terminate.assert_called_once()
-        process.wait.assert_called_once_with(timeout=30)
-        process.kill.assert_not_called()
-        process.communicate.assert_not_called()
-        stop_ffmpeg.assert_not_called()
-        self.assertIsNone(watchdog.ffmpeg_detect_process)
-
-    def test_live_capture_thread_kills_ffmpeg_that_ignores_sigterm(self):
-        watchdog = self._build_stopping_watchdog(capture_reading=True)
-        process = watchdog.ffmpeg_detect_process
-        process.wait.side_effect = [sp.TimeoutExpired("ffmpeg", 30), 0]
-
-        watchdog.stop_all_ffmpeg()
-
-        process.kill.assert_called_once()
-        self.assertEqual(process.wait.call_args_list, [call(timeout=30), call()])
-        process.communicate.assert_not_called()
-
-    def test_joined_capture_thread_uses_stop_ffmpeg(self):
-        watchdog = self._build_stopping_watchdog(capture_reading=False)
-        process = watchdog.ffmpeg_detect_process
-        watchdog.capture_thread.is_alive.side_effect = [True, False]
-
-        with patch("frigate.video.ffmpeg.stop_ffmpeg") as stop_ffmpeg:
-            watchdog.stop_all_ffmpeg()
-
-        stop_ffmpeg.assert_called_once_with(process, watchdog.logger)
-        process.terminate.assert_not_called()
-        self.assertIsNone(watchdog.ffmpeg_detect_process)
-
-
 class TestCameraWatchdogStreamHealth(unittest.TestCase):
-    def _build_watchdog(
-        self, sub_enabled: bool = True, output_args: dict | None = None
-    ) -> CameraWatchdog:
-        return build_watchdog(sub_enabled, output_args)
-
     def test_stale_sub_does_not_mark_main_stale(self):
-        watchdog = self._build_watchdog()
+        watchdog = build_watchdog()
         now = datetime.now().astimezone(UTC)
         stale = (now - timedelta(hours=1)).timestamp()
 
@@ -162,7 +101,7 @@ class TestCameraWatchdogStreamHealth(unittest.TestCase):
         assert watchdog._stream_staleness(STREAM_TYPE_SUB, now) is not None
 
     def test_stale_main_does_not_mark_sub_stale(self):
-        watchdog = self._build_watchdog()
+        watchdog = build_watchdog()
         now = datetime.now().astimezone(UTC)
         stale = (now - timedelta(hours=1)).timestamp()
 
@@ -175,7 +114,7 @@ class TestCameraWatchdogStreamHealth(unittest.TestCase):
         assert watchdog._stream_staleness(STREAM_TYPE_SUB, now) is None
 
     def test_grace_period_suppresses_staleness(self):
-        watchdog = self._build_watchdog()
+        watchdog = build_watchdog()
         now = datetime.now().astimezone(UTC)
         watchdog.record_enable_time = now - timedelta(seconds=10)
         watchdog.latest_cache_segment_time[STREAM_TYPE_SUB] = (
@@ -185,7 +124,7 @@ class TestCameraWatchdogStreamHealth(unittest.TestCase):
         assert watchdog._stream_staleness(STREAM_TYPE_SUB, now) is None
 
     def test_status_goes_to_the_matching_role_topic(self):
-        watchdog = self._build_watchdog()
+        watchdog = build_watchdog()
 
         watchdog.record_status[STREAM_TYPE_MAIN].send("online", 100.0)
         watchdog.record_status[STREAM_TYPE_SUB].send("offline", 100.0)
@@ -198,7 +137,7 @@ class TestCameraWatchdogStreamHealth(unittest.TestCase):
         )
 
     def test_status_is_cached_per_stream(self):
-        watchdog = self._build_watchdog()
+        watchdog = build_watchdog()
 
         watchdog.record_status[STREAM_TYPE_MAIN].send("online", 100.0)
         watchdog.record_status[STREAM_TYPE_SUB].send("online", 100.0)
@@ -207,16 +146,16 @@ class TestCameraWatchdogStreamHealth(unittest.TestCase):
         assert watchdog.requestor.send_data.call_count == 2
 
     def test_recorded_streams_follows_config(self):
-        watchdog = self._build_watchdog()
-        assert watchdog._recorded_streams(["record"]) == [STREAM_TYPE_MAIN]
-        assert watchdog._recorded_streams(["detect", "record_sub"]) == [STREAM_TYPE_SUB]
-        assert watchdog._recorded_streams(["detect"]) == []
-
-        disabled = self._build_watchdog(sub_enabled=False)
-        assert disabled._recorded_streams(["detect", "record_sub"]) == []
+        assert build_watchdog()._recorded_streams() == [
+            STREAM_TYPE_MAIN,
+            STREAM_TYPE_SUB,
+        ]
+        assert build_watchdog(sub_enabled=False)._recorded_streams() == [
+            STREAM_TYPE_MAIN
+        ]
 
     def test_restart_grace_suppresses_repeat_staleness(self):
-        watchdog = self._build_watchdog()
+        watchdog = build_watchdog()
         now = datetime.now().astimezone(UTC)
         stale = (now - timedelta(hours=1)).timestamp()
 
@@ -237,7 +176,7 @@ class TestCameraWatchdogStreamHealth(unittest.TestCase):
         )
 
     def test_restart_grace_is_per_stream(self):
-        watchdog = self._build_watchdog()
+        watchdog = build_watchdog()
         now = datetime.now().astimezone(UTC)
         stale = (now - timedelta(hours=1)).timestamp()
 
@@ -250,51 +189,8 @@ class TestCameraWatchdogStreamHealth(unittest.TestCase):
         assert watchdog._stream_staleness(STREAM_TYPE_MAIN, now) is None
         assert watchdog._stream_staleness(STREAM_TYPE_SUB, now) is not None
 
-    def test_detect_reset_grants_the_shared_sub_stream_grace(self):
-        watchdog = self._build_watchdog()
-        watchdog.detect_process_records_sub = True
-        watchdog.ffmpeg_detect_process = MagicMock()
-        watchdog.capture_thread = MagicMock()
-        watchdog.capture_thread.is_alive.return_value = False
-        watchdog.start_ffmpeg_detect = MagicMock()
-
-        now = datetime.now().astimezone(UTC)
-        stale = (now - timedelta(hours=1)).timestamp()
-        watchdog.latest_cache_segment_time[STREAM_TYPE_SUB] = stale
-        watchdog.latest_valid_segment_time[STREAM_TYPE_SUB] = stale
-        assert watchdog._stream_staleness(STREAM_TYPE_SUB, now) is not None
-
-        watchdog.reset_capture_thread(terminate=False)
-
-        # the sub check runs later in the same tick against a stale can_restart,
-        # so without this grace it would kill the just-restarted process again
-        assert (
-            watchdog._stream_staleness(STREAM_TYPE_SUB, datetime.now().astimezone(UTC))
-            is None
-        )
-
-    def test_detect_reset_leaves_sub_alone_when_not_shared(self):
-        watchdog = self._build_watchdog()
-        watchdog.detect_process_records_sub = False
-        watchdog.ffmpeg_detect_process = MagicMock()
-        watchdog.capture_thread = MagicMock()
-        watchdog.capture_thread.is_alive.return_value = False
-        watchdog.start_ffmpeg_detect = MagicMock()
-
-        now = datetime.now().astimezone(UTC)
-        stale = (now - timedelta(hours=1)).timestamp()
-        watchdog.latest_cache_segment_time[STREAM_TYPE_SUB] = stale
-        watchdog.latest_valid_segment_time[STREAM_TYPE_SUB] = stale
-
-        watchdog.reset_capture_thread(terminate=False)
-
-        assert (
-            watchdog._stream_staleness(STREAM_TYPE_SUB, datetime.now().astimezone(UTC))
-            is not None
-        )
-
     def test_stale_threshold_follows_each_stream_segment_time(self):
-        watchdog = self._build_watchdog(
+        watchdog = build_watchdog(
             output_args={
                 "record": "-f segment -segment_time 10 -c copy",
                 "record_sub": "-f segment -segment_time 60 -c copy",
@@ -303,3 +199,79 @@ class TestCameraWatchdogStreamHealth(unittest.TestCase):
 
         assert watchdog.record_stale_threshold[STREAM_TYPE_MAIN] == 120
         assert watchdog.record_stale_threshold[STREAM_TYPE_SUB] == 150
+
+
+class TestCameraWatchdogReconnects(unittest.TestCase):
+    def _healthy_stats(self, last_frame: float) -> dict[str, Any]:
+        return {
+            "pid": 1234,
+            "cameras": {
+                "front_door": {
+                    "camera_fps": 5.0,
+                    "skipped_fps": 0.0,
+                    "last_frame": last_frame,
+                }
+            },
+            "streams": {
+                "_frigate_front_door_0": {"online": True, "reconnects": 0},
+                "_frigate_front_door_1": {"online": True, "reconnects": 3},
+            },
+        }
+
+    def test_frames_keep_the_camera_online(self):
+        watchdog = build_watchdog()
+        server: FakeServer = watchdog.server  # type: ignore[assignment]
+        server.current_stats = self._healthy_stats(time.time())
+
+        watchdog._check_health(0)
+
+        assert server.reconnected == []
+        assert watchdog.detect_status.last_status == "online"
+        assert watchdog.camera_metrics.camera_fps.value == 5.0
+        assert watchdog.camera_metrics.reconnects_last_hour.value == 3
+        assert watchdog.camera_metrics.ffmpeg_pid.value == 1234
+
+    def test_no_frames_reconnects_the_detect_stream(self):
+        watchdog = build_watchdog()
+        server: FakeServer = watchdog.server  # type: ignore[assignment]
+        server.current_stats = self._healthy_stats(100.0)
+        watchdog._check_health(0)
+
+        # the same frame time, long after it last changed
+        watchdog.last_frame_change = time.monotonic() - NO_FRAMES_TIMEOUT - 1
+        watchdog._check_health(0)
+
+        assert server.reconnected == ["_frigate_front_door_1"]
+        assert watchdog.detect_status.last_status == "offline"
+        assert watchdog.camera_metrics.camera_fps.value == 0
+
+    def test_reconnects_wait_for_the_retry_interval(self):
+        watchdog = build_watchdog()
+        server: FakeServer = watchdog.server  # type: ignore[assignment]
+        server.current_stats = self._healthy_stats(100.0)
+        watchdog._check_health(0)
+        watchdog.last_frame_change = time.monotonic() - NO_FRAMES_TIMEOUT - 1
+
+        watchdog._check_health(time.monotonic())
+
+        assert server.reconnected == []
+
+    def test_stale_recording_reconnects_its_stream(self):
+        watchdog = build_watchdog()
+        server: FakeServer = watchdog.server  # type: ignore[assignment]
+        server.current_stats = self._healthy_stats(time.time())
+        stale = (datetime.now().astimezone(UTC) - timedelta(hours=1)).timestamp()
+        watchdog.latest_cache_segment_time[STREAM_TYPE_MAIN] = stale
+        watchdog.latest_valid_segment_time[STREAM_TYPE_MAIN] = stale
+        watchdog.latest_cache_segment_time[STREAM_TYPE_SUB] = time.time()
+        watchdog.latest_valid_segment_time[STREAM_TYPE_SUB] = time.time()
+
+        watchdog._check_health(0)
+
+        assert server.reconnected == ["_frigate_front_door_0"]
+        assert watchdog.record_status[STREAM_TYPE_MAIN].last_status == "offline"
+        assert watchdog.record_status[STREAM_TYPE_SUB].last_status == "online"
+
+
+if __name__ == "__main__":
+    unittest.main()

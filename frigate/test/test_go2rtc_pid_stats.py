@@ -1,4 +1,4 @@
-"""Tests for resolving the go2rtc pid from cpu usages."""
+"""Tests for resolving the stream server pid, reported as go2rtc, from cpu usages."""
 
 import unittest
 from types import SimpleNamespace
@@ -8,22 +8,20 @@ from frigate.stats.util import get_go2rtc_pid, stats_snapshot
 
 
 class TestGo2rtcPid(unittest.TestCase):
-    def test_finds_go2rtc_by_binary_path(self):
+    def test_finds_the_stream_server_by_binary_path(self):
         cpu_usages = {
             "frigate.full_system": {"cpu": "1.0", "mem": "2.0"},
             "100": {"cmdline": "ffmpeg -i rtsp://127.0.0.1:8554/go2rtc_cam"},
-            "200": {
-                "cmdline": "/usr/local/go2rtc/bin/go2rtc -config=/dev/shm/go2rtc.yaml"
-            },
+            "200": {"cmdline": "/usr/local/bin/frigate-stream"},
             "300": {"cmdline": "frigate.recording"},
         }
 
         self.assertEqual(get_go2rtc_pid(cpu_usages), 200)
 
-    def test_finds_custom_go2rtc_binary(self):
-        self.assertEqual(get_go2rtc_pid({"42": {"cmdline": "/config/go2rtc"}}), 42)
+    def test_ignores_go2rtc_itself(self):
+        self.assertIsNone(get_go2rtc_pid({"42": {"cmdline": "/config/go2rtc"}}))
 
-    def test_returns_none_when_go2rtc_is_not_running(self):
+    def test_returns_none_when_the_server_is_not_running(self):
         self.assertIsNone(get_go2rtc_pid({"100": {"cmdline": "ffmpeg -i x"}}))
         self.assertIsNone(get_go2rtc_pid({}))
 
@@ -33,7 +31,7 @@ class TestGo2rtcPidInSnapshot(unittest.TestCase):
         def update_stats(stats: dict) -> None:
             stats["cpu_usages"] = {
                 str(go2rtc_pid): {
-                    "cmdline": "/usr/local/go2rtc/bin/go2rtc -config=x",
+                    "cmdline": "/usr/local/bin/frigate-stream",
                     "cpu": str(go2rtc_pid / 100),
                     "mem": str(go2rtc_pid / 10),
                 }

@@ -11,7 +11,6 @@ from multiprocessing.managers import DictProxy, SyncManager
 from multiprocessing.synchronize import Event as MpEvent
 from pathlib import Path
 
-import psutil
 import uvicorn
 from peewee import SqliteDatabase
 from peewee_migrate import Router
@@ -97,6 +96,7 @@ from frigate.util.ownership import chown_to_runtime, find_unwritable_database_pa
 from frigate.util.process import FrigateProcess
 from frigate.util.services import set_file_limit
 from frigate.version import VERSION
+from frigate.video.stream_server import StreamServer
 from frigate.watchdog import FrigateWatchdog
 
 logger = logging.getLogger(__name__)
@@ -257,11 +257,10 @@ class FrigateApp:
             if os.path.exists(db_file):
                 chown_to_runtime(db_file)
 
-    def init_go2rtc(self) -> None:
-        for proc in psutil.process_iter(["pid", "name"]):
-            if proc.info["name"] == "go2rtc":
-                logger.info(f"go2rtc process pid: {proc.info['pid']}")
-                self.processes["go2rtc"] = proc.info["pid"]
+    def start_stream_server(self) -> None:
+        # live view works before any camera runs: the cameras are added by
+        # the camera maintainer once their frame slots exist
+        self.stream_server = StreamServer(self.config, self.stop_event)
 
     def init_recording_manager(self) -> None:
         recording_process = RecordProcess(self.config, self.stop_event)
@@ -433,6 +432,7 @@ class FrigateApp:
             self.ptz_metrics,
             self.stop_event,
             self.metrics_manager,
+            self.stream_server,
         )
         self.camera_maintainer.start()
 
@@ -623,7 +623,7 @@ class FrigateApp:
         self.init_onvif()
         self.init_recording_manager()
         self.init_review_segment_manager()
-        self.init_go2rtc()
+        self.start_stream_server()
         self.init_embeddings_manager()
         self.bind_database()
         self.check_db_data_migrations()
@@ -754,6 +754,8 @@ class FrigateApp:
         self.stats_emitter.join()
         self.frigate_watchdog.join()
         self.camera_maintainer.join()
+        # after the cameras, so the segments being written get finished
+        self.stream_server.stop()
         self.db.stop()
 
         # Save embeddings stats to disk

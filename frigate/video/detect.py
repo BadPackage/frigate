@@ -50,6 +50,7 @@ from frigate.util.object import (
 )
 from frigate.util.process import FrigateProcess
 from frigate.util.time import get_tomorrow_at_time
+from frigate.video.frames import FrameReceiver
 
 logger = logging.getLogger(__name__)
 
@@ -91,7 +92,7 @@ class CameraTracker(FrigateProcess):
         # pool burns ~5x the CPU of running them inline
         cv2.setNumThreads(1)
 
-        frame_queue = self.camera_metrics.frame_queue
+        frame_queue = FrameReceiver(self.config.name)
         frame_shape = self.config.frame_shape
 
         motion_detector = ImprovedMotionDetector(
@@ -134,12 +135,7 @@ class CameraTracker(FrigateProcess):
             self.region_grid,
         )
 
-        # empty the frame queue
-        logger.info(f"{self.config.name}: emptying frame queue")
-        while not frame_queue.empty():
-            (frame_name, _) = frame_queue.get(False)
-            frame_manager.delete(frame_name)
-
+        frame_queue.close()
         logger.info(f"{self.config.name}: exiting subprocess")
 
 
@@ -182,7 +178,7 @@ def detect(
 
 def process_frames(
     requestor: InterProcessRequestor,
-    frame_queue: Queue,
+    frame_queue: FrameReceiver | Queue,
     frame_shape: tuple[int, int],
     model_config: ModelConfig,
     camera_config: CameraConfig,
@@ -265,7 +261,7 @@ def process_frames(
         if (
             not camera_enabled
             and prev_enabled != camera_enabled
-            and camera_metrics.frame_queue.empty()
+            and frame_queue.empty()
         ):
             logger.debug(
                 f"Camera {camera_config.name} disabled, clearing tracked objects"
