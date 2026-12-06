@@ -12,12 +12,6 @@
 #
 # Only files whose uid OR gid differs are touched, so re-runs are cheap.
 # lost+found is skipped: fsck fills it with root-only recovered fragments.
-# Top-level /config additionally grants group frigate-data TRAVERSE ONLY
-# (g+rx) so the separate go2rtc user can reach its pre-created HomeKit file
-# on hosts where /config is mounted 0700. Never g+w: directory write means
-# unlink rights over frigate.db/config.yml, and would let a compromised
-# go2rtc plant /config/go2rtc, which the go2rtc run script executes
-# preferentially, as root under the escape hatch.
 
 set -o errexit -o nounset -o pipefail
 
@@ -77,18 +71,12 @@ swept_clean=1
 
 # Entries another mechanism deliberately owns. Chowning them undoes that work
 # and leaves the same "mismatch" waiting for the next boot, so /config could
-# never report itself clean: /config is chgrp'd to frigate-data below so go2rtc
-# can traverse it, the HomeKit file is handed to the go2rtc user by the go2rtc
-# service, and safe-sentinel only trusts a root-owned sentinel. The sentinel is
-# excluded on every call, including the granular per-boot /config sweep that
-# runs without --sentinel. Only the GROUP on /config is exempt; a root-owned
-# /config must still be chowned or the runtime user cannot write there at all.
+# never report itself clean: safe-sentinel only trusts a root-owned sentinel.
+# The sentinel is excluded on every call, including the granular per-boot
+# /config sweep that runs without --sentinel.
 # Shared by the counting and the chowning walk so the two cannot disagree.
 mismatch_expr=(
-    "(" -not -uid "$target_uid"
-        -o "(" -not -gid "$target_gid" -a ! -path /config ")"
-    ")"
-    -a ! -path /config/go2rtc_homekit.yml
+    "(" -not -uid "$target_uid" -o -not -gid "$target_gid" ")"
     -a ! -path /config/.permissions_version
 )
 
@@ -193,18 +181,6 @@ for path in "$@"; do
         echo "[WARN] fix-ownership: some entries under ${path} could not be updated (deleted mid-sweep or chown denied); will retry on next mismatch"
     fi
 done
-
-# go2rtc (separate user) must be able to REACH its HomeKit state in /config.
-# Write access is per-file, not per-directory: go2rtc's PatchConfig rewrites
-# the first -config file via os.WriteFile (in-place truncate, no rename,
-# verified against go2rtc v1.10.0 internal/app/config.go), and the file is
-# always pre-created by setup_homekit_config before go2rtc starts, so
-# O_CREATE never needs directory write. See header comment for why g+w is
-# forbidden here.
-if [[ "$dry_run" -eq 0 && -d /config ]]; then
-    chgrp frigate-data /config 2>/dev/null || true
-    chmod g+rx /config 2>/dev/null || true
-fi
 
 if [[ "$dry_run" -eq 0 && -n "$sentinel" && "$swept_clean" -eq 1 ]]; then
     # CIFS without the setuids option accepts chown and changes nothing, so
