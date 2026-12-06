@@ -23,7 +23,7 @@ Tools that help get video from your cameras into Frigate, or change how Frigate'
 
 ### [reostream](https://github.com/VoltTech21/reostream)
 
-[reostream](https://github.com/VoltTech21/reostream) is a proxy for Reolink cameras that pulls video over Reolink's own protocol (the one the Reolink app and NVR use) instead of the camera's RTSP server, and serves it back as RTSP for go2rtc and Frigate. It helps models whose RTSP stream smears, drops frames or loses full resolution, and supports two-way talk.
+[reostream](https://github.com/VoltTech21/reostream) is a proxy for Reolink cameras that pulls video over Reolink's own protocol (the one the Reolink app and NVR use) instead of the camera's RTSP server, and serves it back as RTSP for Frigate. It helps models whose RTSP stream smears, drops frames or loses full resolution, and supports two-way talk.
 
 ### [Scrypted - Frigate bridge plugin](https://github.com/apocaliss92/scrypted-frigate-bridge)
 
@@ -73,7 +73,7 @@ Apps and displays for viewing Frigate outside of its built-in web UI.
 
 ### [FrigatePiP](https://github.com/maciejgornicz/frigate-pip)
 
-[FrigatePiP](https://github.com/maciejgornicz/frigate-pip) pops up a small picture-in-picture window with a camera's live video in a corner of the screen when Frigate detects an object, and closes it when the activity ends. It runs as a Windows tray app and on Linux (desktop windows, a console framebuffer, a terminal or tmux popups), receives events over Frigate's WebSocket or MQTT and plays the go2rtc RTSP stream with hardware decoding and camera audio.
+[FrigatePiP](https://github.com/maciejgornicz/frigate-pip) pops up a small picture-in-picture window with a camera's live video in a corner of the screen when Frigate detects an object, and closes it when the activity ends. It runs as a Windows tray app and on Linux (desktop windows, a console framebuffer, a terminal or tmux popups), receives events over Frigate's WebSocket or MQTT and plays Frigate's RTSP restream with hardware decoding and camera audio.
 
 ### [kiosk-monitor](https://github.com/extremeshok/kiosk-monitor)
 
@@ -85,7 +85,7 @@ Apps and displays for viewing Frigate outside of its built-in web UI.
 
 ### [yuFriEye](https://apps.apple.com/app/id6832456692)
 
-[yuFriEye](https://apps.apple.com/app/id6832456692) is a free native iOS, iPadOS and macOS client for Frigate. It shows the live camera grid with low-latency go2rtc streams, alerts and detections with clip playback and motion boxes, recordings by day with continuous playback, Frigate and go2rtc logs, and supports multiple servers with local and remote addresses. Works with or without Frigate authentication; no account or data collection.
+[yuFriEye](https://apps.apple.com/app/id6832456692) is a free native iOS, iPadOS and macOS client for Frigate. It shows the live camera grid with low-latency restreams, alerts and detections with clip playback and motion boxes, recordings by day with continuous playback, Frigate and stream server logs, and supports multiple servers with local and remote addresses. Works with or without Frigate authentication; no account or data collection.
 
 ## Home Assistant
 

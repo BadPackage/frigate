@@ -183,7 +183,7 @@ Most, but not all. The [full reference config](./advanced/reference.md) is the a
 
 A few things worth knowing beyond that:
 
-- Some sections are **global only** and have no camera-level equivalent, including `go2rtc`, `genai` providers, `classification`, `telemetry`, `camera_groups`, and `ui`.
+- Some sections are **global only** and have no camera-level equivalent, including `restream`, `genai` providers, `classification`, `telemetry`, `camera_groups`, and `ui`.
 - Some sections exist **only at the camera level**, such as `zones` and `onvif`.
 - Some sections are **partially overridable**, meaning a camera accepts only a few of the keys available globally. `face_recognition`, `lpr`, and `audio_transcription` work this way, and the reference config notes which keys apply.
 

@@ -894,27 +894,45 @@ classification:
         # Optional: Interval to run classification on in seconds (default: shown below)
         interval: None
 
-# Optional: Restream configuration
-# Uses https://github.com/AlexxIT/go2rtc (v1.10.0)
-# NOTE: The default go2rtc API port (1984) must be used,
-#       changing this port for the integrated go2rtc instance is not supported.
-go2rtc:
+# Optional: Restream configuration for the built-in stream server.
+# NOTE: Before 0.19 this section was called go2rtc, and Frigate renames it at startup.
+restream:
+  # Optional: Streams to restream, by name. Sources use go2rtc's syntax:
+  # https://github.com/AlexxIT/go2rtc/tree/v1.10.0#module-streams
+  streams:
+    front_door:
+      - rtsp://user:password@10.0.10.10:554/stream
+  # Optional: RTSP restream settings
+  rtsp:
+    # Optional: Address to listen on (default: shown below)
+    listen: ":8554"
+    # Optional: Credentials required to read the RTSP restream (default: none)
+    username: "{FRIGATE_RTSP_USERNAME}"
+    password: "{FRIGATE_RTSP_PASSWORD}"
+  # Optional: WebRTC settings
+  webrtc:
+    # Optional: Address to listen on (default: shown below)
+    listen: ":8555"
+    # Optional: Addresses to offer to browsers (default: a STUN lookup on port 8555)
+    candidates:
+      - 192.168.1.10:8555
+      - stun:8555
 
 # Optional: Live stream configuration for WebUI.
 # NOTE: Can be overridden at the camera level
 live:
-  # Optional: Set the streams configured in go2rtc
+  # Optional: Set the restreams
   # that should be used for live view in frigate WebUI. (default: name of camera)
   # NOTE: In most cases this should be set at the camera level only.
   streams:
     main_stream: main_stream_name
     sub_stream: sub_stream_name
-  # Optional: Lower-quality live streams transcoded by go2rtc while someone is watching.
+  # Optional: Lower-quality live streams transcoded while someone is watching.
   # NOTE: Set at the camera level only.
   transcode:
     # Optional: Enable transcoded streams (default: shown below)
     enabled: False
-    # Optional: go2rtc stream to transcode (default: the first live stream)
+    # Optional: restream to transcode (default: the first live stream)
     source: main_stream_name
     # Optional: One transcoded stream per quality (default: shown below)
     qualities:
@@ -1230,7 +1248,7 @@ telemetry:
   stats:
     # Optional: Enable AMD GPU stats (default: shown below)
     amd_gpu_stats: True
-    # Optional: Enable network bandwidth stats monitoring for camera ffmpeg processes, go2rtc, and object detectors. (default: shown below)
+    # Optional: Enable network bandwidth stats monitoring for camera ffmpeg processes, the stream server, and object detectors. (default: shown below)
     # NOTE: The container must either be privileged or have cap_net_admin, cap_net_raw capabilities enabled.
     network_bandwidth: False
   # Optional: Enable the latest version outbound check (default: shown below)

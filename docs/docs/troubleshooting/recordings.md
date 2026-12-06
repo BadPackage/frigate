@@ -89,9 +89,9 @@ cameras:
 A message like `No new recording segments were created for <camera> in the last 120s` means ffmpeg cannot read the `record` stream. To diagnose:
 
 - Confirm a stream is actually assigned the `record` role in your camera's `ffmpeg.inputs`.
-- Open the go2rtc web interface on port `1984` and click each stream to confirm it plays. go2rtc errors such as `wrong response on DESCRIBE` or `start from CONN state` indicate the camera connection is failing.
+- Play each restream (`rtsp://<frigate_host>:8554/<stream_name>`) in VLC to confirm it plays, and check the **Stream** logs for connection errors from the camera.
 - Test the exact RTSP URL (with the correct path, port, and credentials) in VLC or `ffplay`.
-- If you restream through go2rtc, make sure the `record` input path points at the correct go2rtc stream name. Copying a config between cameras without updating the stream name is a common mistake.
+- If you use a restream, make sure the `record` input path points at the correct restream name. Copying a config between cameras without updating the stream name is a common mistake.
 
 </FaqItem>
 
@@ -133,10 +133,10 @@ Open the same recording in **Firefox** or **Safari**. Firefox and Safari both us
 Browser support for H.265 (HEVC) is limited and depends on the operating system, GPU, hardware acceleration, and browser version, which makes it the most common cause of this error. Options, in order of reliability:
 
 - **Record H.264 instead.** Configure the camera's `record`/main stream to output H.264, the most compatible codec across all browsers. See [camera settings recommendations](/configuration/live#camera-settings-recommendations).
-- **Transcode to H.264 with go2rtc.** If you must keep HEVC on the camera, have go2rtc re-encode the recording stream. This increases CPU usage; add `#hardware` to use the GPU where available:
+- **Transcode to H.264 with a restream.** If you must keep HEVC on the camera, have the stream server re-encode the recording stream. This increases CPU usage; add `#hardware` to use the GPU where available:
 
   ```yaml
-  go2rtc:
+  restream:
     streams:
       your_camera:
         # transcode video to h264 and audio to aac; #hardware uses the GPU if available
@@ -151,7 +151,7 @@ Browser support for H.265 (HEVC) is limited and depends on the operating system,
               - record
   ```
 
-  The `#video=h264` parameter only takes effect with the `ffmpeg:` source module; adding it to a plain `rtsp://` go2rtc source does nothing.
+  The `#video=h264` parameter only takes effect with the `ffmpeg:` source module; adding it to a plain `rtsp://` source does nothing.
 
 - **Keep HEVC but improve compatibility.** If your browser and OS do support HEVC, set [`apple_compatibility`](/configuration/camera_specific#h265-cameras-via-safari) on the camera. Some players (Safari and other clients) require a specific HEVC stream format that this option corrects:
 
@@ -166,10 +166,10 @@ Browser support for H.265 (HEVC) is limited and depends on the operating system,
 
 #### Step 3: Clean up damaged packets from the camera
 
-If the error is **intermittent** (the same recording plays after a page refresh, or fails only after playing for a while), the camera is most likely emitting occasional corrupt or malformed packets. Some camera models are more prone to this than others. Routing the stream through go2rtc's `ffmpeg` module often "cleans up" the stream enough for the browser to decode it, even without changing the codec:
+If the error is **intermittent** (the same recording plays after a page refresh, or fails only after playing for a while), the camera is most likely emitting occasional corrupt or malformed packets. Some camera models are more prone to this than others. Routing the stream through an `ffmpeg:` restream often "cleans up" the stream enough for the browser to decode it, even without changing the codec:
 
 ```yaml
-go2rtc:
+restream:
   streams:
     your_camera:
       - "ffmpeg:rtsp://user:password@CAMERA_IP:554/stream#video=h264#audio=aac"
@@ -177,7 +177,7 @@ go2rtc:
 
 #### Step 4: Fix incompatible or corrupt audio
 
-Audio is one of the most common culprits, and a decode failure on the audio track fails the whole recording. Make sure the camera outputs **AAC** audio, transcode the audio to AAC with go2rtc (`#audio=aac`), or drop audio entirely. See [Incompatible audio codec](#incompatible-audio-codec-recordings-silently-fail-to-save) for a preset-based way to do this.
+Audio is one of the most common culprits, and a decode failure on the audio track fails the whole recording. Make sure the camera outputs **AAC** audio, transcode the audio to AAC with a restream (`#audio=aac`), or drop audio entirely. See [Incompatible audio codec](#incompatible-audio-codec-recordings-silently-fail-to-save) for a preset-based way to do this.
 
 #### Step 5: Avoid "smart" / "+" codecs and check the keyframe interval
 
@@ -227,12 +227,12 @@ This is almost always a **camera or network problem**, not a Frigate one. A segm
 
 #### Start with the camera and the network
 
-- **The camera dropped the connection.** Cameras reboot, reinitialize their stream when switching to night mode, and cut clients off when they are overloaded or out of simultaneous connections. Count everything pulling from the camera at once: Frigate's detect and record streams, go2rtc, a phone app, and any other NVR each use one. Routing all roles through a single [RTSP restream](/configuration/restream#reduce-connections-to-camera) so the camera only ever sees one connection often resolves this by itself.
+- **The camera dropped the connection.** Cameras reboot, reinitialize their stream when switching to night mode, and cut clients off when they are overloaded or out of simultaneous connections. Count everything pulling from the camera at once: Frigate's stream server, a phone app, and any other NVR each use one. Routing all roles through a single [RTSP restream](/configuration/restream#reduce-connections-to-camera) so the camera only ever sees one connection often resolves this by itself.
 - **The link to the camera is unreliable.** WiFi cameras, powerline adapters, a saturated uplink, a failing switch port, or a marginal cable all produce this pattern, and usually only on one camera at a time. WiFi cameras are [not recommended](https://ipcamtalk.com/threads/multiple-cameras-high-bandwidth.77100/#post-861110).
 - **The camera cannot reliably send what it is being asked for.** A high bitrate 4K stream can be more than the camera's own hardware can encode and push out under load. Lower the bitrate, or record a lower-resolution profile.
 - **The camera is using a "Smart Codec", H.264+, or H.265+ mode.** These change encoding parameters mid-stream and produce the broken timestamps behind the corrupt-segment variant. Turn the mode off and set the camera's keyframe interval equal to its frame rate. See [Segments are only ~1 second long](#segments-are-only-1-second-long).
 
-Read the rest of the Frigate and/or go2rtc log around the **first** occurrence. When the camera or the network is at fault, other messages show up with it, such as `No frames received from <camera> in 20 seconds`, `Non-monotonic DTS`, `RTP: PT=xx: bad cseq`, `error while decoding MB`, or a connection timeout. Each of those is explained in [Common error messages](/troubleshooting/common_errors). To confirm the camera is the source, open its stream in the [go2rtc web interface](/troubleshooting/go2rtc) on port `1984` or play the same URL in VLC, and leave it running long enough for the failures to happen again.
+Read the rest of the Frigate and/or stream server log around the **first** occurrence. When the camera or the network is at fault, other messages show up with it, such as `No frames received from <camera> in 20 seconds`, `Non-monotonic DTS`, `RTP: PT=xx: bad cseq`, `error while decoding MB`, or a connection timeout. Each of those is explained in [Common error messages](/troubleshooting/common_errors). To confirm the camera is the source, play its stream URL in VLC, and leave it running long enough for the failures to happen again.
 
 #### If the camera and network check out
 
@@ -397,9 +397,9 @@ dmesg | grep -i -E "gpu|drm|reset|hang"
 
 GPU reset or hang messages (for example `amdgpu: GPU reset begin!`) indicate a driver or hardware issue. Ensure your kernel and GPU drivers are up to date.
 
-#### Step 6: Verify go2rtc stream configuration
+#### Step 6: Verify restream configuration
 
-Ensure that the ffmpeg source names in your go2rtc configuration match the correct camera stream. A misconfigured stream name (e.g., copying a config from one camera to another without updating the stream reference) will cause the wrong stream to be used or the stream to fail entirely.
+Ensure that the source names in your restream configuration match the correct camera stream. A misconfigured stream name (e.g., copying a config from one camera to another without updating the stream reference) will cause the wrong stream to be used or the stream to fail entirely.
 
 #### Step 7: Check system resources
 

@@ -47,7 +47,7 @@ If you are using multiple streams then you must set the `audio` role on the stre
 
 :::note
 
-The ffmpeg process for capturing audio will be a separate connection to the camera along with the other roles assigned to the camera, for this reason it is recommended that the go2rtc restream is used for this purpose. See [the restream docs](/configuration/restream.md) for more information.
+The ffmpeg process for capturing audio will be a separate connection to the camera along with the other roles assigned to the camera, for this reason it is recommended that the restream is used for this purpose. See [the restream docs](/configuration/restream.md) for more information.
 
 :::
 

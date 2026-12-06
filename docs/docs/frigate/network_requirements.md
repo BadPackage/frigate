@@ -109,12 +109,12 @@ If an [MQTT broker](/integrations/mqtt) is configured, Frigate maintains a conne
 
 For [WebRTC live streaming](/configuration/live), Frigate uses STUN for NAT traversal:
 
-- **go2rtc** defaults to a local STUN listener (`stun:8555`), no internet required.
-- **The web UI** uses the servers in `go2rtc.webrtc.ice_servers` for its WebRTC player and for the WebRTC connectivity check it runs when the Live view loads. If none are set, it uses Google's public STUN server (`stun:stun.l.google.com:19302`), which requires internet access from the browser. Set `ice_servers` to a STUN or TURN server on your network to avoid this.
+- **The stream server** offers the addresses of the device's network interfaces. With the default candidates (`stun:8555`) it also asks Google's public STUN server (`stun.l.google.com:19302`) for its public address, which requires internet access from Frigate. Set `restream.webrtc.candidates` to your LAN address only (for example `192.168.1.10:8555`) to avoid this.
+- **The web UI** uses the servers in `restream.webrtc.ice_servers` for its WebRTC player and for the WebRTC connectivity check it runs when the Live view loads. If none are set, it uses Google's public STUN server (`stun:stun.l.google.com:19302`), which requires internet access from the browser. Set `ice_servers` to a STUN or TURN server on your network to avoid this.
 
 ## Home Assistant Supervisor
 
-When running as a Home Assistant App, the go2rtc startup script queries the local Supervisor API (`http://supervisor/`) to discover the host IP address and WebRTC port. This is a local network call to the Home Assistant host, not an internet connection.
+When running as a Home Assistant App, Frigate queries the local Supervisor API (`http://supervisor/`) to discover the host IP address and WebRTC port. This is a local network call to the Home Assistant host, not an internet connection.
 
 ## What Does NOT Require Internet
 
