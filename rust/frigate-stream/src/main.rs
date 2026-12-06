@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use frigate_stream::api::{self, Api};
 use frigate_stream::camera::Cameras;
-use frigate_stream::config::{Command, Config, bind_address};
+use frigate_stream::config::{Command, Config, listen};
 use frigate_stream::hub::{Context, Hub};
 use frigate_stream::rtsp::{self, Auth};
 use frigate_stream::stats::StreamSnapshot;
@@ -71,9 +71,7 @@ fn run() -> Result<(), String> {
 
     if !config.rtsp.listen.is_empty() {
         let listener = runtime
-            .block_on(tokio::net::TcpListener::bind(bind_address(
-                &config.rtsp.listen,
-            )))
+            .block_on(listen(&config.rtsp.listen))
             .map_err(|e| format!("can't listen for RTSP on {}: {e}", config.rtsp.listen))?;
         let auth = rtsp_auth.map(|(username, password)| Auth { username, password });
         info!("RTSP restream on {}", config.rtsp.listen);
@@ -97,9 +95,7 @@ fn run() -> Result<(), String> {
     };
 
     let listener = runtime
-        .block_on(tokio::net::TcpListener::bind(bind_address(
-            &config.api_listen,
-        )))
+        .block_on(listen(&config.api_listen))
         .map_err(|e| format!("can't listen for the API on {}: {e}", config.api_listen))?;
     let router = api::router(Api {
         hub: hub.clone(),

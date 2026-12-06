@@ -252,6 +252,32 @@ pub fn bind_address(listen: &str) -> String {
     }
 }
 
+/// Socket send buffer for viewer connections. On a link slower than the
+/// stream, video waits in the sender's buffer, which the kernel otherwise
+/// grows to megabytes: seconds of delay before the server sees a slow viewer
+/// and skips it ahead. 256 KiB (the kernel doubles it) still carries tens of
+/// megabits over a 100 ms round trip.
+const VIEWER_SEND_BUFFER: u32 = 256 << 10;
+
+/// Listens on a listen address such as ":8554", with the viewer send buffer.
+pub async fn listen(listen: &str) -> std::io::Result<tokio::net::TcpListener> {
+    let address = tokio::net::lookup_host(bind_address(listen))
+        .await?
+        .next()
+        .ok_or_else(|| std::io::Error::other("the address resolves to nothing"))?;
+    let socket = if address.is_ipv4() {
+        tokio::net::TcpSocket::new_v4()?
+    } else {
+        tokio::net::TcpSocket::new_v6()?
+    };
+
+    socket.set_reuseaddr(true)?;
+    // accepted connections inherit it
+    socket.set_send_buffer_size(VIEWER_SEND_BUFFER)?;
+    socket.bind(address)?;
+    socket.listen(1024)
+}
+
 fn default_api_listen() -> String {
     "127.0.0.1:1984".into()
 }

@@ -22,7 +22,7 @@ use tokio::net::tcp::OwnedReadHalf;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
 
-use crate::hub::{Hub, RecvError, Subscription, lock};
+use crate::hub::{Hub, RecvError, Subscription, VIEWER_MAX_DELAY, lock};
 use crate::media::{Codec, Frame, Kind, Track, Tracks, nal_units, unix_now};
 use crate::timeline::Timeline;
 use crate::{debug, info, warning};
@@ -359,7 +359,9 @@ impl Connection {
             return Err("404 Not Found".into());
         };
 
-        let mut sub = stream.subscribe(&format!("rtsp {}", self.peer));
+        let mut sub = stream
+            .subscribe(&format!("rtsp {}", self.peer))
+            .live(VIEWER_MAX_DELAY);
         let Some(tracks) = sub.wait_tracks(DESCRIBE_TIMEOUT).await else {
             return Err("404 Not Found".into());
         };

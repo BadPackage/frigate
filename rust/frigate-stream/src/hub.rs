@@ -146,6 +146,8 @@ pub struct SourceStatus {
     /// the last hour.
     pub reconnects: VecDeque<Instant>,
     connected_before: bool,
+    /// Times a source connected, ever.
+    connections: u64,
     pub last_error: Option<String>,
 }
 
@@ -307,6 +309,7 @@ impl Stream {
                 stream: self.clone(),
                 id,
             },
+            max_delay: None,
         }
     }
 
@@ -337,6 +340,12 @@ impl Stream {
         }));
     }
 
+    /// How many times a source connected, to tell a source that never
+    /// connected from one that ran and ended.
+    pub fn connections(&self) -> u64 {
+        lock(&self.state).status.connections
+    }
+
     /// Called by the source when it connected and knows its tracks.
     pub fn connected(&self, url: &str, tracks: Arc<Tracks>) {
         let mut state = lock(&self.state);
@@ -351,6 +360,7 @@ impl Stream {
         }
 
         state.status.connected_before = true;
+        state.status.connections += 1;
         state.status.prune_reconnects();
     }
 
@@ -416,11 +426,23 @@ pub struct Subscription {
     rx: broadcast::Receiver<Arc<Frame>>,
     closed: watch::Receiver<bool>,
     guard: ConsumerGuard,
+    /// For viewers: how long a frame may wait for them before they are told
+    /// they lag, so a slow link drops to the next key frame instead of
+    /// building up delay.
+    max_delay: Option<f64>,
 }
 
 impl Subscription {
     pub fn stream(&self) -> &Arc<Stream> {
         &self.guard.stream
+    }
+
+    /// Makes this a live viewer's subscription: frames that waited longer
+    /// than `max_delay` for it come back as lagging. The key frames it
+    /// starts with are older by design and always delivered.
+    pub fn live(mut self, max_delay: Duration) -> Self {
+        self.max_delay = Some(max_delay.as_secs_f64());
+        self
     }
 
     pub async fn recv(&mut self) -> Result<Arc<Frame>, RecvError> {
@@ -434,6 +456,12 @@ impl Subscription {
 
         tokio::select! {
             result = self.rx.recv() => match result {
+                Ok(frame) if self
+                    .max_delay
+                    .is_some_and(|max| crate::media::unix_now() - frame.wall > max) =>
+                {
+                    Err(RecvError::Lagged(1))
+                }
                 Ok(frame) => Ok(frame),
                 Err(broadcast::error::RecvError::Lagged(n)) => Err(RecvError::Lagged(n)),
                 Err(broadcast::error::RecvError::Closed) => Err(RecvError::Closed),
@@ -482,6 +510,9 @@ impl Drop for ConsumerGuard {
         self.stream.unsubscribe(self.id);
     }
 }
+
+/// How far a live viewer may fall behind the camera before it skips ahead.
+pub const VIEWER_MAX_DELAY: Duration = Duration::from_secs(2);
 
 /// Streams Frigate makes for camera inputs that aren't restreams. Their
 /// sources hold the camera's credentials, so they are neither listed nor
