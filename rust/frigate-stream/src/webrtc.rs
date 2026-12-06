@@ -1,0 +1,676 @@
+//! WebRTC live view through str0m, on one UDP port shared by every viewer.
+//!
+//! Incoming datagrams are routed to their peer by the ICE username in STUN
+//! requests, then by the address the peer's checks came from. Video goes out
+//! as the camera sends it (H.264, or H.265 for browsers that offer it); G.711
+//! and Opus audio go out as they are, AAC is transcoded to Opus.
+
+use std::collections::HashMap;
+use std::net::{IpAddr, SocketAddr};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use axum::extract::ws::{Message, WebSocket};
+use serde_json::{Value, json};
+use str0m::change::SdpOffer;
+use str0m::format::Codec as RtcCodec;
+use str0m::media::{Frequency, MediaTime, Mid, Pt};
+use str0m::net::{Protocol, Receive};
+use str0m::{Candidate, Event, IceConnectionState, IceCreds, Input, Output, Rtc, RtcConfig};
+use tokio::net::UdpSocket;
+use tokio::sync::mpsc;
+
+use crate::av::{AudioDecoder, AudioEncoder};
+use crate::hub::{RecvError, Stream, Subscription, lock};
+use crate::media::{Codec, Frame, Kind, to_annex_b};
+use crate::timeline::Timeline;
+use crate::{debug, info, warning};
+
+/// A peer that hasn't connected by now is given up.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+
+struct Routes {
+    by_ufrag: HashMap<String, mpsc::Sender<(SocketAddr, Vec<u8>)>>,
+    by_addr: HashMap<SocketAddr, mpsc::Sender<(SocketAddr, Vec<u8>)>>,
+}
+
+pub struct WebRtc {
+    socket: Arc<UdpSocket>,
+    local: SocketAddr,
+    /// Addresses advertised as host candidates.
+    candidates: Vec<SocketAddr>,
+    routes: Mutex<Routes>,
+}
+
+impl WebRtc {
+    /// Binds the shared UDP socket and works out the candidates to offer.
+    pub async fn start(
+        listen: &str,
+        extra: &[String],
+        stun_server: &str,
+    ) -> Result<Arc<Self>, String> {
+        static CRYPTO: std::sync::Once = std::sync::Once::new();
+        CRYPTO.call_once(|| str0m::crypto::from_feature_flags().install_process_default());
+
+        let bind = crate::config::bind_address(listen);
+        let socket = UdpSocket::bind(&bind)
+            .await
+            .map_err(|e| format!("can't listen for WebRTC on {listen}: {e}"))?;
+        let local = socket.local_addr().map_err(|e| e.to_string())?;
+        let port = local.port();
+        let mut candidates: Vec<SocketAddr> = Vec::new();
+
+        for candidate in extra {
+            if let Some(stun_port) = candidate.strip_prefix("stun:") {
+                let port: u16 = stun_port.parse().unwrap_or(port);
+                match public_address(stun_server).await {
+                    Ok(ip) => candidates.push(SocketAddr::new(ip, port)),
+                    Err(e) => warning!("Can't find the public address with STUN: {e}"),
+                }
+            } else if let Ok(addr) = candidate.parse::<SocketAddr>() {
+                candidates.push(addr);
+            } else if let Some((host, p)) = candidate.rsplit_once(':') {
+                // a host name, resolved now
+                let p: u16 = p.parse().unwrap_or(port);
+                match tokio::net::lookup_host((host, p)).await {
+                    Ok(addrs) => candidates.extend(addrs.filter(|a| a.is_ipv4())),
+                    Err(e) => warning!("Can't resolve WebRTC candidate {candidate}: {e}"),
+                }
+            } else {
+                warning!(
+                    "Ignoring WebRTC candidate {candidate}, which isn't host:port or stun:port"
+                );
+            }
+        }
+
+        for ip in interface_addresses() {
+            let addr = SocketAddr::new(ip, port);
+
+            if !candidates.contains(&addr) {
+                candidates.push(addr);
+            }
+        }
+
+        info!(
+            "WebRTC on {local}, offering {}",
+            candidates
+                .iter()
+                .map(|c| c.to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+
+        let this = Arc::new(Self {
+            socket: Arc::new(socket),
+            local,
+            candidates,
+            routes: Mutex::new(Routes {
+                by_ufrag: HashMap::new(),
+                by_addr: HashMap::new(),
+            }),
+        });
+        tokio::spawn(this.clone().receive());
+        Ok(this)
+    }
+
+    async fn receive(self: Arc<Self>) {
+        let mut buf = vec![0u8; 2048];
+
+        loop {
+            let (n, source) = match self.socket.recv_from(&mut buf).await {
+                Ok(received) => received,
+                Err(e) => {
+                    debug!("WebRTC receive failed: {e}");
+                    continue;
+                }
+            };
+            let data = buf[..n].to_vec();
+            let peer = {
+                let mut routes = lock(&self.routes);
+                let by_ufrag =
+                    stun_username(&data).and_then(|ufrag| routes.by_ufrag.get(&ufrag).cloned());
+
+                match by_ufrag {
+                    Some(peer) => {
+                        routes.by_addr.insert(source, peer.clone());
+                        Some(peer)
+                    }
+                    None => routes.by_addr.get(&source).cloned(),
+                }
+            };
+
+            if let Some(peer) = peer
+                && peer.try_send((source, data)).is_err()
+                && peer.is_closed()
+            {
+                lock(&self.routes).by_addr.remove(&source);
+            }
+        }
+    }
+
+    /// Answers an offer and starts the peer, which runs until the viewer
+    /// leaves. The returned channel takes the viewer's trickled candidates.
+    async fn start_peer(
+        self: &Arc<Self>,
+        stream: Arc<Stream>,
+        offer: &str,
+    ) -> Result<(String, mpsc::Sender<String>), String> {
+        let mids = offer_mids(offer);
+        let offer = SdpOffer::from_sdp_string(offer).map_err(|e| format!("invalid offer: {e}"))?;
+
+        // the stream must be connected to pick the codecs
+        let mut sub = stream.subscribe("webrtc");
+        let tracks = sub
+            .wait_tracks(Duration::from_secs(15))
+            .await
+            .ok_or("stream is offline")?;
+
+        let ufrag = format!("{:016x}", rand::random::<u64>());
+        let creds = IceCreds {
+            ufrag: ufrag.clone(),
+            pass: format!("{:032x}", rand::random::<u128>()),
+        };
+        let mut rtc = RtcConfig::new()
+            .set_local_ice_credentials(creds)
+            .set_ice_lite(true)
+            .clear_codecs()
+            .enable_h264(true)
+            .enable_h265(true)
+            .enable_opus(true, false)
+            .enable_pcma(true, false)
+            .enable_pcmu(true, false)
+            .build(Instant::now());
+
+        for addr in &self.candidates {
+            if let Ok(candidate) = Candidate::host(*addr, "udp") {
+                rtc.add_local_candidate(candidate);
+            }
+        }
+
+        let answer = rtc
+            .sdp_api()
+            .accept_offer(offer)
+            .map_err(|e| format!("can't answer the offer: {e}"))?;
+
+        // the video and audio the browser receives on, with the payload
+        // types it accepted for this stream's codecs
+        let mut video = None;
+        let mut audio = None;
+
+        for mid in mids {
+            let Some(writer) = rtc.writer(mid) else {
+                continue;
+            };
+            let params: Vec<_> = writer.payload_params().cloned().collect();
+
+            for param in params {
+                let spec = param.spec();
+                let pt = param.pt();
+
+                if let Some(track) = &tracks.video
+                    && video.is_none()
+                {
+                    let wanted = match track.codec {
+                        Codec::H264 => RtcCodec::H264,
+                        _ => RtcCodec::H265,
+                    };
+
+                    if spec.codec == wanted && spec.format.packetization_mode.unwrap_or(1) == 1 {
+                        video = Some((mid, pt));
+                    }
+                }
+
+                if let Some(track) = &tracks.audio
+                    && audio.is_none()
+                {
+                    let ok = match track.codec {
+                        Codec::Pcma => spec.codec == RtcCodec::PCMA,
+                        Codec::Pcmu => spec.codec == RtcCodec::PCMU,
+                        Codec::Opus | Codec::Aac => spec.codec == RtcCodec::Opus,
+                        _ => false,
+                    };
+
+                    if ok {
+                        audio = Some((mid, pt, spec.codec));
+                    }
+                }
+            }
+        }
+
+        if video.is_none() && tracks.video.is_some() && audio.is_none() {
+            return Err(format!(
+                "codecs not matched: the browser can't play {}",
+                tracks.medias().join(", ")
+            ));
+        }
+
+        let (packets_tx, packets_rx) = mpsc::channel(512);
+        lock(&self.routes)
+            .by_ufrag
+            .insert(ufrag.clone(), packets_tx);
+        let (candidates_tx, candidates_rx) = mpsc::channel(32);
+        let server = self.clone();
+
+        let mut peer = Peer {
+            rtc,
+            video,
+            audio,
+            stream: stream.clone(),
+            sub,
+            socket: self.socket.clone(),
+            local: self.local,
+            local_candidate: self.candidates.first().copied().unwrap_or(self.local),
+            timelines: HashMap::new(),
+            need_key: true,
+            transcoder: None,
+        };
+
+        tokio::spawn(async move {
+            info!("WebRTC viewer of {} connecting", peer.stream.name);
+
+            if let Err(e) = peer.run(packets_rx, candidates_rx).await {
+                debug!("WebRTC viewer of {} left: {e}", peer.stream.name);
+            }
+
+            let mut routes = lock(&server.routes);
+            routes.by_ufrag.remove(&ufrag);
+            routes.by_addr.retain(|_, tx| !tx.is_closed());
+        });
+
+        Ok((answer.to_sdp_string(), candidates_tx))
+    }
+
+    /// WHEP style: answers an offer that already carries its candidates.
+    pub async fn answer(
+        self: &Arc<Self>,
+        stream: Arc<Stream>,
+        offer: &str,
+    ) -> Result<String, String> {
+        self.start_peer(stream, offer)
+            .await
+            .map(|(answer, _)| answer)
+    }
+
+    /// go2rtc's WebSocket signaling: an offer, then trickled candidates.
+    pub async fn serve_websocket(
+        self: &Arc<Self>,
+        stream: Arc<Stream>,
+        mut socket: WebSocket,
+        offer: &str,
+    ) -> Result<(), String> {
+        let reply = |kind: &str, value: String| {
+            Message::Text(json!({ "type": kind, "value": value }).to_string().into())
+        };
+
+        let (answer, candidates) = match self.start_peer(stream, offer).await {
+            Ok(started) => started,
+            Err(e) => {
+                let _ = socket.send(reply("error", e)).await;
+                return Ok(());
+            }
+        };
+
+        socket
+            .send(reply("webrtc/answer", answer))
+            .await
+            .map_err(|e| e.to_string())?;
+
+        // the answer lists every candidate, so only the viewer's trickle
+        while let Some(Ok(message)) = socket.recv().await {
+            let Message::Text(text) = message else {
+                continue;
+            };
+            let Ok(value) = serde_json::from_str::<Value>(&text) else {
+                continue;
+            };
+
+            if value["type"] == "webrtc/candidate"
+                && let Some(candidate) = value["value"].as_str()
+                && candidates.send(candidate.to_string()).await.is_err()
+            {
+                break;
+            }
+        }
+
+        Ok(())
+    }
+}
+
+/// The media sections of an offer, by their mids, in order.
+fn offer_mids(offer: &str) -> Vec<Mid> {
+    offer
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("a=mid:"))
+        .map(Mid::from)
+        .collect()
+}
+
+struct Peer {
+    rtc: Rtc,
+    video: Option<(Mid, Pt)>,
+    audio: Option<(Mid, Pt, RtcCodec)>,
+    stream: Arc<Stream>,
+    sub: Subscription,
+    socket: Arc<UdpSocket>,
+    local: SocketAddr,
+    /// The candidate checks are taken to arrive at: the socket listens on
+    /// every address, so the real one isn't known.
+    local_candidate: SocketAddr,
+    timelines: HashMap<Kind, Timeline>,
+    need_key: bool,
+    transcoder: Option<(AudioDecoder, AudioEncoder)>,
+}
+
+impl Peer {
+    async fn run(
+        &mut self,
+        mut packets: mpsc::Receiver<(SocketAddr, Vec<u8>)>,
+        mut candidates: mpsc::Receiver<String>,
+    ) -> Result<(), String> {
+        let started = Instant::now();
+        let mut connected = false;
+
+        loop {
+            let deadline = loop {
+                match self.rtc.poll_output().map_err(|e| e.to_string())? {
+                    Output::Timeout(at) => break at,
+                    Output::Transmit(t) => {
+                        let _ = self.socket.send_to(&t.contents, t.destination).await;
+                    }
+                    Output::Event(event) => match event {
+                        Event::Connected => {
+                            connected = true;
+                            // start from the latest key frame, not from what
+                            // queued up while ICE and DTLS ran
+                            self.sub = self.stream.subscribe("webrtc");
+                            self.need_key = true;
+                            info!("WebRTC viewer of {} connected", self.stream.name);
+                        }
+                        Event::IceConnectionStateChange(IceConnectionState::Disconnected) => {
+                            return Ok(());
+                        }
+                        _ => {}
+                    },
+                }
+            };
+
+            if !self.rtc.is_alive() {
+                return Ok(());
+            }
+
+            if !connected && started.elapsed() > CONNECT_TIMEOUT {
+                return Err("timed out connecting".into());
+            }
+
+            let sleep = deadline.saturating_duration_since(Instant::now());
+
+            tokio::select! {
+                packet = packets.recv() => {
+                    let Some((source, data)) = packet else { return Ok(()) };
+                    let Ok(contents) = data.as_slice().try_into() else { continue };
+                    let input = Input::Receive(
+                        Instant::now(),
+                        Receive {
+                            proto: Protocol::Udp,
+                            source,
+                            destination: if source.is_ipv4() == self.local_candidate.is_ipv4() {
+                                self.local_candidate
+                            } else {
+                                self.local
+                            },
+                            contents,
+                        },
+                    );
+                    self.rtc.handle_input(input).map_err(|e| e.to_string())?;
+                }
+                candidate = candidates.recv() => {
+                    if let Some(candidate) = candidate
+                        && let Ok(candidate) = Candidate::from_sdp_string(&candidate)
+                    {
+                        self.rtc.add_remote_candidate(candidate);
+                    }
+                }
+                frame = self.sub.recv(), if connected => match frame {
+                    Ok(frame) => self.write(&frame)?,
+                    Err(RecvError::Lagged(_)) => self.need_key = true,
+                    Err(RecvError::Closed) => return Ok(()),
+                },
+                _ = tokio::time::sleep(sleep) => {
+                    self.rtc
+                        .handle_input(Input::Timeout(Instant::now()))
+                        .map_err(|e| e.to_string())?;
+                }
+            }
+        }
+    }
+
+    fn write(&mut self, frame: &Frame) -> Result<(), String> {
+        let track = frame.track();
+
+        if frame.kind == Kind::Video {
+            if self.need_key && !frame.key {
+                return Ok(());
+            }
+            self.need_key = false;
+        } else if self.need_key && self.video.is_some() {
+            return Ok(());
+        }
+
+        let time = self
+            .timelines
+            .entry(frame.kind)
+            .or_insert_with(|| Timeline::new(track.clock_rate))
+            .map(frame)
+            .max(0) as u64;
+        let now = Instant::now();
+
+        match (frame.kind, track.codec) {
+            (Kind::Video, _) => {
+                let Some((mid, pt)) = self.video else {
+                    return Ok(());
+                };
+                let params = if frame.key {
+                    track.parameter_sets()
+                } else {
+                    Vec::new()
+                };
+                let data = to_annex_b(&params, &frame.data);
+
+                if let Some(writer) = self.rtc.writer(mid) {
+                    writer
+                        .write(pt, now, MediaTime::new(time, Frequency::NINETY_KHZ), data)
+                        .map_err(|e| e.to_string())?;
+                }
+            }
+            (Kind::Audio, Codec::Aac) => {
+                let Some((mid, pt, _)) = self.audio else {
+                    return Ok(());
+                };
+
+                if self.transcoder.is_none() {
+                    let extradata = track
+                        .audio
+                        .as_ref()
+                        .map(|a| a.extra_data().to_vec())
+                        .unwrap_or_default();
+                    match (
+                        AudioDecoder::new(
+                            Codec::Aac,
+                            &extradata,
+                            track.clock_rate,
+                            track.channels,
+                            48000,
+                            2,
+                        ),
+                        AudioEncoder::opus(2),
+                    ) {
+                        (Ok(decoder), Ok(encoder)) => self.transcoder = Some((decoder, encoder)),
+                        (Err(e), _) | (_, Err(e)) => {
+                            warning!("Can't transcode {} audio for WebRTC: {e}", self.stream.name);
+                            self.audio = None;
+                            return Ok(());
+                        }
+                    }
+                }
+
+                let (decoder, encoder) = self.transcoder.as_mut().expect("set above");
+                let mut samples = Vec::new();
+
+                if let Err(e) = decoder.decode(&frame.data, &mut samples) {
+                    debug!("Skipped undecodable audio: {e}");
+                    return Ok(());
+                }
+
+                for (pts, packet) in encoder.encode(&samples)? {
+                    if let Some(writer) = self.rtc.writer(mid) {
+                        writer
+                            .write(
+                                pt,
+                                now,
+                                MediaTime::new(pts.max(0) as u64, Frequency::FORTY_EIGHT_KHZ),
+                                packet,
+                            )
+                            .map_err(|e| e.to_string())?;
+                    }
+                }
+            }
+            (Kind::Audio, codec) => {
+                let Some((mid, pt, _)) = self.audio else {
+                    return Ok(());
+                };
+                let rate = if codec == Codec::Opus {
+                    Frequency::FORTY_EIGHT_KHZ
+                } else {
+                    Frequency::EIGHT_KHZ
+                };
+
+                if let Some(writer) = self.rtc.writer(mid) {
+                    writer
+                        .write(pt, now, MediaTime::new(time, rate), frame.data.to_vec())
+                        .map_err(|e| e.to_string())?;
+                }
+            }
+        }
+
+        Ok(())
+    }
+}
+
+/// The local ufrag of a STUN binding request: USERNAME is "ours:theirs".
+fn stun_username(data: &[u8]) -> Option<String> {
+    if data.len() < 20 || data[0] >> 6 != 0 || data[4..8] != [0x21, 0x12, 0xa4, 0x42] {
+        return None;
+    }
+
+    let mut at = 20;
+
+    while at + 4 <= data.len() {
+        let kind = u16::from_be_bytes([data[at], data[at + 1]]);
+        let len = u16::from_be_bytes([data[at + 2], data[at + 3]]) as usize;
+        let value = data.get(at + 4..at + 4 + len)?;
+
+        if kind == 0x0006 {
+            let username = std::str::from_utf8(value).ok()?;
+            return username.split(':').next().map(str::to_string);
+        }
+
+        at += 4 + len.div_ceil(4) * 4;
+    }
+
+    None
+}
+
+/// IPv4 addresses of this host's interfaces, except loopback.
+fn interface_addresses() -> Vec<IpAddr> {
+    let mut out = Vec::new();
+
+    // SAFETY: getifaddrs allocates a list freed with freeifaddrs; each entry
+    // is read only while the list lives
+    unsafe {
+        let mut list: *mut libc::ifaddrs = std::ptr::null_mut();
+
+        if libc::getifaddrs(&mut list) != 0 {
+            return out;
+        }
+
+        let mut entry = list;
+
+        while !entry.is_null() {
+            let addr = (*entry).ifa_addr;
+
+            if !addr.is_null() && (*addr).sa_family as i32 == libc::AF_INET {
+                let v4 = &*(addr as *const libc::sockaddr_in);
+                let ip = std::net::Ipv4Addr::from(u32::from_be(v4.sin_addr.s_addr));
+
+                if !ip.is_loopback() {
+                    out.push(IpAddr::V4(ip));
+                }
+            }
+
+            entry = (*entry).ifa_next;
+        }
+
+        libc::freeifaddrs(list);
+    }
+
+    out
+}
+
+/// This host's public IPv4 address, asked of a STUN server.
+async fn public_address(server: &str) -> Result<IpAddr, String> {
+    let socket = UdpSocket::bind("0.0.0.0:0")
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut request = vec![0x00, 0x01, 0x00, 0x00, 0x21, 0x12, 0xa4, 0x42];
+    let transaction: [u8; 12] = rand::random();
+    request.extend_from_slice(&transaction);
+    socket
+        .send_to(&request, server)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let mut buf = [0u8; 512];
+    let n = tokio::time::timeout(Duration::from_secs(3), socket.recv(&mut buf))
+        .await
+        .map_err(|_| "no answer".to_string())?
+        .map_err(|e| e.to_string())?;
+    let data = &buf[..n];
+    let mut at = 20;
+
+    while at + 4 <= data.len() {
+        let kind = u16::from_be_bytes([data[at], data[at + 1]]);
+        let len = u16::from_be_bytes([data[at + 2], data[at + 3]]) as usize;
+        let value = data.get(at + 4..at + 4 + len).ok_or("truncated answer")?;
+
+        // XOR-MAPPED-ADDRESS, IPv4
+        if kind == 0x0020 && len >= 8 && value[1] == 1 {
+            let ip = [
+                value[4] ^ 0x21,
+                value[5] ^ 0x12,
+                value[6] ^ 0xa4,
+                value[7] ^ 0x42,
+            ];
+            return Ok(IpAddr::from(ip));
+        }
+
+        at += 4 + len.div_ceil(4) * 4;
+    }
+
+    Err("the answer has no address".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stun_requests_name_the_local_ufrag() {
+        let mut packet = vec![0x00, 0x01, 0x00, 0x0c, 0x21, 0x12, 0xa4, 0x42];
+        packet.extend_from_slice(&[0; 12]);
+        packet.extend_from_slice(&[0x00, 0x06, 0x00, 0x09]);
+        packet.extend_from_slice(b"abcd:wxyz\0\0\0");
+
+        assert_eq!(stun_username(&packet).as_deref(), Some("abcd"));
+        assert_eq!(stun_username(&[0x80, 0x60, 0, 0]), None);
+    }
+}
