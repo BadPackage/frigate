@@ -58,6 +58,22 @@ class TestMigrateModels(unittest.TestCase):
 
         self.assertEqual(migrated["models"][0]["devices"], ["onnx:0", "onnx:1"])
 
+    def test_unknown_onnx_devices_run_on_the_best_hardware(self):
+        with self.assertLogs("frigate.util.config", level="WARNING"):
+            migrated = migrate_models(
+                {
+                    "detectors": {
+                        "gpu": {"type": "onnx", "device": "cuda"},
+                        "trt": {"type": "onnx", "device": "Tensorrt"},
+                        "first": {"type": "onnx", "device": 0},
+                    }
+                }
+            )
+
+        self.assertEqual(
+            migrated["models"][0]["devices"], ["onnx", "onnx:Tensorrt", "onnx:0"]
+        )
+
     def test_several_detectors_on_one_device_stay_separate(self):
         # a repeated device is now what running two inference processes on one
         # piece of hardware looks like
