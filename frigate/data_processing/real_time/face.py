@@ -20,11 +20,7 @@ from frigate.comms.inter_process import InterProcessRequestor
 from frigate.config import FrigateConfig
 from frigate.const import FACE_DIR
 from frigate.data_processing.common.face.detector import FaceDetector
-from frigate.data_processing.common.face.recognizer import (
-    ArcFaceRecognizer,
-    FaceNetRecognizer,
-    FaceRecognizer,
-)
+from frigate.data_processing.common.face.recognizer import FaceRecognizer
 from frigate.types import TrackedObjectUpdateTypesEnum
 from frigate.util.builtin import EventsPerSecond, InferenceSpeed
 from frigate.util.file import trim_oldest_files
@@ -56,19 +52,17 @@ class FaceRealTimeProcessor(RealTimeProcessorApi):
         self.requires_face_detection = "face" not in self.config.objects.all_objects
         self.person_face_history: dict[str, list[tuple[str, float, int]]] = {}
         self.camera_current_people: dict[str, list[str]] = {}
-        self.recognizer: FaceRecognizer
         self.faces_per_second = EventsPerSecond()
         self.inference_speed = InferenceSpeed(self.metrics.face_rec_speed)
 
-        self.face_detector = FaceDetector(on_ready=self.faces_per_second.start)
+        self.face_detector = FaceDetector(
+            model_size=self.face_config.model_size,
+            device=self.face_config.device,
+            on_ready=self.faces_per_second.start,
+        )
 
         self.label_map: dict[int, str] = {}
-
-        if self.face_config.model_size == "small":
-            self.recognizer = FaceNetRecognizer(self.config, self.face_detector)
-        else:
-            self.recognizer = ArcFaceRecognizer(self.config, self.face_detector)
-
+        self.recognizer = FaceRecognizer(self.config, self.face_detector)
         self.recognizer.build()
 
     CONFIG_UPDATE_TOPIC = "config/face_recognition"
@@ -137,6 +131,11 @@ class FaceRealTimeProcessor(RealTimeProcessorApi):
         face: dict[str, Any] | None = None
         face_box: tuple[int, int, int, int]
 
+        # the face is aligned from the image around it, so the warp has real
+        # pixels to pull in where a tilted face meets the edge of its box
+        search_image: np.ndarray
+        landmarks: tuple[tuple[float, float], ...]
+
         if self.requires_face_detection:
             logger.debug("Running manual face detection.")
             person_box = obj_data.get("box")
@@ -145,7 +144,6 @@ class FaceRealTimeProcessor(RealTimeProcessorApi):
                 logger.debug(f"No person box available for {id}")
                 return
 
-            # YuNet (cv2.FaceDetectorYN) is trained on BGR
             bgr = cv2.cvtColor(frame, cv2.COLOR_YUV2BGR_I420)
             left, top, right, bottom = person_box
             person = bgr[top:bottom, left:right]
@@ -158,10 +156,9 @@ class FaceRealTimeProcessor(RealTimeProcessorApi):
                 return
 
             face_box = detection.face
-            face_frame = person[
-                max(0, face_box[1]) : min(frame.shape[0], face_box[3]),
-                max(0, face_box[0]) : min(frame.shape[1], face_box[2]),
-            ]
+            face_frame = person[face_box[1] : face_box[3], face_box[0] : face_box[2]]
+            search_image = person
+            landmarks = detection.landmarks
 
             # check that face is correct size
             if area(face_box) < self.config.cameras[camera].face_recognition.min_area:
@@ -202,18 +199,42 @@ class FaceRealTimeProcessor(RealTimeProcessorApi):
 
             face_box = attr_box
 
-            face_frame = cv2.cvtColor(frame, cv2.COLOR_YUV2BGR_I420)
-
-            face_frame = face_frame[
+            bgr = cv2.cvtColor(frame, cv2.COLOR_YUV2BGR_I420)
+            face_frame = bgr[
                 max(0, face_box[1]) : min(frame.shape[0], face_box[3]),
                 max(0, face_box[0]) : min(frame.shape[1], face_box[2]),
             ]
+
+            if face_frame.size == 0:
+                logger.debug(f"Empty face crop for {id}")
+                return
+
+            # the object model has no landmarks, so the face detector finds
+            # them in the attribute box
+            detection = self.face_detector.detect_in_crop(
+                face_frame, self.face_config.detection_threshold
+            )
+
+            if detection is None:
+                logger.debug("Detected no face in the face attribute box.")
+                return
+
+            search_image = face_frame
+            landmarks = detection.landmarks
 
         if face_frame.size == 0:
             logger.debug(f"Empty face crop for {id}")
             return
 
-        res = self.recognizer.classify(face_frame)
+        issue = self.recognizer.quality_issue(search_image, landmarks)
+
+        if issue is not None:
+            # a face too poor to recognize says nothing about who it is, so it
+            # is not counted as an attempt
+            logger.debug(f"Skipping face for {id}, it is {issue}")
+            return
+
+        res = self.recognizer.classify(search_image, landmarks)
 
         if not res:
             logger.debug(f"Face recognizer returned no result for {id}")
@@ -292,9 +313,7 @@ class FaceRealTimeProcessor(RealTimeProcessorApi):
             if detection is None:
                 return {"message": "No face was detected.", "success": False}
 
-            face_box = detection.face
-            face = img[face_box[1] : face_box[3], face_box[0] : face_box[2]]
-            res = self.recognizer.classify(face)
+            res = self.recognizer.classify(img, detection.landmarks)
 
             if not res:
                 return {"success": False, "message": "No face was recognized."}
