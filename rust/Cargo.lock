@@ -839,6 +839,7 @@ dependencies = [
  "jiff",
  "libc",
  "memmap2",
+ "ort",
  "rand 0.9.5",
  "retina",
  "serde",
@@ -846,6 +847,7 @@ dependencies = [
  "str0m",
  "tokio",
  "url",
+ "zmq",
 ]
 
 [[package]]

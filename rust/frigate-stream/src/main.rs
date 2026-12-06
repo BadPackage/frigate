@@ -10,6 +10,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use frigate_stream::api::{self, Api};
+use frigate_stream::audio::AudioDetector;
 use frigate_stream::camera::Cameras;
 use frigate_stream::config::{Command, Config, listen};
 use frigate_stream::hub::{Context, Hub};
@@ -107,10 +108,12 @@ fn run() -> Result<(), String> {
         }
     });
 
+    let audio = Arc::new(AudioDetector::new(&config.ipc, &config.audio));
     let cameras = Arc::new(Cameras::new(
         hub.clone(),
         config.shm_dir.clone(),
         config.cache_dir.clone(),
+        audio,
     ));
 
     for (name, camera) in &config.cameras {

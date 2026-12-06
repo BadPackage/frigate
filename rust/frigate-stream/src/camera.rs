@@ -7,8 +7,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
-use crate::audio::{self, AudioOutput};
-use crate::config::{CameraConfig, Role};
+use crate::audio::{self, AudioDetector, AudioOutput};
+use crate::config::{AudioConfig, CameraConfig, Role};
 use crate::detect::{self, Detector};
 use crate::hub::{Hub, lock};
 use crate::record::Recorder;
@@ -20,6 +20,15 @@ struct Running {
     stop: Arc<AtomicBool>,
     threads: Vec<JoinHandle<()>>,
     stats: Arc<CameraStats>,
+    /// Audio detection settings, read by the audio thread as it runs.
+    audio: Arc<Mutex<Option<AudioConfig>>>,
+}
+
+impl Running {
+    /// Whether the camera is running with audio detection on.
+    fn detects_audio(&self) -> bool {
+        self.config.enabled && self.config.audio.as_ref().is_some_and(|a| a.enabled)
+    }
 }
 
 impl Running {
@@ -36,34 +45,53 @@ pub struct Cameras {
     hub: Arc<Hub>,
     shm_dir: PathBuf,
     cache_dir: PathBuf,
+    audio: Arc<AudioDetector>,
     cameras: Mutex<BTreeMap<String, Running>>,
 }
 
 impl Cameras {
-    pub fn new(hub: Arc<Hub>, shm_dir: PathBuf, cache_dir: PathBuf) -> Self {
+    pub fn new(
+        hub: Arc<Hub>,
+        shm_dir: PathBuf,
+        cache_dir: PathBuf,
+        audio: Arc<AudioDetector>,
+    ) -> Self {
         Self {
             hub,
             shm_dir,
             cache_dir,
+            audio,
             cameras: Mutex::new(BTreeMap::new()),
         }
     }
 
-    /// Starts a camera, or restarts it with a changed config.
+    /// Starts a camera, or restarts it with a changed config. A change to
+    /// audio detection alone is applied to the running camera.
     pub fn set(&self, name: &str, config: CameraConfig) {
         let mut cameras = lock(&self.cameras);
-        let stats = match cameras.get_mut(name) {
+        let (stats, audio) = match cameras.get_mut(name) {
             Some(running) if running.config == config => return,
+            Some(running) if running.config.same_except_audio(&config) => {
+                *lock(&running.audio) = config.audio.clone();
+                running.config = config;
+                return;
+            }
             Some(running) => {
                 running.stop();
-                running.stats.clone()
+
+                if running.detects_audio() && !config.enabled {
+                    self.audio.camera_disabled(name);
+                }
+
+                (running.stats.clone(), running.audio.clone())
             }
-            None => Arc::new(CameraStats::default()),
+            None => (Arc::new(CameraStats::default()), Arc::default()),
         };
 
+        *lock(&audio) = config.audio.clone();
         let stop = Arc::new(AtomicBool::new(false));
         let threads = if config.enabled {
-            self.start(name, &config, &stats, &stop)
+            self.start(name, &config, &stats, &stop, &audio)
         } else {
             info!("{name} is disabled");
             Vec::new()
@@ -76,6 +104,7 @@ impl Cameras {
                 stop,
                 threads,
                 stats,
+                audio,
             },
         );
     }
@@ -83,6 +112,12 @@ impl Cameras {
     pub fn remove(&self, name: &str) {
         if let Some(mut running) = lock(&self.cameras).remove(name) {
             running.stop();
+
+            // its audio events would otherwise stay open
+            if running.detects_audio() {
+                self.audio.expire(name);
+            }
+
             info!("Removed camera {name}");
         }
     }
@@ -113,6 +148,7 @@ impl Cameras {
         config: &CameraConfig,
         stats: &Arc<CameraStats>,
         stop: &Arc<AtomicBool>,
+        audio: &Arc<Mutex<Option<AudioConfig>>>,
     ) -> Vec<JoinHandle<()>> {
         let mut threads = Vec::new();
 
@@ -179,6 +215,8 @@ impl Cameras {
             let output = AudioOutput {
                 camera: name.to_string(),
                 socket: audio::socket_path(&self.cache_dir, name),
+                settings: audio.clone(),
+                detector: self.audio.clone(),
             };
             let (stats, stop) = (stats.clone(), stop.clone());
             threads.extend(spawn(

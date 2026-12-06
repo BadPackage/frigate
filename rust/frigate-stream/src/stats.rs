@@ -81,6 +81,9 @@ pub struct CameraStats {
     pub record_main: RecordStats,
     pub record_sub: RecordStats,
     pub audio_listeners: AtomicU64,
+    /// Levels of the last audio chunk detection looked at.
+    pub audio_rms: AtomicF64,
+    pub audio_dbfs: AtomicF64,
 }
 
 #[derive(Serialize)]
@@ -111,6 +114,9 @@ pub struct CameraSnapshot {
     pub hardware_decoding: bool,
     pub record: RecordPair,
     pub audio_listeners: u64,
+    pub audio_rms: f64,
+    #[serde(rename = "audio_dBFS")]
+    pub audio_dbfs: f64,
 }
 
 #[derive(Serialize)]
@@ -132,6 +138,8 @@ impl CameraStats {
                 sub: self.record_sub.snapshot(),
             },
             audio_listeners: self.audio_listeners.load(Ordering::Relaxed),
+            audio_rms: self.audio_rms.get(),
+            audio_dbfs: self.audio_dbfs.get(),
         }
     }
 }

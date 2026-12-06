@@ -45,6 +45,58 @@ pub struct Config {
     pub streams: BTreeMap<String, Vec<String>>,
     #[serde(default)]
     pub cameras: BTreeMap<String, CameraConfig>,
+    #[serde(default)]
+    pub ipc: IpcConfig,
+    #[serde(default)]
+    pub audio: AudioModelConfig,
+}
+
+/// Frigate's ZeroMQ sockets, which audio detection reports to as the Python
+/// audio process did.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IpcConfig {
+    /// The main process's REP socket, which takes `[topic, payload]` JSON
+    /// requests (InterProcessRequestor).
+    #[serde(default = "default_requests")]
+    pub requests: String,
+    /// The detection proxy's publisher side (DetectionPublisher).
+    #[serde(default = "default_detections")]
+    pub detections: String,
+}
+
+impl Default for IpcConfig {
+    fn default() -> Self {
+        Self {
+            requests: default_requests(),
+            detections: default_detections(),
+        }
+    }
+}
+
+/// The audio classifier, shared by every camera.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AudioModelConfig {
+    /// The YAMNet ONNX model.
+    #[serde(default = "default_audio_model")]
+    pub model: PathBuf,
+    /// The model's class names, one per line.
+    #[serde(default = "default_audio_labelmap")]
+    pub labelmap: PathBuf,
+    /// The ONNX Runtime library, loaded once a camera detects audio.
+    #[serde(default)]
+    pub onnxruntime: Option<PathBuf>,
+}
+
+impl Default for AudioModelConfig {
+    fn default() -> Self {
+        Self {
+            model: default_audio_model(),
+            labelmap: default_audio_labelmap(),
+            onnxruntime: None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -122,9 +174,22 @@ pub struct CameraConfig {
     pub detect: DetectConfig,
     #[serde(default)]
     pub record: RecordConfig,
+    /// Audio detection, applied without restarting the camera when only it
+    /// changes. The camera's audio is still decoded for socket listeners
+    /// (transcription) when this is missing or off.
+    #[serde(default)]
+    pub audio: Option<AudioConfig>,
 }
 
 impl CameraConfig {
+    /// Whether two configs run the camera the same way, audio aside.
+    pub fn same_except_audio(&self, other: &Self) -> bool {
+        self.enabled == other.enabled
+            && self.inputs == other.inputs
+            && self.detect == other.detect
+            && self.record == other.record
+    }
+
     /// The stream that serves a role, if any input has it.
     pub fn stream_for(&self, role: Role) -> Option<&str> {
         self.inputs
@@ -155,6 +220,29 @@ pub struct DetectConfig {
     /// The render node VAAPI decodes on, or the CUDA device index.
     #[serde(default)]
     pub device: Option<String>,
+}
+
+/// A camera's audio detection settings, from Frigate's audio config.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct AudioConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    /// The RMS volume a chunk needs before it is classified.
+    #[serde(default = "default_min_volume")]
+    pub min_volume: f64,
+    /// Labels that count as detections.
+    #[serde(default)]
+    pub listen: Vec<String>,
+    /// Minimum score per label, 0.8 for labels without one.
+    #[serde(default)]
+    pub thresholds: BTreeMap<String, f64>,
+    /// Class index to label overrides, merged over the model's labelmap.
+    #[serde(default)]
+    pub labelmap: BTreeMap<usize, String>,
+    /// Threads the classifier uses.
+    #[serde(default = "default_audio_threads")]
+    pub threads: usize,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
@@ -315,6 +403,30 @@ fn default_true() -> bool {
     true
 }
 
+fn default_requests() -> String {
+    "ipc:///tmp/cache/comms".into()
+}
+
+fn default_detections() -> String {
+    "ipc:///tmp/cache/proxy_pub".into()
+}
+
+fn default_audio_model() -> PathBuf {
+    PathBuf::from("/cpu_audio_model.onnx")
+}
+
+fn default_audio_labelmap() -> PathBuf {
+    PathBuf::from("/audio-labelmap.txt")
+}
+
+fn default_min_volume() -> f64 {
+    500.0
+}
+
+fn default_audio_threads() -> usize {
+    2
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -334,6 +446,28 @@ mod tests {
             serde_json::from_str(r#"{"command": "remove_camera", "name": "front"}"#).unwrap();
 
         assert!(matches!(command, Command::RemoveCamera { name } if name == "front"));
+    }
+
+    #[test]
+    fn only_audio_changes_keep_the_camera_running() {
+        let camera = |audio: &str| -> CameraConfig {
+            serde_json::from_str(&format!(
+                r#"{{"inputs": [{{"stream": "s", "roles": ["detect", "audio"]}}],
+                    "detect": {{"width": 640, "height": 360, "fps": 5, "slots": 2}}
+                    {audio}}}"#
+            ))
+            .unwrap()
+        };
+        let off = camera("");
+        let on = camera(r#", "audio": {"enabled": true, "listen": ["bark"]}"#);
+
+        assert!(off.same_except_audio(&on));
+        assert_ne!(off, on);
+        assert_eq!(on.audio.as_ref().unwrap().min_volume, 500.0);
+
+        let mut disabled = on.clone();
+        disabled.enabled = false;
+        assert!(!disabled.same_except_audio(&on));
     }
 
     #[test]
