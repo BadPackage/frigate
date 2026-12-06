@@ -12,15 +12,15 @@ Frigate intelligently displays your camera streams on the Live view dashboard. B
 
 ### Live View technologies
 
-Frigate intelligently uses three different streaming technologies to display your camera streams on the dashboard and the single camera view, switching between available modes based on network bandwidth, player errors, or required features like two-way talk. The highest quality and fluency of the Live view requires the bundled `go2rtc` to be [configured](/configuration/go2rtc).
+Frigate intelligently uses three different streaming technologies to display your camera streams on the dashboard and the single camera view, switching between available modes based on network bandwidth or player errors. The highest quality and fluency of the Live view requires a [restream](/configuration/stream_server) for the camera.
 
-The jsmpeg live view will use more browser and client GPU resources. Using go2rtc is highly recommended and will provide a superior experience.
+The jsmpeg live view will use more browser and client GPU resources. Using a restream is highly recommended and will provide a superior experience.
 
-| Source | Frame Rate                            | Resolution | Audio                        | Requires go2rtc | Notes                                                                                                                                                               |
-| ------ | ------------------------------------- | ---------- | ---------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| jsmpeg | same as `detect -> fps`, capped at 10 | 720p       | no                           | no              | Resolution is configurable, but go2rtc is recommended if you want higher resolutions and better frame rates. jsmpeg is Frigate's default without go2rtc configured. |
-| mse    | native                                | native     | yes (depends on audio codec) | yes             | iPhone requires iOS 17.1+, Firefox is h.264 only. This is Frigate's default when go2rtc is configured.                                                              |
-| webrtc | native                                | native     | yes (depends on audio codec) | yes             | Requires extra configuration. Frigate attempts to use WebRTC when MSE fails or when using a camera's two-way talk feature.                                          |
+| Source | Frame Rate                            | Resolution | Audio                        | Requires restream | Notes                                                                                                                                                                       |
+| ------ | ------------------------------------- | ---------- | ---------------------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| jsmpeg | same as `detect -> fps`, capped at 10 | 720p       | no                           | no                | Resolution is configurable, but a restream is recommended if you want higher resolutions and better frame rates. jsmpeg is Frigate's default without a restream configured. |
+| mse    | native                                | native     | yes (depends on audio codec) | yes               | iPhone requires iOS 17.1+, Firefox is h.264 only. This is Frigate's default when a restream is configured.                                                                  |
+| webrtc | native                                | native     | yes (depends on audio codec) | yes               | Requires extra configuration. Frigate attempts to use WebRTC when MSE fails or when using a camera's two-way talk feature.                                                  |
 
 :::info
 
@@ -33,12 +33,12 @@ WebRTC may use an external STUN server for NAT traversal. MSE and HLS streaming 
 Frigate [defaults to MSE](#why-does-frigate-prefer-mse-over-webrtc-for-live-view) for restreamed cameras by design. To use WebRTC, select it explicitly from a camera's single-camera Live view settings (the settings menu in the camera's Live view header on desktop, or the settings drawer on mobile). Three related controls work together:
 
 - **Stream**: _what_ to play. This lists the [streams you've configured](#setting-streams-for-live-ui) (for example `Main Stream` and `Sub Stream`).
-- **Force low-bandwidth mode**: a switch that always plays Frigate's built-in low-bandwidth feed (the stream assigned the `detect` role, using JSMpeg) instead of the selected stream. It works anywhere without go2rtc and is useful on slow or metered connections. While it is enabled, the stream and streaming technology selectors are disabled; your stream and technology choices are restored when you turn it off.
+- **Force low-bandwidth mode**: a switch that always plays Frigate's built-in low-bandwidth feed (the stream assigned the `detect` role, using JSMpeg) instead of the selected stream. It works anywhere without a restream and is useful on slow or metered connections. While it is enabled, the stream and streaming technology selectors are disabled; your stream and technology choices are restored when you turn it off.
 - **Streaming Technology**: _how_ to play the selected stream, listing **MSE** and **WebRTC**. It is only shown for a restreamed stream.
 
 - The choices are saved **per device, per camera** in your browser's local storage.
 - **WebRTC is only selectable when it can actually work for that stream.** When it can't, the option is shown disabled with the reason inline, and a more detailed reason (the failing codecs, or why the connectivity check failed) is logged to your browser's console. Common reasons:
-  - **Not configured**: no `candidates` or `ice_servers` are set under `go2rtc.webrtc`, and the connectivity check failed with go2rtc's default candidates (see [WebRTC extra configuration](#webrtc-extra-configuration)). This is a setup note rather than an error, since live view works without WebRTC.
+  - **Not configured**: no `candidates` or `ice_servers` are set under `restream.webrtc`, and the connectivity check failed with the default candidates (see [WebRTC extra configuration](#webrtc-extra-configuration)). This is a setup note rather than an error, since live view works without WebRTC.
   - **Could not connect**: e.g. port `8555` isn't reachable, or a STUN/TURN server is misconfigured. Frigate runs a one-time WebRTC connectivity check when the Live view opens; the option may briefly show as "checking" while it runs.
   - **Unsupported video codec**: the stream's video codec can't be played over WebRTC in your browser, most commonly H.265/HEVC in Firefox or Edge.
   - **Unsupported audio codec**: WebRTC needs opus or G.711 audio, so a stream whose playback audio is only AAC (without an added opus/G.711 track) can't carry audio over WebRTC. See [Audio Support](#audio-support) for how to add one.
@@ -48,7 +48,7 @@ When WebRTC isn't available, Frigate automatically uses MSE (or falls back to JS
 
 ### Camera Settings Recommendations
 
-If you are using go2rtc, you should adjust the following settings in your camera's firmware for the best experience with Live view:
+If you are using a restream, you should adjust the following settings in your camera's firmware for the best experience with Live view:
 
 - Video codec: **H.264** - provides the most compatible video codec with all Live view technologies and browsers. Avoid any kind of "smart codec" or "+" codec like _H.264+_ or _H.265+_. as these non-standard codecs remove keyframes (see below).
 - Audio codec: **AAC** - provides the most compatible audio codec with all Live view technologies and browsers that support audio.
@@ -61,7 +61,7 @@ The default video and audio codec on your camera may not always be compatible wi
 MSE Requires PCMA/PCMU or AAC audio, WebRTC requires PCMA/PCMU or opus audio. If you want to support both MSE and WebRTC then your restream config needs to make sure both are enabled.
 
 ```yaml
-go2rtc:
+restream:
   streams:
     rtsp_cam: # <- for RTSP streams
       - rtsp://192.168.1.5:554/live0 # <- stream which supports video & aac audio
@@ -74,17 +74,17 @@ go2rtc:
 If your camera does not support AAC audio or are having problems with Live view, try transcoding to AAC audio directly:
 
 ```yaml
-go2rtc:
+restream:
   streams:
     rtsp_cam: # <- for RTSP streams
       - "ffmpeg:rtsp://192.168.1.5:554/live0#video=copy#audio=aac" # <- copies video stream and transcodes to aac audio
       - "ffmpeg:rtsp_cam#audio=opus" # <- provides support for WebRTC
 ```
 
-If your camera does not have audio and you are having problems with Live view, you should have go2rtc send video only:
+If your camera does not have audio and you are having problems with Live view, you should have the restream send video only:
 
 ```yaml
-go2rtc:
+restream:
   streams:
     no_audio_camera:
       - ffmpeg:rtsp://192.168.1.5:554/live0#video=copy
@@ -102,7 +102,7 @@ Frigate's default dashboard ("All Cameras") always uses the first entry in `stre
 
 :::
 
-Configure a "friendly name" for your stream followed by the go2rtc stream name. Using Frigate's internal version of go2rtc is required to use this feature. You cannot specify paths in the streams configuration, only go2rtc stream names.
+Configure a "friendly name" for your stream followed by the restream name. Using You cannot specify paths in the streams configuration, only restream names.
 
 <ConfigTabs>
 <TabItem value="ui">
@@ -110,13 +110,13 @@ Configure a "friendly name" for your stream followed by the go2rtc stream name. 
 1. Navigate to <NavPath path="Settings > Camera configuration > Live playback" /> and select your camera.
 2. Under **Live stream names**, click **Add stream** to add a new entry.
 3. In the **Stream name** field, enter a friendly name that will appear in the Live UI's stream dropdown (e.g., `Main Stream`).
-4. In the **go2rtc stream** field, open the dropdown and select the go2rtc stream this name should map to (e.g., `test_cam`). The dropdown lists every stream configured under `go2rtc.streams`. If the go2rtc stream hasn't been created yet, you can type the name and choose **Use "..."** to save a custom value.
+4. In the **restream** field, open the dropdown and select the restream this name should map to (e.g., `test_cam`). The dropdown lists every stream configured under `restream.streams`. If the restream hasn't been created yet, you can type the name and choose **Use "..."** to save a custom value.
 5. Repeat for each additional stream you want to expose (e.g., `Sub Stream` → `test_cam_sub`).
 6. Use the trash icon on a row to remove a stream, then **Save** the section.
 
 :::tip
 
-Configure your go2rtc streams first under <NavPath path="Settings > System > go2rtc streams" /> so the dropdown is populated with valid options.
+Configure your restreams first under <NavPath path="Settings > System > Restreams" /> so the dropdown is populated with valid options.
 
 :::
 
@@ -124,7 +124,7 @@ Configure your go2rtc streams first under <NavPath path="Settings > System > go2
 <TabItem value="yaml">
 
 ```yaml {3,6,8,25-29}
-go2rtc:
+restream:
   streams:
     test_cam:
       - rtsp://192.168.1.5:554/live_main # <- stream which supports video & aac audio.
@@ -150,7 +150,7 @@ cameras:
             - detect
     live:
       streams: # <--- Multiple streams for Frigate 0.16 and later
-        Main Stream: test_cam # <--- Specify a "friendly name" followed by the go2rtc stream name
+        Main Stream: test_cam # <--- Specify a "friendly name" followed by the restream name
         Sub Stream: test_cam_sub
         Special Stream: test_cam_another_sub
 ```
@@ -160,7 +160,7 @@ cameras:
 
 ### Transcoded streams
 
-When a camera has no suitable sub stream, Frigate can add lower-quality streams that go2rtc transcodes to H.264 while someone is watching. They appear in the stream list like any other stream, so Auto mode can step down to them. Enable them under <NavPath path="Settings > Camera configuration > Live playback" />, or in YAML:
+When a camera has no suitable sub stream, Frigate can add lower-quality streams that the stream server transcodes to H.264 while someone is watching. They appear in the stream list like any other stream, so Auto mode can step down to them. Enable them under <NavPath path="Settings > Camera configuration > Live playback" />, or in YAML:
 
 ```yaml
 cameras:
@@ -176,17 +176,17 @@ cameras:
             bitrate: 500
 ```
 
-Each quality becomes a go2rtc stream named `<camera>_transcode_<height>p`. go2rtc picks a hardware encoder automatically and falls back to the CPU, which costs CPU for each transcode while it is being watched. Check go2rtc's `api/ffmpeg/hardware` page to see which encoder it found. Using a sub stream as the `source` lowers the cost.
+Each quality becomes a restream named `<camera>_transcode_<height>p`. It is encoded on the GPU that `ffmpeg.hwaccel_args` selects, and on the CPU when there is none, which costs CPU for each transcode while it is being watched. Using a sub stream as the `source` lowers the cost.
 
 ### WebRTC extra configuration:
 
 WebRTC works by creating a TCP or UDP connection on port `8555`. However, it requires additional configuration:
 
 - For external access, over the internet, setup your router to forward port `8555` to port `8555` on the Frigate device, for both TCP and UDP.
-- For internal/local access, unless you are running through the HA App, you will also need to set the WebRTC candidates list in the go2rtc config. For example, if `192.168.1.10` is the local IP of the device running Frigate:
+- For internal/local access, unless you are running through the HA App, you will also need to set the WebRTC candidates list in the restream config. For example, if `192.168.1.10` is the local IP of the device running Frigate:
 
   ```yaml title="config.yml" {4-7}
-  go2rtc:
+  restream:
     streams:
       test_cam: ...
     webrtc:
@@ -198,7 +198,7 @@ WebRTC works by creating a TCP or UDP connection on port `8555`. However, it req
 - The web UI uses the STUN and TURN servers in `ice_servers` and falls back to Google's public STUN server when none are set:
 
   ```yaml title="config.yml"
-  go2rtc:
+  restream:
     webrtc:
       ice_servers:
         - urls: [turn:turn.example.com:3478]
@@ -227,7 +227,7 @@ However, it is recommended if issues occur to define the candidates manually. Yo
 
 If you are having difficulties getting WebRTC to work and you are running Frigate with docker, you may want to try changing the container network mode:
 
-- `network: host`, in this mode you don't need to forward any ports. The services inside of the Frigate container will have full access to the network interfaces of your host machine as if they were running natively and not in a container. Any port conflicts will need to be resolved. This network mode is recommended by go2rtc, but we recommend you only use it if necessary.
+- `network: host`, in this mode you don't need to forward any ports. The services inside of the Frigate container will have full access to the network interfaces of your host machine as if they were running natively and not in a container. Any port conflicts will need to be resolved. We recommend you only use it if necessary.
 - `network: bridge` is the default network driver, a bridge network is a Link Layer device which forwards traffic between network segments. You need to forward any ports that you want to be accessible from the host IP.
 
 If not running in host mode, port 8555 will need to be mapped for the container:
@@ -245,23 +245,9 @@ services:
 
 :::
 
-See [go2rtc WebRTC docs](https://github.com/AlexxIT/go2rtc/tree/v1.10.0#module-webrtc) for more information about this.
-
 ### Two way talk
 
-For devices that support two way talk, Frigate can be configured to use the feature from the camera's Live view in the Web UI. You should:
-
-- Set up go2rtc with [WebRTC](#webrtc-extra-configuration).
-- Ensure you access Frigate via https (may require [opening port 8971](/frigate/installation/#ports)).
-- For the Home Assistant Frigate card, [follow the docs](http://card.camera/#/usage/2-way-audio) for the correct source.
-
-The two-way talk control in the single-camera Live view is only enabled when WebRTC is available; if WebRTC isn't configured or can't connect, the control is shown disabled.
-
-To use the Reolink Doorbell with two way talk, you should use the [recommended Reolink configuration](/configuration/camera_specific#reolink-cameras)
-
-As a starting point to check compatibility for your camera, view the list of cameras supported for two-way talk on the [go2rtc repository](https://github.com/AlexxIT/go2rtc?tab=readme-ov-file#two-way-audio). For cameras in the category `ONVIF Profile T`, you can use the [ONVIF Conformant Products Database](https://www.onvif.org/conformant-products/)'s FeatureList to check for the presence of `AudioOutput`. A camera that supports `ONVIF Profile T` _usually_ supports this, but due to inconsistent support, a camera that explicitly lists this feature may still not work. If no entry for your camera exists on the database, it is recommended not to buy it or to consult with the manufacturer's support on the feature availability.
-
-To prevent go2rtc from blocking other applications from accessing your camera's two-way audio, you must configure your stream with `#backchannel=0`. See [preventing go2rtc from blocking two-way audio](/configuration/restream#two-way-talk-restream) in the restream documentation.
+Two-way talk is not supported by the stream server yet. The talk control in the single-camera Live view stays disabled.
 
 ### Streaming options on camera group dashboards
 
@@ -287,7 +273,7 @@ Use a camera group if you want to change any of these settings from the defaults
 
 ### jsmpeg Stream Quality
 
-The jsmpeg live view resolution and encoding quality can be adjusted globally or per camera. These settings only affect the jsmpeg player and do not apply when go2rtc is used for live view.
+The jsmpeg live view resolution and encoding quality can be adjusted globally or per camera. These settings only affect the jsmpeg player and do not apply when a restream is used for live view.
 
 <ConfigTabs>
 <TabItem value="ui">
@@ -346,7 +332,7 @@ Re-enabling a disabled camera requires a restart of Frigate so that the ffmpeg p
 
 #### Restream behavior
 
-For both Off and Disabled cameras, go2rtc remains active but does not use system resources for decoding or processing unless there are active external consumers (such as the Advanced Camera Card in Home Assistant using a go2rtc source).
+For both Off and Disabled cameras, the stream server remains active but does not use system resources for decoding or processing unless there are active external consumers (such as the Advanced Camera Card in Home Assistant using a restream).
 
 #### Choosing Off versus Disabled
 
@@ -367,7 +353,7 @@ When your browser runs into problems playing back your camera streams, it will l
 
 - **startup**
   - What it means: The player failed to initialize or connect to the live stream (network or startup error).
-  - What to try: Reload the Live view or click _Reset_. Verify `go2rtc` is running and the camera stream is reachable. Try switching to a different stream from the Live UI dropdown (if available) or use a different browser.
+  - What to try: Reload the Live view or click _Reset_. Verify the stream server is running and the camera stream is reachable. Try switching to a different stream from the Live UI dropdown (if available) or use a different browser.
 
   - Possible console messages from the player code:
     - `Error opening MediaSource.`
@@ -376,7 +362,7 @@ When your browser runs into problems playing back your camera streams, it will l
 
 - **mse-decode**
   - What it means: The browser reported a decoding error while trying to play the stream, which usually is a result of a codec incompatibility or corrupted frames.
-  - What to try: Check the browser console for the supported and negotiated codecs. Ensure your camera/restream is using H.264 video and AAC audio (these are the most compatible). If your camera uses a non-standard audio codec, configure `go2rtc` to transcode the stream to AAC. Try another browser (some browsers have stricter MSE/codec support) and, for iPhone, ensure you're on iOS 17.1 or newer.
+  - What to try: Check the browser console for the supported and negotiated codecs. Ensure your camera/restream is using H.264 video and AAC audio (these are the most compatible). If your camera uses a non-standard audio codec, configure the restream to transcode the stream to AAC. Try another browser (some browsers have stricter MSE/codec support) and, for iPhone, ensure you're on iOS 17.1 or newer.
 
   - Possible console messages from the player code:
     - `Safari cannot open MediaSource.`
@@ -384,7 +370,7 @@ When your browser runs into problems playing back your camera streams, it will l
     - `Safari reported decoding errors.`
 
 - **mse-codec**
-  - What it means: go2rtc has no codec for this stream that the browser can play.
+  - What it means: The stream server has no codec for this stream that the browser can play.
   - What to try: Pick a stream with a codec the browser supports (H.264 is the most compatible), or use a browser that supports the stream's codec. In Auto, Frigate skips this stream for the rest of the session.
 
   - Possible console messages from the player code:
@@ -409,11 +395,11 @@ When your browser runs into problems playing back your camera streams, it will l
 
 <FaqItem id="why-dont-i-have-audio-in-my-live-view" question="Why don't I have audio in my Live view?">
 
-You must use go2rtc to hear audio in your live streams. If you have go2rtc already configured, you need to ensure your camera is sending PCMA/PCMU or AAC audio. If you can't change your camera's audio codec, you need to [transcode the audio](https://github.com/AlexxIT/go2rtc?tab=readme-ov-file#source-ffmpeg) using go2rtc.
+You must use a restream to hear audio in your live streams. If you already have a restream configured, you need to ensure your camera is sending PCMA/PCMU or AAC audio. If you can't change your camera's audio codec, you need to [transcode the audio](https://github.com/AlexxIT/go2rtc?tab=readme-ov-file#source-ffmpeg) with the FFmpeg module.
 
-If the audio controls don't appear in the UI at all, verify that the Live view is actually using your go2rtc stream. If your go2rtc stream names don't match your Frigate camera name, you must map them with the `live -> streams` config (see [Setting Streams For Live UI](#setting-streams-for-live-ui) above); otherwise the UI falls back to the video-only jsmpeg player.
+If the audio controls don't appear in the UI at all, verify that the Live view is actually using your restream. If your restream names don't match your Frigate camera name, you must map them with the `live -> streams` config (see [Setting Streams For Live UI](#setting-streams-for-live-ui) above); otherwise the UI falls back to the video-only jsmpeg player.
 
-Note that the low bandwidth mode player is a video-only stream. You should not expect to hear audio when in low bandwidth mode, even if you've set up go2rtc.
+Note that the low bandwidth mode player is a video-only stream. You should not expect to hear audio when in low bandwidth mode, even if you've set up a restream.
 
 </FaqItem>
 
@@ -425,18 +411,18 @@ If your camera is streaming (as indicated by a red dot in the upper right, or if
 
 <FaqItem id="my-live-view-shows-a-black-screen-or-doesnt-load-but-the-debug-view-works-why" question="My live view shows a black screen or doesn't load, but the debug view works. Why?">
 
-The debug view plays the `detect` stream processed by Frigate itself, while the Live view plays your go2rtc stream directly in the browser. If the debug view works but the Live view doesn't, your browser usually can't decode what the camera is sending, most often H.265 video or an incompatible audio track.
+The debug view plays the `detect` stream processed by Frigate itself, while the Live view plays your restream directly in the browser. If the debug view works but the Live view doesn't, your browser usually can't decode what the camera is sending, most often H.265 video or an incompatible audio track.
 
-Work through the [go2rtc troubleshooting guide](/troubleshooting/go2rtc#live-view-is-black-buffering-or-stuck-in-low-bandwidth-mode) to isolate the problem. Two fixes resolve the majority of cases:
+Work through the [stream server troubleshooting guide](/troubleshooting/stream_server#live-view-is-black-buffering-or-stuck-in-low-bandwidth-mode) to isolate the problem. Two fixes resolve the majority of cases:
 
-1. Restream through go2rtc's FFmpeg module by prefixing your source with `ffmpeg:`, for example `- ffmpeg:rtsp://user:password@192.168.1.5:554/stream`.
+1. Restream through the FFmpeg module by prefixing your source with `ffmpeg:`, for example `- ffmpeg:rtsp://user:password@192.168.1.5:554/stream`.
 2. If that doesn't help, transcode to compatible codecs: `- ffmpeg:rtsp://user:password@192.168.1.5:554/stream#video=h264#audio=aac#hardware`.
 
 </FaqItem>
 
 <FaqItem id="how-do-i-get-the-best-live-view-experience-in-home-assistant" question="How do I get the best live view experience in Home Assistant?">
 
-For a full-resolution, low-latency live view in Home Assistant dashboards, use the [Advanced Camera Card](https://card.camera) with the [go2rtc live provider](https://card.camera/#/configuration/cameras/live-provider?id=go2rtc), which streams directly from Frigate's bundled go2rtc. This also supports audio and [two-way talk](#two-way-talk) on capable cameras. See the [Home Assistant integration docs](/integrations/home-assistant) for setup.
+For a full-resolution, low-latency live view in Home Assistant dashboards, use the [Advanced Camera Card](https://card.camera) with the [go2rtc live provider](https://card.camera/#/configuration/cameras/live-provider?id=go2rtc), which streams directly from Frigate's stream server: it speaks go2rtc's protocol. This also supports audio. See the [Home Assistant integration docs](/integrations/home-assistant) for setup.
 
 </FaqItem>
 
@@ -464,7 +450,7 @@ On the default Live dashboard ("All Cameras"), your camera images will update on
 
 Frigate intelligently selects the live streaming technology based on a number of factors (user-selected modes like two-way talk, camera settings, browser capabilities, available bandwidth) and prioritizes showing an actual up-to-date live view of your camera's stream as quickly as possible.
 
-When you have go2rtc configured, Live view initially attempts to load and play back your stream with a clearer, fluent stream technology (MSE). An initial timeout, a low bandwidth condition that would cause buffering of the stream, or decoding errors in the stream will cause Frigate to switch to the stream defined by the `detect` role, using the jsmpeg format. This is what the UI labels as "low bandwidth mode". On Live dashboards, the mode will automatically reset when smart streaming is configured and activity stops. Continuous streaming mode does not have an automatic reset mechanism, but you can use the _Reset_ option to force a reload of your stream.
+When you have a restream configured, Live view initially attempts to load and play back your stream with a clearer, fluent stream technology (MSE). An initial timeout, a low bandwidth condition that would cause buffering of the stream, or decoding errors in the stream will cause Frigate to switch to the stream defined by the `detect` role, using the jsmpeg format. This is what the UI labels as "low bandwidth mode". On Live dashboards, the mode will automatically reset when smart streaming is configured and activity stops. Continuous streaming mode does not have an automatic reset mechanism, but you can use the _Reset_ option to force a reload of your stream.
 
 If you are using continuous streaming or you are loading more than a few high resolution streams at once on the dashboard, your browser may struggle to begin playback of your streams before the timeout. Frigate always prioritizes showing a live stream as quickly as possible, even if it is a lower quality jsmpeg stream. You can use the "Reset" link/button to try loading your high resolution stream again.
 
@@ -482,10 +468,10 @@ To view browser console logs:
 3. Reproduce the error (e.g., load a problematic stream or simulate network issues).
 4. Look for messages prefixed with the camera name.
 
-These logs help identify if the issue is player-specific (MSE vs. WebRTC) or related to camera configuration (e.g., go2rtc streams, codecs). If you see frequent errors:
+These logs help identify if the issue is player-specific (MSE vs. WebRTC) or related to camera configuration (e.g., restreams, codecs). If you see frequent errors:
 
 - Verify your camera's H.264/AAC settings (see [Frigate's camera settings recommendations](#camera-settings-recommendations)).
-- Check go2rtc configuration for transcoding (e.g., audio to AAC/OPUS).
+- Check the restream configuration for transcoding (e.g., audio to AAC/OPUS).
 - Test with a different stream via the UI dropdown (if `live -> streams` is configured).
 - For WebRTC-specific issues, ensure port 8555 is forwarded and candidates are set (see [WebRTC Extra Configuration](#webrtc-extra-configuration)).
 - If your cameras are streaming at a high resolution, your browser may be struggling to load all of the streams before the buffering timeout occurs. Frigate prioritizes showing a true live view as quickly as possible. If the fallback occurs often, change your live view settings to use a lower bandwidth substream.
@@ -522,21 +508,21 @@ Some cameras don't include the hardware to support multiple connections to the h
 
 <FaqItem id="why-does-my-camera-stream-switch-aspect-ratios-on-the-live-dashboard" question="Why does my camera stream switch aspect ratios on the Live dashboard?">
 
-Your camera may change aspect ratios on the dashboard because Frigate uses different streams for different purposes. With go2rtc and Smart Streaming, Frigate shows a static image from the `detect` stream when no activity is present, and switches to the live stream when motion is detected. The camera image will change size if your streams use different aspect ratios.
+Your camera may change aspect ratios on the dashboard because Frigate uses different streams for different purposes. With a restream and Smart Streaming, Frigate shows a static image from the `detect` stream when no activity is present, and switches to the live stream when motion is detected. The camera image will change size if your streams use different aspect ratios.
 
-To prevent this, make the `detect` stream match the go2rtc live stream's aspect ratio (resolution does not need to match, just the aspect ratio). You can either adjust the camera's output resolution or set the `width` and `height` values in your config's `detect` section to a resolution with an aspect ratio that matches.
+To prevent this, make the `detect` stream match the live stream's aspect ratio (resolution does not need to match, just the aspect ratio). You can either adjust the camera's output resolution or set the `width` and `height` values in your config's `detect` section to a resolution with an aspect ratio that matches.
 
 Example: Resolutions from two streams
 
 - Mismatched (may cause aspect ratio switching on the dashboard):
-  - Live/go2rtc stream: 1920x1080 (16:9)
+  - Live stream: 1920x1080 (16:9)
   - Detect stream: 640x352 (~1.82:1, not 16:9)
 
 - Matched (prevents switching):
-  - Live/go2rtc stream: 1920x1080 (16:9)
+  - Live stream: 1920x1080 (16:9)
   - Detect stream: 640x360 (16:9)
 
-You can update the detect settings in your camera config to match the aspect ratio of your go2rtc live stream. For example:
+You can update the detect settings in your camera config to match the aspect ratio of your live stream. For example:
 
 ```yaml
 cameras:
