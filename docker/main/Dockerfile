@@ -124,6 +124,21 @@ RUN mkdir -p /rootfs/usr/local/lib/onnxruntime-openvino \
     fi \
     && chmod -R a+rX /rootfs
 
+# The audio classifier: Google's int8 YAMNet, which is only published as
+# TFLite, converted to ONNX for frigate-stream. The converter reads the
+# flatbuffer itself, so this needs neither TensorFlow nor LiteRT.
+FROM wget AS audio-model
+ARG YAMNET_TFLITE_SHA256=10c95ea3eb9a7bb4cb8bddf6feb023250381008177ac162ce169694d05c317de
+RUN --mount=type=bind,from=uv,source=/uv,target=/usr/local/bin/uv \
+    --mount=type=bind,source=docker/main/build_audio_model.py,target=/deps/build_audio_model.py \
+    wget -qO - https://www.kaggle.com/api/v1/models/google/yamnet/tfLite/classification-tflite/1/download | tar -xz -C /tmp \
+    && echo "$YAMNET_TFLITE_SHA256  /tmp/1.tflite" | sha256sum -c - \
+    && UV_PYTHON_INSTALL_DIR=/tmp/uv-python UV_CACHE_DIR=/tmp/uv-cache uv run --no-project --python 3.14 \
+        --with onnx==1.23.2 --with tflite==2.18.0 --with flatbuffers==25.12.19 --with numpy==2.5.5 \
+        python /deps/build_audio_model.py /tmp/1.tflite /rootfs/cpu_audio_model.onnx \
+    && rm -rf /tmp/1.tflite /tmp/uv-python /tmp/uv-cache \
+    && chmod a+r /rootfs/cpu_audio_model.onnx
+
 FROM wget AS models
 
 # Default detection model: YOLOX nano (Apache-2.0) from Megvii's release
@@ -200,6 +215,7 @@ COPY --from=sqlite-vec /usr/local/lib/ /usr/local/lib/
 COPY --from=tempio /rootfs/ /
 COPY --from=s6-overlay /rootfs/ /
 COPY --from=models /rootfs/ /
+COPY --from=audio-model /rootfs/ /
 COPY --from=rust /rootfs/ /
 COPY docker/main/rootfs/ /
 
