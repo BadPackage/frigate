@@ -1,5 +1,4 @@
 import multiprocessing as mp
-import queue
 from multiprocessing.managers import SyncManager, ValueProxy
 from multiprocessing.sharedctypes import Synchronized
 from multiprocessing.synchronize import Event
@@ -15,8 +14,6 @@ class CameraMetrics:
     read_start: ValueProxy[float]
     audio_rms: ValueProxy[float]
     audio_dBFS: ValueProxy[float]
-
-    frame_queue: queue.Queue
 
     process_pid: ValueProxy[int]
     capture_process_pid: ValueProxy[int]
@@ -34,8 +31,6 @@ class CameraMetrics:
         self.read_start = manager.Value("d", 0)
         self.audio_rms = manager.Value("d", 0)
         self.audio_dBFS = manager.Value("d", 0)
-
-        self.frame_queue = manager.Queue(maxsize=2)
 
         self.process_pid = manager.Value("i", 0)
         self.capture_process_pid = manager.Value("i", 0)

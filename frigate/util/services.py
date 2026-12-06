@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import glob
 import json
 import logging
 import os
@@ -16,7 +17,6 @@ from enum import Enum
 from typing import Any
 
 import cv2
-import httpx
 import psutil
 import pynvml as nvml
 
@@ -129,7 +129,7 @@ def get_cpu_stats() -> dict[str, dict]:
         "mem": str(system_mem.percent),
     }
 
-    keywords = ["ffmpeg", "go2rtc", "frigate.", "frigate-detector", "python3"]
+    keywords = ["ffmpeg", "frigate-stream", "frigate.", "frigate-detector", "python3"]
     for process in psutil.process_iter(["pid", "name", "cpu_percent", "cmdline"]):
         pid = str(process.info["pid"])
         try:
@@ -886,35 +886,53 @@ def get_nvidia_driver_info() -> dict[str, Any]:
     return results
 
 
-def auto_detect_hwaccel() -> str:
-    """Detect hwaccel args by default."""
+def _hwaccel_device_works(ffmpeg_path: str, device: str) -> bool:
+    """Whether ffmpeg can open a hardware device, as go2rtc checked it."""
     try:
-        cuda = False
-        vaapi = False
-        resp = httpx.get(
-            "http://127.0.0.1:1984/api/ffmpeg/hardware",
-            timeout=3,
-            follow_redirects=True,
+        result = sp.run(
+            [
+                ffmpeg_path,
+                "-hide_banner",
+                "-v",
+                "error",
+                "-init_hw_device",
+                device,
+                "-f",
+                "lavfi",
+                "-i",
+                "nullsrc=s=64x64",
+                "-frames:v",
+                "1",
+                "-f",
+                "null",
+                "-",
+            ],
+            capture_output=True,
+            timeout=5,
         )
+    except OSError, sp.TimeoutExpired:
+        return False
 
-        if resp.status_code == 200:
-            data: dict[str, list[dict[str, str]]] = resp.json()
-            for source in data.get("sources", []):
-                if "cuda" in source.get("url", "") and source.get("name") == "OK":
-                    cuda = True
+    return result.returncode == 0
 
-                if "vaapi" in source.get("url", "") and source.get("name") == "OK":
-                    vaapi = True
-    # requests raised its JSON errors as request exceptions, so a bad body was
-    # ignored here as well
-    except httpx.HTTPError, json.JSONDecodeError:
-        pass
 
-    if cuda:
+def auto_detect_hwaccel(ffmpeg_path: str = "ffmpeg") -> str:
+    """Detect hwaccel args by default.
+
+    Runs at config validation, before the stream server starts, so it asks
+    ffmpeg directly whether a CUDA or VAAPI device opens.
+    """
+    if os.path.exists("/dev/nvidiactl") and _hwaccel_device_works(
+        ffmpeg_path, "cuda=gpu"
+    ):
         logger.info("Automatically detected nvidia hwaccel for video decoding")
         return FFMPEG_HWACCEL_NVIDIA
 
-    if vaapi:
+    render_nodes = sorted(glob.glob("/dev/dri/renderD*"))
+
+    if render_nodes and _hwaccel_device_works(
+        ffmpeg_path, f"vaapi=gpu:{render_nodes[0]}"
+    ):
         logger.info("Automatically detected vaapi hwaccel for video decoding")
         return FFMPEG_HWACCEL_VAAPI
 

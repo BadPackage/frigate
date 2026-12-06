@@ -1059,7 +1059,7 @@ class FrigateConfig(FrigateBaseModel):
 
         # auto detect hwaccel args
         if self.ffmpeg.hwaccel_args == "auto":
-            self.ffmpeg.hwaccel_args = auto_detect_hwaccel()
+            self.ffmpeg.hwaccel_args = auto_detect_hwaccel(self.ffmpeg.ffmpeg_path)
 
         # Resolve global export hwaccel_args so it matches the per-camera
         # resolution below. Without this, every camera reads as overriding

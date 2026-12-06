@@ -23,7 +23,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
-use crate::hub::{Hub, RecvError, Stream};
+use crate::hub::{Hub, RecvError, Stream, is_internal};
 use crate::live::{Fmp4, Push, Supported};
 use crate::source::masked;
 use crate::webrtc::WebRtc;
@@ -99,7 +99,7 @@ async fn streams(State(api): State<Api>, Query(query): Query<Src>) -> Response {
     let Some(name) = query.src else {
         let all: BTreeMap<String, Value> = api
             .hub
-            .list()
+            .list_public()
             .iter()
             .map(|s| {
                 (
@@ -111,7 +111,7 @@ async fn streams(State(api): State<Api>, Query(query): Query<Src>) -> Response {
         return axum::Json(all).into_response();
     };
 
-    let Some(stream) = api.hub.get(&name) else {
+    let Some(stream) = api.hub.get_public(&name) else {
         return (StatusCode::NOT_FOUND, "stream not found").into_response();
     };
 
@@ -146,6 +146,10 @@ async fn put_stream(State(api): State<Api>, RawQuery(query): RawQuery) -> Respon
         return (StatusCode::BAD_REQUEST, "no stream name").into_response();
     };
 
+    if is_internal(&name) {
+        return (StatusCode::FORBIDDEN, "reserved stream name").into_response();
+    }
+
     // PUT with a name only adds an empty stream, as in go2rtc
     info!("Setting stream {name}");
     api.hub.set(&name, sources);
@@ -154,7 +158,7 @@ async fn put_stream(State(api): State<Api>, RawQuery(query): RawQuery) -> Respon
 
 async fn delete_stream(State(api): State<Api>, Query(query): Query<Src>) -> Response {
     match query.src {
-        Some(name) if api.hub.remove(&name) => {
+        Some(name) if !is_internal(&name) && api.hub.remove(&name) => {
             info!("Removed stream {name}");
             StatusCode::OK.into_response()
         }
@@ -167,7 +171,7 @@ async fn websocket(
     Query(query): Query<Src>,
     upgrade: WebSocketUpgrade,
 ) -> Response {
-    let Some(stream) = query.src.and_then(|name| api.hub.get(&name)) else {
+    let Some(stream) = query.src.and_then(|name| api.hub.get_public(&name)) else {
         return (StatusCode::NOT_FOUND, "stream not found").into_response();
     };
 
@@ -285,7 +289,7 @@ async fn serve_mse(stream: Arc<Stream>, mut socket: WebSocket, codecs: &str) -> 
 }
 
 async fn stream_mp4(State(api): State<Api>, Query(query): Query<Src>) -> Response {
-    let Some(stream) = query.src.and_then(|name| api.hub.get(&name)) else {
+    let Some(stream) = query.src.and_then(|name| api.hub.get_public(&name)) else {
         return (StatusCode::NOT_FOUND, "stream not found").into_response();
     };
 
@@ -350,7 +354,7 @@ async fn webrtc_offer(
         return (StatusCode::NOT_FOUND, "webrtc is disabled").into_response();
     };
 
-    let Some(stream) = query.src.and_then(|name| api.hub.get(&name)) else {
+    let Some(stream) = query.src.and_then(|name| api.hub.get_public(&name)) else {
         return (StatusCode::NOT_FOUND, "stream not found").into_response();
     };
 

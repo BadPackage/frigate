@@ -92,6 +92,22 @@ impl Hub {
         lock(&self.streams).values().cloned().collect()
     }
 
+    /// A stream viewers may watch: not one of Frigate's internal streams.
+    pub fn get_public(&self, name: &str) -> Option<Arc<Stream>> {
+        if is_internal(name) {
+            return None;
+        }
+
+        self.get(name)
+    }
+
+    pub fn list_public(&self) -> Vec<Arc<Stream>> {
+        self.list()
+            .into_iter()
+            .filter(|s| !is_internal(&s.name))
+            .collect()
+    }
+
     /// Adds a stream or changes its sources, which reconnects it.
     pub fn set(&self, name: &str, sources: Vec<String>) -> Arc<Stream> {
         let mut streams = lock(&self.streams);
@@ -126,9 +142,29 @@ pub struct SourceStatus {
     pub online: bool,
     /// The source the stream is connected to or trying.
     pub url: String,
-    /// When the source connected.
+    /// When the source connected again after its first connection, over
+    /// the last hour.
     pub reconnects: VecDeque<Instant>,
+    connected_before: bool,
     pub last_error: Option<String>,
+}
+
+impl SourceStatus {
+    fn prune_reconnects(&mut self) {
+        while self
+            .reconnects
+            .front()
+            .is_some_and(|t| t.elapsed() > Duration::from_secs(3600))
+        {
+            self.reconnects.pop_front();
+        }
+    }
+
+    /// Reconnects over the last hour.
+    pub fn reconnects_last_hour(&mut self) -> usize {
+        self.prune_reconnects();
+        self.reconnects.len()
+    }
 }
 
 struct State {
@@ -190,8 +226,8 @@ impl Stream {
         lock(&self.state).consumers.values().cloned().collect()
     }
 
-    pub fn with_status<T>(&self, f: impl FnOnce(&SourceStatus) -> T) -> T {
-        f(&lock(&self.state).status)
+    pub fn with_status<T>(&self, f: impl FnOnce(&mut SourceStatus) -> T) -> T {
+        f(&mut lock(&self.state).status)
     }
 
     fn set_sources(self: &Arc<Self>, sources: Vec<String>) {
@@ -204,6 +240,18 @@ impl Stream {
         state.sources = sources;
 
         // reconnect to the new source
+        if let Some(producer) = state.producer.take() {
+            producer.abort();
+            Self::reset(&mut state);
+            state.producer = Some(self.spawn_producer());
+        }
+    }
+
+    /// Drops the source connection and makes a new one, for a source that
+    /// sends something its consumers can't use.
+    pub fn reconnect(self: &Arc<Self>) {
+        let mut state = lock(&self.state);
+
         if let Some(producer) = state.producer.take() {
             producer.abort();
             Self::reset(&mut state);
@@ -298,13 +346,12 @@ impl Stream {
         state.status.online = true;
         state.status.url = url.to_string();
         state.status.last_error = None;
-        state.status.reconnects.push_back(Instant::now());
-
-        while state.status.reconnects.len() > 1
-            && state.status.reconnects[0].elapsed() > Duration::from_secs(3600)
-        {
-            state.status.reconnects.pop_front();
+        if state.status.connected_before {
+            state.status.reconnects.push_back(Instant::now());
         }
+
+        state.status.connected_before = true;
+        state.status.prune_reconnects();
     }
 
     /// Called by the source when its connection failed or ended.
@@ -434,6 +481,15 @@ impl Drop for ConsumerGuard {
     fn drop(&mut self) {
         self.stream.unsubscribe(self.id);
     }
+}
+
+/// Streams Frigate makes for camera inputs that aren't restreams. Their
+/// sources hold the camera's credentials, so they are neither listed nor
+/// served to viewers, and the API can't change them.
+pub const INTERNAL_PREFIX: &str = "_frigate_";
+
+pub fn is_internal(name: &str) -> bool {
+    name.starts_with(INTERNAL_PREFIX)
 }
 
 /// Locks a mutex, ignoring poisoning: the data is plain bookkeeping that

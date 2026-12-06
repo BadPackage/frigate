@@ -6,10 +6,8 @@ in-process cache (e.g. TrackedObjectProcessor) still holds a ref to
 the old, smaller segment.
 """
 
-import queue
 import threading
 import unittest
-from multiprocessing import Event, Value
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -19,7 +17,6 @@ from frigate.embeddings.maintainer import EmbeddingMaintainer
 from frigate.events.types import EventStateEnum, EventTypeEnum
 from frigate.track.object_processing import TrackedObjectProcessor
 from frigate.util.image import SharedMemoryFrameManager
-from frigate.video.ffmpeg import capture_frames
 
 
 def _fake_shm(size: int) -> SimpleNamespace:
@@ -313,89 +310,6 @@ class TestSharedMemoryFrameManagerFrameTimes(unittest.TestCase):
 
         self.assertIsNotNone(arr)
         self.assertNotIn("cam_frame_times", manager.shm_store)
-
-
-class TestCaptureFrames(unittest.TestCase):
-    """capture_frames stamps the ledger and only advances the slot index
-    once a frame has been handed to the queue."""
-
-    def _run(self, frames: list[bytes], put_results: list[Exception | None]):
-        frame_size = 4
-        slots = {f"cam_frame{i}": bytearray(frame_size) for i in range(3)}
-        times = np.zeros(3, dtype=np.float64)
-        frame_manager = MagicMock()
-        frame_manager.write.side_effect = lambda name: memoryview(slots[name])
-        frame_manager.frame_times.return_value = times
-
-        stop_event = Event()
-        reads = iter(frames)
-        self.times_during_read: list[np.ndarray] = []
-
-        def readinto(buffer):
-            self.times_during_read.append(times.copy())
-
-            try:
-                frame = next(reads)
-            except StopIteration:
-                stop_event.set()
-                return 0
-
-            buffer[:] = frame
-            return len(frame)
-
-        ffmpeg_process = MagicMock()
-        ffmpeg_process.stdout.readinto.side_effect = readinto
-        ffmpeg_process.poll.return_value = None
-
-        frame_queue = MagicMock()
-        frame_queue.put.side_effect = put_results
-        config = SimpleNamespace(name="cam", enabled=True)
-
-        capture_frames(
-            ffmpeg_process,
-            config,
-            3,
-            0,
-            (2, 2),
-            frame_manager,
-            frame_queue,
-            Value("d", 0.0),
-            Value("d", 0.0),
-            Value("d", 0.0),
-            stop_event,
-        )
-
-        return slots, times, [c.args[0] for c in frame_queue.put.call_args_list]
-
-    def test_advances_slot_and_stamps_ledger_on_success(self) -> None:
-        slots, times, puts = self._run([b"aaaa", b"bbbb"], [None, None])
-
-        self.assertEqual([name for name, _ in puts], ["cam_frame0", "cam_frame1"])
-        self.assertEqual(bytes(slots["cam_frame0"]), b"aaaa")
-        self.assertEqual(bytes(slots["cam_frame1"]), b"bbbb")
-        self.assertEqual(times[0], puts[0][1])
-        self.assertEqual(times[1], puts[1][1])
-        self.assertGreater(times[0], 0)
-
-    def test_reuses_slot_when_queue_is_full(self) -> None:
-        slots, times, puts = self._run(
-            [b"aaaa", b"bbbb", b"cccc"], [None, queue.Full(), None]
-        )
-
-        self.assertEqual(
-            [name for name, _ in puts], ["cam_frame0", "cam_frame1", "cam_frame1"]
-        )
-        self.assertEqual(bytes(slots["cam_frame1"]), b"cccc")
-        self.assertEqual(bytes(slots["cam_frame2"]), bytes(4))
-        self.assertEqual(times[1], puts[2][1])
-        self.assertEqual(times[2], 0)
-
-    def test_slot_never_matches_while_it_is_being_filled(self) -> None:
-        _, _, puts = self._run([b"aaaa", b"bbbb"], [queue.Full(), None])
-
-        # the second read refills slot 0, which the first frame had stamped
-        self.assertEqual([name for name, _ in puts], ["cam_frame0", "cam_frame0"])
-        self.assertEqual(self.times_during_read[1][0], 0)
 
 
 class TestTrackedObjectEventsCarryFrameTime(unittest.TestCase):
