@@ -71,7 +71,6 @@
       "inferenceSpeed": "检测器推理速度",
       "cpuUsage": "检测器 CPU 使用率",
       "memoryUsage": "检测器内存使用率",
-      "temperature": "检测器温度",
       "cpuUsageInformation": "此处的 CPU 使用率，只统计在给检测模型准备输入数据和处理输出数据时用到的 CPU。它不统计模型推理本身的资源占用，即使推理是在 GPU 或其他检测器上进行的。"
     },
     "hardwareInfo": {
@@ -104,11 +103,7 @@
           "success": "已复制 GPU 信息到剪贴板"
         }
       },
-      "npuMemory": "NPU内存",
-      "npuUsage": "NPU 使用率",
-      "gpuTemperature": "GPU 温度",
-      "npuTemperature": "NPU 温度",
-      "gpuCompute": "GPU 计算 / 编码"
+      "gpuTemperature": "GPU 温度"
     },
     "otherProcesses": {
       "title": "其他进程",
@@ -318,7 +313,6 @@
         "object_processing_behind": "追踪目标处理速度跟不上，导致摄像头画面帧被丢弃。请检查 CPU 使用情况，以及容器或虚拟机的 CPU 限制或绑核是否让 Frigate 可用 CPU 太少",
         "failed_login_other": "{{user}} 的多次登录尝试失败",
         "update_available": "Frigate {{version}} 已发布",
-        "analytics_prompt": "考虑分享匿名使用统计，帮助开发者改进 Frigate",
         "failed_login_one": "尝试登录 {{user}} 失败"
       },
       "streamPrefix": "视频流 {{index}}：{{message}}",

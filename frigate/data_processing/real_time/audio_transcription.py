@@ -63,7 +63,7 @@ class AudioTranscriptionRealTimeProcessor(RealTimeProcessorApi):
         model_runner: AudioTranscriptionModelRunner | None,
         metrics: DataProcessorMetrics,
         stop_event: threading.Event,
-        genai_manager: "GenAIClientManager | None" = None,
+        genai_manager: GenAIClientManager | None = None,
     ):
         super().__init__(config, metrics)
         self.config = config

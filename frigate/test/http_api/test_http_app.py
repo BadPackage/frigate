@@ -148,8 +148,13 @@ class TestHttpApp(BaseTestHttp):
         mock_labels.return_value = {}
         replay = "_replay_front_door"
         self.minimal_config["models"] = [
-            {"devices": ["cpu"]},
-            {"scene": "thermal", "devices": ["openvino:CPU"], "width": 300},
+            {"devices": ["onnx:CPU"]},
+            {
+                "scene": "thermal",
+                "path": "/etc/hosts",
+                "devices": ["onnx:CPU"],
+                "width": 300,
+            },
         ]
         self.minimal_config["cameras"][replay] = self.minimal_config["cameras"].pop(
             "front_door"
@@ -349,7 +354,7 @@ class TestHttpApp(BaseTestHttp):
         viewer = {"remote-user": "viewer", "remote-role": "viewer"}
 
         with (
-            patch("frigate.api.camera.requests.get") as get,
+            patch("frigate.api.camera.httpx.get") as get,
             AuthTestClient(app) as client,
         ):
             get.return_value.json.side_effect = lambda: copy.deepcopy(stream)

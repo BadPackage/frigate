@@ -94,17 +94,12 @@
           "success": "اطلاعات GPU در کلیپ‌بورد کپی شد"
         }
       },
-      "npuUsage": "میزان استفاده از NPU",
-      "npuMemory": "حافظهٔ NPU",
-      "gpuCompute": "محاسبات / رمزگذاری GPU",
-      "gpuTemperature": "دمای GPU",
-      "npuTemperature": "دمای NPU"
+      "gpuTemperature": "دمای GPU"
     },
     "title": "عمومی",
     "detector": {
       "title": "آشکارسازها",
       "inferenceSpeed": "سرعت استنتاج آشکارساز",
-      "temperature": "دمای آشکارساز",
       "cpuUsage": "مصرف CPU آشکارساز",
       "cpuUsageInformation": "CPU برای آماده‌سازی داده‌های ورودی و خروجی به/از مدل‌های تشخیص استفاده می‌شود. این مقدار مصرف استنتاج را اندازه‌گیری نمی‌کند، حتی اگر از GPU یا شتاب‌دهنده استفاده شود.",
       "memoryUsage": "مصرف حافظهٔ آشکارساز"

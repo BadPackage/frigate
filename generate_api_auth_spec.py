@@ -47,8 +47,8 @@ from fastapi.routing import APIRoute
 from ruamel.yaml import YAML
 from ruamel.yaml.scalarstring import LiteralScalarString
 
+from frigate.api import app as main_app
 from frigate.api import (
-    analytics,
     auth,
     camera,
     chat,
@@ -65,7 +65,6 @@ from frigate.api import (
     record,
     review,
 )
-from frigate.api import app as main_app
 from frigate.api.auth import require_admin_by_default
 
 logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -139,7 +138,6 @@ ACCESS_NOTES = {
 
 # Mirrors the router set wired up in frigate.api.fastapi_app.
 ROUTERS = [
-    analytics.router,
     auth.router,
     camera.router,
     chat.router,
@@ -204,7 +202,7 @@ def _route_markers(route: APIRoute) -> tuple[set[str], list[str] | None]:
                 roles = inspect.getclosurevars(call).nonlocals.get("required_roles")
                 if roles:
                     admin_roles = list(roles)
-            except (TypeError, ValueError):
+            except TypeError, ValueError:
                 pass
         elif name in ("require_camera_access", "require_go2rtc_stream_access"):
             markers.add(CAMERA)

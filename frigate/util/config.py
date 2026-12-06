@@ -22,6 +22,7 @@ from frigate.const import (
     INCLUDED_FFMPEG_VERSIONS,
     REDACTED_CREDENTIAL_SENTINEL,
 )
+from frigate.detectors.detector_config import DETECTOR_TYPE, DEVICE_PATTERN
 from frigate.util.builtin import deep_merge
 from frigate.util.services import get_video_properties
 
@@ -34,10 +35,29 @@ DEFAULT_CONFIG_FILE = os.path.join(CONFIG_DIR, "config.yml")
 # something other than "device"
 DETECTOR_DEVICE_FIELDS = {
     "cpu": "num_threads",
-    "rknn": "num_cores",
     "degirum": "location",
     "zmq": "endpoint",
 }
+
+# detectors that were merged into onnx
+MERGED_DETECTORS = ("cpu", "openvino")
+
+# model files the merged detectors used by default, which the image no longer
+# ships, and the model keys that described them
+LEGACY_DEFAULT_MODELS = (
+    "/cpu_model.tflite",
+    "/openvino-model/ssdlite_mobilenet_v2.xml",
+)
+LEGACY_DEFAULT_MODEL_KEYS = (
+    "path",
+    "labelmap_path",
+    "width",
+    "height",
+    "input_tensor",
+    "input_pixel_format",
+    "input_dtype",
+    "model_type",
+)
 
 # detector options that have no equivalent in a device string. The remote
 # detectors that use them are being reworked, so they are dropped rather than
@@ -271,19 +291,18 @@ def migrate_frigate_config(config_file: str):
     # version and still use the pre-models detectors and model keys
     needs_models = "detectors" in config or "model" in config
 
-    # likewise, it may already be on the models list and still name the hailo
-    # detector by its old key
-    needs_detector_rename = any(
-        isinstance(device, str) and device.partition(":")[0] == "hailo8l"
-        for model in (config.get("models") or [])
-        if isinstance(model, dict)
-        for device in (model.get("devices") or [])
-    )
+    # the cpu and openvino detectors were merged into onnx
+    needs_onnx = needs_models or _uses_merged_detectors(config)
+
+    # anonymous analytics was removed from this fork, and the strict config
+    # schema rejects the leftover key
+    needs_analytics_removal = _has_analytics_key(config)
 
     if (
         previous_version == CURRENT_CONFIG_VERSION
         and not needs_models
-        and not needs_detector_rename
+        and not needs_onnx
+        and not needs_analytics_removal
     ):
         logger.info("frigate config does not need migration...")
         return
@@ -350,9 +369,14 @@ def migrate_frigate_config(config_file: str):
         new_config = migrate_models(new_config)
         _write_config(config_file, yaml, new_config)
 
-    if needs_detector_rename:
-        logger.info("Migrating renamed frigate detectors...")
-        new_config = rename_hailo_detector(new_config)
+    if needs_onnx and _uses_merged_detectors(new_config):
+        logger.info("Migrating the cpu and openvino detectors to onnx...")
+        new_config = migrate_onnx_detectors(new_config)
+        _write_config(config_file, yaml, new_config)
+
+    if needs_analytics_removal:
+        logger.info("Removing the telemetry analytics setting...")
+        new_config = remove_analytics(new_config)
         _write_config(config_file, yaml, new_config)
 
     logger.info("Finished frigate config migration...")
@@ -888,37 +912,31 @@ def migrate_018_0(config: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]
     return new_config
 
 
-def rename_hailo_detector(
-    config: dict[str, dict[str, Any]],
-) -> dict[str, dict[str, Any]]:
-    """Rename the hailo8l detector, which drives every Hailo device.
+def _has_analytics_key(config: dict[str, Any]) -> bool:
+    telemetry = config.get("telemetry")
+    return isinstance(telemetry, dict) and "analytics" in telemetry
+
+
+def remove_analytics(config: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Drop the removed telemetry analytics setting.
 
     Args:
         config: The loaded config
 
     Returns:
-        The config with every models entry naming the detector 'hailo'
+        The config without telemetry.analytics, and without an emptied
+        telemetry section
     """
     new_config = config.copy()
 
-    for model in new_config.get("models") or []:
-        if not isinstance(model, dict):
-            continue
+    if not _has_analytics_key(new_config):
+        return new_config
 
-        devices = model.get("devices")
+    telemetry = new_config["telemetry"]
+    del telemetry["analytics"]
 
-        if not isinstance(devices, list):
-            continue
-
-        # assigned per index so ruamel keeps the comments on the list
-        for index, device in enumerate(devices):
-            if not isinstance(device, str):
-                continue
-
-            detector, separator, rest = device.partition(":")
-
-            if detector == "hailo8l":
-                devices[index] = f"hailo{separator}{rest}"
+    if not telemetry:
+        del new_config["telemetry"]
 
     return new_config
 
@@ -976,7 +994,7 @@ def _migrate_transcription_language(config: dict[str, Any]) -> None:
 
 def migrate_019_0(config: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
     """Handle migrating Frigate config to 0.19-0."""
-    new_config = rename_hailo_detector(config)
+    new_config = config.copy()
 
     _migrate_birdseye_mode(new_config.get("birdseye"))
 
@@ -1008,10 +1026,6 @@ def migrate_models(config: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any
     Returns:
         The config with a models list in place of detectors and model
     """
-    # imported lazily so loading the detector plugins is not a cost of importing
-    # this module
-    from frigate.detectors.detector_types import config_types
-
     new_config = config.copy()
     detectors: dict[str, Any] = new_config.pop("detectors", None) or {}
     model: dict[str, Any] = new_config.pop("model", None) or {}
@@ -1024,20 +1038,25 @@ def migrate_models(config: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any
         detector_type = detector.get("type", "cpu")
         device = detector.get(DETECTOR_DEVICE_FIELDS.get(detector_type, "device"))
 
-        # hailo8l named one device, but the detector drives every Hailo device
-        if detector_type == "hailo8l":
-            detector_type = "hailo"
+        if (
+            detector_type == DETECTOR_TYPE
+            and device is not None
+            and not re.match(DEVICE_PATTERN, str(device))
+        ):
+            # the onnx detector used to run any device it didn't recognize,
+            # such as 'cuda' or 'gpu', on the best hardware available
+            logger.warning(
+                "Detector '%s' set device '%s', which is not a supported device. It now runs on the best available hardware",
+                name,
+                device,
+            )
+            device = None
 
         device_string = detector_type if device is None else f"{detector_type}:{device}"
 
-        # repeating a device now means running an extra inference process on it,
-        # which is what several detectors on one device used to mean. Only
-        # collapse repeats of hardware that can serve a single process.
-        config_class = config_types.get(detector_type)
-        shareable = config_class.shareable if config_class else True
-
-        if shareable or device_string not in devices:
-            devices.append(device_string)
+        # repeating a device means running an extra inference process on it,
+        # which is what several detectors on one device used to mean
+        devices.append(device_string)
 
         dropped = [
             option
@@ -1064,14 +1083,6 @@ def migrate_models(config: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any
                     model_path,
                 )
 
-    detector_types = {device.partition(":")[0] for device in devices}
-
-    if len(detector_types) > 1:
-        logger.error(
-            "Detectors of more than one type (%s) were configured. A model now runs on one detector type, so the migrated config will need to be corrected by hand",
-            ", ".join(sorted(detector_types)),
-        )
-
     entry: dict[str, Any] = {"scene": "default", **model}
 
     if model_path:
@@ -1081,6 +1092,81 @@ def migrate_models(config: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any
     entry["devices"] = devices or ["cpu"]
 
     new_config["models"] = [entry]
+    return new_config
+
+
+def _uses_merged_detectors(config: dict[str, Any]) -> bool:
+    """Whether any model runs on a detector that was merged into onnx."""
+    return any(
+        str(device).partition(":")[0] in MERGED_DETECTORS
+        for model in config.get("models") or []
+        if isinstance(model, dict)
+        for device in model.get("devices") or []
+    )
+
+
+def migrate_onnx_detectors(config: dict[str, Any]) -> dict[str, Any]:
+    """Move models off the cpu and openvino detectors, which became onnx.
+
+    Both ran on the CPU, which onnx:CPU does (through OpenVINO where the image
+    has it). Models still using the default model of those detectors switch to
+    the new default model, since the old model files are no longer shipped, and
+    lose the input settings that described the old one.
+
+    Args:
+        config: The loaded config
+
+    Returns:
+        The config with only onnx devices
+    """
+    new_config = config.copy()
+    models = []
+
+    for model in new_config.get("models") or []:
+        if not isinstance(model, dict):
+            models.append(model)
+            continue
+
+        model = model.copy()
+        devices = []
+        merged = False
+
+        for device in model.get("devices") or []:
+            detector, _, target = str(device).partition(":")
+
+            if detector not in MERGED_DETECTORS:
+                devices.append(device)
+                continue
+
+            merged = True
+
+            if detector == "openvino" and target.upper() not in ("", "CPU", "AUTO"):
+                logger.warning(
+                    "Device '%s' ran on OpenVINO %s, which is no longer supported. It now runs on the CPU",
+                    device,
+                    target,
+                )
+
+            devices.append("onnx:CPU")
+
+        model["devices"] = devices
+        path = model.get("path")
+
+        if merged and (path is None or path in LEGACY_DEFAULT_MODELS):
+            # without a path the model was the detector's default, and these
+            # keys described that model, so they would break the new one
+            for key in LEGACY_DEFAULT_MODEL_KEYS:
+                model.pop(key, None)
+        elif isinstance(path, str) and path.lower().endswith((".tflite", ".xml")):
+            logger.error(
+                "Model '%s' uses %s, but only ONNX models are supported. Convert it to ONNX, or remove its path to use the default model",
+                model.get("scene", "default"),
+                path,
+            )
+
+        models.append(model)
+
+    new_config["models"] = models
     return new_config
 
 

@@ -16,7 +16,6 @@ import uvicorn
 from peewee import SqliteDatabase
 from peewee_migrate import Router
 
-from frigate.analytics.reporter import AnalyticsReporter
 from frigate.api.auth import hash_password
 from frigate.api.fastapi_app import create_fastapi_app
 from frigate.camera import CameraMetrics, PTZMetrics
@@ -26,7 +25,6 @@ from frigate.comms.dispatcher import Dispatcher
 from frigate.comms.event_metadata_updater import EventMetadataPublisher
 from frigate.comms.inter_process import InterProcessCommunicator
 from frigate.comms.mqtt import MqttClient
-from frigate.comms.object_detector_signaler import DetectorProxy
 from frigate.comms.webpush import WebPushClient
 from frigate.comms.ws import WebSocketClient
 from frigate.comms.zmq_proxy import ZmqProxy
@@ -51,8 +49,7 @@ from frigate.debug_replay import (
     DebugReplayManager,
     cleanup_replay_cameras,
 )
-from frigate.detectors.detector_types import api_types
-from frigate.detectors.device import build_detector_config, runner_names
+from frigate.detectors.device import build_detector_config
 from frigate.embeddings import EmbeddingProcess, EmbeddingsContext
 from frigate.events.audio import AudioProcessor
 from frigate.events.cleanup import EventCleanup
@@ -76,7 +73,12 @@ from frigate.models import (
 )
 from frigate.notices import install_registry
 from frigate.notices.registry import NoticeRegistry
-from frigate.object_detection.base import ObjectDetectProcess
+from frigate.object_detection.base import (
+    SHM_DIR,
+    ObjectDetectProcess,
+    detection_endpoints,
+    detector_runners,
+)
 from frigate.object_detection.util import create_detection_input_shm
 from frigate.output.output import OutputProcess
 from frigate.ptz.autotrack import PtzAutoTracker
@@ -91,10 +93,8 @@ from frigate.storage import StorageMaintainer
 from frigate.timeline import TimelineProcessor
 from frigate.track.object_processing import TrackedObjectProcessor
 from frigate.util.builtin import empty_and_close_queue
-from frigate.util.image import UntrackedSharedMemory
 from frigate.util.ownership import chown_to_runtime, find_unwritable_database_path
 from frigate.util.process import FrigateProcess
-from frigate.util.runtime_deps import RuntimeDependencyError
 from frigate.util.services import set_file_limit
 from frigate.version import VERSION
 from frigate.watchdog import FrigateWatchdog
@@ -109,9 +109,6 @@ class FrigateApp:
         self.metrics_manager = manager
         self.audio_process: mp.Process | None = None
         self.stop_event = stop_event
-        self.detection_queues: dict[str, Queue] = {
-            model.scene: mp.Queue() for model in config.models
-        }
         self.detectors: dict[str, ObjectDetectProcess] = {}
         self.detection_shms: list[mp.shared_memory.SharedMemory] = []
         self.log_queue: Queue = mp.Queue()
@@ -347,7 +344,6 @@ class FrigateApp:
         self.inter_config_updater = CameraConfigUpdatePublisher()
         self.event_metadata_updater = EventMetadataPublisher()
         self.inter_zmq_proxy = ZmqProxy()
-        self.detection_proxy = DetectorProxy()
 
     def init_onvif(self) -> None:
         self.onvif_controller = OnvifController(self.config, self.ptz_metrics)
@@ -386,67 +382,21 @@ class FrigateApp:
         )
         self.dispatcher.profile_manager = self.profile_manager
 
-    def ensure_detector_dependencies(self) -> None:
-        """Install runtimes for the configured detector types.
-
-        Runs before any detector process starts so one install serves them
-        all and the user site is on sys.path before the forkserver copies it.
-        A failure is logged and startup continues; the detector process then
-        fails on its own with a clear import error.
-        """
-        detector_types = {
-            spec.detector
-            for model in self.config.models
-            for spec in self.config.devices_for_model(model)
-        }
-
-        for detector_type in sorted(detector_types):
-            try:
-                api_types[detector_type].ensure_dependencies()
-            except RuntimeDependencyError as err:
-                logger.error("Unable to prepare the %s runtime: %s", detector_type, err)
-
     def start_detectors(self) -> None:
-        model_cameras: dict[str, list[str]] = {
-            model.scene: [] for model in self.config.models
-        }
-
         for name in self.config.cameras.keys():
-            model = self.config.model_for_camera(name)
-            model_cameras[model.scene].append(name)
+            self.detection_shms.append(
+                create_detection_input_shm(name, self.config.models)
+            )
 
-            shm_in = create_detection_input_shm(name, self.config.models)
-
-            try:
-                shm_out = UntrackedSharedMemory(
-                    name=f"out-{name}", create=True, size=20 * 6 * 4
-                )
-            except FileExistsError:
-                shm_out = UntrackedSharedMemory(name=f"out-{name}")
-
-            self.detection_shms.append(shm_in)
-            self.detection_shms.append(shm_out)
-
-        # a device may be listed more than once to run additional inference
-        # processes on it, so names are only unique once de-duplicated
-        all_devices = [
-            device
-            for model in self.config.models
-            for device in self.config.devices_for_model(model)
-        ]
-        names = iter(runner_names(all_devices))
-
-        for model in self.config.models:
-            for device in self.config.devices_for_model(model):
-                name = next(names)
-                self.detectors[name] = ObjectDetectProcess(
-                    name,
-                    self.detection_queues[model.scene],
-                    model_cameras[model.scene],
-                    self.config,
-                    build_detector_config(device, model),
-                    self.stop_event,
-                )
+        for runner in detector_runners(self.config):
+            self.detectors[runner.name] = ObjectDetectProcess(
+                runner.name,
+                runner.model,
+                build_detector_config(runner.device, runner.model),
+                self.stop_event,
+                endpoint=runner.endpoint,
+                stats_path=os.path.join(SHM_DIR, f"frigate_detector_{runner.index}"),
+            )
 
     def start_ptz_autotracker(self) -> None:
         self.ptz_autotracker_thread = PtzAutoTracker(
@@ -477,7 +427,7 @@ class FrigateApp:
     def start_camera_processor(self) -> None:
         self.camera_maintainer = CameraMaintainer(
             self.config,
-            self.detection_queues,
+            detection_endpoints(self.config),
             self.detected_frames_queue,
             self.camera_metrics,
             self.ptz_metrics,
@@ -533,15 +483,6 @@ class FrigateApp:
             self.stop_event,
         )
         self.stats_emitter.start()
-
-    def start_analytics_reporter(self) -> None:
-        self.analytics_reporter = AnalyticsReporter(
-            self.config_holder,
-            self.stats_emitter,
-            self.notice_registry,
-            self.stop_event,
-        )
-        self.analytics_reporter.start()
 
     def start_watchdog(self) -> None:
         self.frigate_watchdog = FrigateWatchdog(self.detectors, self.stop_event)
@@ -670,7 +611,6 @@ class FrigateApp:
 
         # Ensure global state.
         self.ensure_dirs()
-        self.ensure_detector_dependencies()
 
         # Set soft file limits.
         set_file_limit()
@@ -716,7 +656,6 @@ class FrigateApp:
         self.start_audio_processor()
         self.start_storage_maintainer()
         self.start_stats_emitter()
-        self.start_analytics_reporter()
         self.start_timeline_processor()
         self.start_event_processor()
         self.start_event_cleanup()
@@ -789,11 +728,6 @@ class FrigateApp:
         for detector in self.detectors.values():
             detector.stop()
 
-        for detection_queue in self.detection_queues.values():
-            empty_and_close_queue(detection_queue)
-
-        logger.info("Detection queues closed")
-
         self.detected_frames_processor.join()
         empty_and_close_queue(self.detected_frames_queue)
         logger.info("Detected frames queue closed")
@@ -818,8 +752,6 @@ class FrigateApp:
         self.event_cleanup.join()
         self.record_cleanup.join()
         self.stats_emitter.join()
-        # a send in flight can hold the thread for the whole request timeout
-        self.analytics_reporter.join(timeout=5)
         self.frigate_watchdog.join()
         self.camera_maintainer.join()
         self.db.stop()
@@ -833,7 +765,6 @@ class FrigateApp:
         self.inter_config_updater.stop()
         self.event_metadata_updater.stop()
         self.inter_zmq_proxy.stop()
-        self.detection_proxy.stop()
 
         while len(self.detection_shms) > 0:
             shm = self.detection_shms.pop()

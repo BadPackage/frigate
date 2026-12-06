@@ -455,7 +455,7 @@ def _archive_entry(
     if tz_name:
         try:
             tz = ZoneInfo(get_normalized_tz_name(tz_name))
-        except (ValueError, ZoneInfoNotFoundError):
+        except ValueError, ZoneInfoNotFoundError:
             pass
 
     start = datetime.datetime.fromtimestamp(float(export.date), tz=tz)

@@ -18,7 +18,7 @@ import { useTranslation } from "react-i18next";
 import { useRestart } from "@/api/ws";
 import { useResizeObserver } from "@/hooks/resize-observer";
 import { FrigateConfig } from "@/types/frigateConfig";
-import { withLegacyWebWorkers } from "@/utils/monacoUtil";
+import { installMonacoWorkers, withLegacyWebWorkers } from "@/utils/monacoUtil";
 
 type SaveOptions = "saveonly" | "restart";
 
@@ -26,6 +26,8 @@ type ApiErrorResponse = {
   message?: string;
   detail?: string;
 };
+
+installMonacoWorkers();
 
 function ConfigEditor() {
   const { t } = useTranslation(["views/configEditor"]);

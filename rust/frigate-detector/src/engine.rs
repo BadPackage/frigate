@@ -1,0 +1,447 @@
+//! Loads the model into ONNX Runtime on the configured hardware and runs it.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use ort::environment::Environment;
+use ort::ep::{self, ArbitrarilyConfigurableExecutionProvider, ExecutionProvider};
+use ort::logging::LogLevel;
+use ort::session::Session;
+use ort::session::builder::{AutoDevicePolicy, SessionBuilder};
+use ort::value::{DynValue, Tensor, TensorElementType, ValueType};
+
+use crate::config::Config;
+use crate::decode::{self, Detections, ModelType, Output};
+use crate::log::{self, Level};
+use crate::transform::{Input, input_shape, transform};
+use crate::{info, warning};
+
+const MIGRAPHX: &str = "MIGraphXExecutionProvider";
+
+/// The image's Python installation, whose onnxruntime package carries the
+/// ONNX Runtime build of the GPU images and the arm64 image.
+const PYTHON_LIB: &str = "/usr/local/python/current/lib";
+
+/// Load the ONNX Runtime library of the image's build.
+pub fn init_runtime() -> Result<Environment, String> {
+    let path = runtime_library(Path::new(PYTHON_LIB));
+
+    ort::init_from(&path)
+        .map_err(|e| format!("failed to load ONNX Runtime from {}: {e}", path.display()))?
+        .with_name("frigate-detector")
+        .with_logger(Arc::new(
+            |level, _category, _id, _location, message| match level {
+                LogLevel::Warning => log::write(Level::Warning, message),
+                LogLevel::Error | LogLevel::Fatal => log::write(Level::Error, message),
+                _ => {}
+            },
+        ))
+        .build()
+        .map_err(|e| format!("failed to start ONNX Runtime: {e}"))
+}
+
+/// The ONNX Runtime library to load, found the same way as the Python
+/// supervisor finds it: ORT_DYLIB_PATH when it names an existing file (the
+/// OpenVINO build of the amd64 image), otherwise the library of the onnxruntime
+/// package. The supervisor passes its choice on, so this matters when the
+/// detector is run by hand, as for `bench`.
+fn runtime_library(python_lib: &Path) -> PathBuf {
+    std::env::var_os("ORT_DYLIB_PATH")
+        .filter(|p| !p.is_empty())
+        .map(PathBuf::from)
+        .filter(|p| p.exists())
+        .or_else(|| package_library(python_lib))
+        .unwrap_or_else(|| {
+            format!(
+                "{}onnxruntime{}",
+                std::env::consts::DLL_PREFIX,
+                std::env::consts::DLL_SUFFIX
+            )
+            .into()
+        })
+}
+
+/// The libonnxruntime in `<python_lib>/python3.*/site-packages/onnxruntime/capi`.
+fn package_library(python_lib: &Path) -> Option<PathBuf> {
+    let mut libraries: Vec<PathBuf> = std::fs::read_dir(python_lib)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path().join("site-packages/onnxruntime/capi"))
+        .filter_map(|capi| std::fs::read_dir(capi).ok())
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("libonnxruntime."))
+        })
+        .collect();
+
+    libraries.sort();
+    libraries.into_iter().next()
+}
+
+/// Execution provider setups, tried in order until one loads the model.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Provider {
+    /// AMD GPUs through the MIGraphX plugin, in the ROCm image
+    MiGraphX,
+    Cuda(i32),
+    /// TensorRT on the first GPU, with CUDA for the nodes it doesn't take
+    TensorRt,
+    /// OpenVINO on the CPU, in the amd64 image
+    OpenVino,
+    Cpu,
+}
+
+impl Provider {
+    fn label(self) -> String {
+        match self {
+            Provider::MiGraphX => "MIGraphX".to_string(),
+            Provider::Cuda(id) => format!("CUDA {id}"),
+            Provider::TensorRt => "TensorRT".to_string(),
+            Provider::OpenVino => "OpenVINO CPU".to_string(),
+            Provider::Cpu => "CPU".to_string(),
+        }
+    }
+}
+
+/// What to try for a device, best first. Every device ends with the CPU, so
+/// a GPU that fails to load the model doesn't stop detection.
+fn plan(device: &str, model_type: ModelType) -> Result<Vec<Provider>, String> {
+    // MIGraphX compiles these slowly or not at all
+    let migraphx = !matches!(model_type, ModelType::Rfdetr | ModelType::Dfine);
+    let gpu = |id: i32| {
+        let mut providers = if migraphx {
+            vec![Provider::MiGraphX]
+        } else {
+            vec![]
+        };
+        providers.extend([Provider::Cuda(id), Provider::OpenVino, Provider::Cpu]);
+        providers
+    };
+
+    Ok(match device {
+        "AUTO" => gpu(0),
+        "CPU" => vec![Provider::OpenVino, Provider::Cpu],
+        "OpenVINO" => vec![Provider::OpenVino, Provider::Cpu],
+        "Tensorrt" => vec![
+            Provider::TensorRt,
+            Provider::Cuda(0),
+            Provider::OpenVino,
+            Provider::Cpu,
+        ],
+        id => gpu(id.parse().map_err(|_| {
+            format!("unknown device {id:?}, expected AUTO, CPU, OpenVINO, Tensorrt or a GPU index")
+        })?),
+    })
+}
+
+fn create_dir(path: &Path) -> Result<String, String> {
+    std::fs::create_dir_all(path).map_err(|e| format!("can't create {}: {e}", path.display()))?;
+    Ok(path.display().to_string())
+}
+
+/// Whether this ONNX Runtime build has the provider, so it is worth trying.
+fn available(provider: Provider, config: &Config) -> bool {
+    match provider {
+        Provider::MiGraphX => config.migraphx_library.is_some(),
+        Provider::Cuda(_) => ep::CUDA::is_available().unwrap_or(false),
+        Provider::TensorRt => ep::TensorRT::is_available().unwrap_or(false),
+        Provider::OpenVino => ep::OpenVINO::is_available().unwrap_or(false),
+        Provider::Cpu => true,
+    }
+}
+
+fn cuda(id: i32) -> ep::ExecutionProviderDispatch {
+    ep::CUDA::default()
+        .with_device_id(id)
+        .with_arbitrary_config("arena_extend_strategy", "kSameAsRequested")
+        .with_arbitrary_config("use_ep_level_unified_stream", "1")
+        .build()
+        .error_on_failure()
+}
+
+fn configure(
+    mut builder: SessionBuilder,
+    provider: Provider,
+    env: &Environment,
+    config: &Config,
+) -> Result<SessionBuilder, String> {
+    let fail = |e: ort::Error| e.to_string();
+
+    match provider {
+        Provider::MiGraphX => {
+            let library = config
+                .migraphx_library
+                .as_ref()
+                .expect("checked by available");
+
+            if !env.devices().any(|d| d.ep().is_ok_and(|ep| ep == MIGRAPHX)) {
+                env.register_ep_library(MIGRAPHX, library).map_err(fail)?;
+            }
+
+            // only the first AMD GPU is used, as the provider takes no index
+            let devices: Vec<_> = env
+                .devices()
+                .filter(|d| d.ep().is_ok_and(|ep| ep == MIGRAPHX))
+                .take(1)
+                .collect();
+
+            if devices.is_empty() {
+                return Err("the MIGraphX provider found no GPU".to_string());
+            }
+
+            let options = [(
+                format!("{MIGRAPHX}.cache_dir"),
+                create_dir(&config.cache_dir.join("migraphx/ort"))?,
+            )];
+            builder = builder
+                .with_devices(devices, Some(&options))
+                .map_err(|e| e.to_string())?;
+        }
+        Provider::Cuda(id) => cuda(id).register(&mut builder).map_err(fail)?,
+        Provider::TensorRt => {
+            let timing = create_dir(&config.cache_dir.join("tensorrt/ort"))?;
+            let engines = create_dir(&config.cache_dir.join("tensorrt/ort/trt-engines"))?;
+            ep::TensorRT::default()
+                .with_device_id(0)
+                .with_fp16(config.tensorrt_fp16)
+                .with_timing_cache(true)
+                .with_timing_cache_path(timing)
+                .with_engine_cache(true)
+                .with_engine_cache_path(engines)
+                .build()
+                .error_on_failure()
+                .register(&mut builder)
+                .map_err(fail)?;
+            cuda(0).register(&mut builder).map_err(fail)?;
+        }
+        Provider::OpenVino => {
+            ep::OpenVINO::default()
+                .with_device_type("CPU")
+                .with_cache_dir(create_dir(&config.cache_dir.join("openvino/ort"))?)
+                .build()
+                .error_on_failure()
+                .register(&mut builder)
+                .map_err(fail)?;
+        }
+        // a session with no providers appended lets ONNX Runtime pick
+        // hardware by policy, and ort defaults that to the most efficient
+        // device (an NPU, or CoreML on macOS) rather than the CPU
+        Provider::Cpu => {
+            builder = builder
+                .with_auto_device(AutoDevicePolicy::PreferCPU)
+                .map_err(|e| e.to_string())?;
+        }
+    }
+
+    Ok(builder)
+}
+
+pub struct Engine {
+    session: Session,
+    input_name: String,
+    config: Config,
+    /// The execution provider the model loaded on.
+    pub provider: String,
+}
+
+impl Engine {
+    /// Load the model on the first execution provider of the device's plan
+    /// that takes it.
+    pub fn load(env: &Environment, config: &Config) -> Result<Self, String> {
+        let mut last_error = String::new();
+
+        let plan = plan(&config.device, config.model_type)?;
+
+        for &provider in &plan {
+            if !available(provider, config) {
+                continue;
+            }
+
+            let session = Session::builder(env)
+                .map_err(|e| e.to_string())
+                .and_then(|builder| configure(builder, provider, env, config))
+                .and_then(|mut builder| {
+                    builder
+                        .commit_from_file(&config.path)
+                        .map_err(|e| e.to_string())
+                });
+
+            match session {
+                Ok(session) => {
+                    let input_name = session
+                        .inputs()
+                        .first()
+                        .map(|input| input.name().to_string())
+                        .ok_or("the model has no inputs")?;
+
+                    // the CPU options stand in for each other quietly, but hardware
+                    // that was asked for and isn't there is worth knowing about
+                    let on_cpu = matches!(provider, Provider::OpenVino | Provider::Cpu);
+                    let wanted_gpu = !matches!(config.device.as_str(), "AUTO" | "CPU" | "OpenVINO");
+
+                    if wanted_gpu && on_cpu
+                        || config.device == "OpenVINO" && provider == Provider::Cpu
+                    {
+                        warning!(
+                            "Device {} is not available, running on {} instead",
+                            config.device,
+                            provider.label()
+                        );
+                    }
+
+                    return Ok(Self {
+                        session,
+                        input_name,
+                        config: config.clone(),
+                        provider: provider.label(),
+                    });
+                }
+                Err(e) => {
+                    warning!(
+                        "Failed to load {} on {}: {e}",
+                        config.path.display(),
+                        provider.label()
+                    );
+                    last_error = e;
+                }
+            }
+        }
+
+        Err(format!(
+            "failed to load {}: {last_error}",
+            config.path.display()
+        ))
+    }
+
+    /// Run the model on a frame and return its raw outputs.
+    pub fn infer(&mut self, frame: &[u8]) -> Result<Vec<Output>, String> {
+        let c = &self.config;
+        let shape = input_shape(c.input_tensor, c.width, c.height);
+        let fail = |e: ort::Error| e.to_string();
+
+        let tensor: DynValue =
+            match transform(frame, c.input_tensor, c.input_dtype, c.width, c.height) {
+                Input::U8(data) => Tensor::from_array((shape, data)).map_err(fail)?.into_dyn(),
+                Input::F32(data) => Tensor::from_array((shape, data)).map_err(fail)?.into_dyn(),
+            };
+
+        let outputs = if c.model_type == ModelType::Dfine {
+            let sizes = Tensor::from_array(([1usize, 2], vec![c.height as i64, c.width as i64]))
+                .map_err(fail)?;
+            self.session
+                .run(ort::inputs!["images" => tensor, "orig_target_sizes" => sizes])
+                .map_err(fail)?
+        } else {
+            self.session
+                .run(ort::inputs![self.input_name.as_str() => tensor])
+                .map_err(fail)?
+        };
+
+        outputs.values().map(|value| to_output(&value)).collect()
+    }
+
+    /// Run the model on a frame and decode its detections.
+    pub fn detect(&mut self, frame: &[u8]) -> Result<Detections, String> {
+        let outputs = self.infer(frame)?;
+        decode::decode(
+            self.config.model_type,
+            &outputs,
+            self.config.width,
+            self.config.height,
+        )
+    }
+
+    /// Run once on a blank frame, so one time costs (CUDA kernel compilation,
+    /// TensorRT engine builds, MIGraphX compilation) are paid before the
+    /// stuck detection watchdog is watching.
+    pub fn warm_up(&mut self) -> Result<(), String> {
+        info!("Warming up the detector, which can take a while the first time");
+        let frame = vec![0u8; self.config.width * self.config.height * 3];
+        self.detect(&frame).map(|_| ())
+    }
+}
+
+/// Copy an output tensor out as f32, whatever its numeric type.
+fn to_output(value: &DynValue) -> Result<Output, String> {
+    let ValueType::Tensor { ty, .. } = value.dtype() else {
+        return Err(format!("unsupported model output {:?}", value.dtype()));
+    };
+
+    fn read<T: ort::value::PrimitiveTensorElementType + Copy>(
+        value: &DynValue,
+        convert: impl Fn(T) -> f32,
+    ) -> Result<Output, String> {
+        let (shape, data) = value.try_extract_tensor::<T>().map_err(|e| e.to_string())?;
+        Ok(Output {
+            shape: shape.iter().map(|&d| d.max(0) as usize).collect(),
+            data: data.iter().copied().map(convert).collect(),
+        })
+    }
+
+    match ty {
+        TensorElementType::Float32 => read::<f32>(value, |v| v),
+        TensorElementType::Float64 => read::<f64>(value, |v| v as f32),
+        TensorElementType::Int64 => read::<i64>(value, |v| v as f32),
+        TensorElementType::Int32 => read::<i32>(value, |v| v as f32),
+        TensorElementType::Uint8 => read::<u8>(value, |v| v as f32),
+        TensorElementType::Int8 => read::<i8>(value, |v| v as f32),
+        other => Err(format!("unsupported model output type {other:?}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_package_library_is_found_in_site_packages() {
+        let root = std::env::temp_dir().join(format!("frigate-ort-{}", std::process::id()));
+        let capi = root.join("python3.14/site-packages/onnxruntime/capi");
+        std::fs::create_dir_all(&capi).unwrap();
+        for name in [
+            "libonnxruntime.so.1.32.0",
+            "libonnxruntime_providers_cuda.so",
+            "onnxruntime_pybind11_state.so",
+        ] {
+            std::fs::write(capi.join(name), b"").unwrap();
+        }
+
+        assert_eq!(
+            package_library(&root),
+            Some(capi.join("libonnxruntime.so.1.32.0"))
+        );
+        assert_eq!(package_library(&root.join("missing")), None);
+
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn devices_fall_back_to_the_cpu() {
+        assert_eq!(
+            plan("AUTO", ModelType::Yolox).unwrap(),
+            vec![
+                Provider::MiGraphX,
+                Provider::Cuda(0),
+                Provider::OpenVino,
+                Provider::Cpu
+            ]
+        );
+        assert_eq!(
+            plan("1", ModelType::Dfine).unwrap(),
+            vec![Provider::Cuda(1), Provider::OpenVino, Provider::Cpu]
+        );
+        assert_eq!(
+            plan("CPU", ModelType::Ssd).unwrap(),
+            vec![Provider::OpenVino, Provider::Cpu]
+        );
+        assert_eq!(
+            plan("Tensorrt", ModelType::Yolox).unwrap()[..2],
+            [Provider::TensorRt, Provider::Cuda(0)]
+        );
+        assert!(plan("GPU", ModelType::Yolox).is_err());
+    }
+}

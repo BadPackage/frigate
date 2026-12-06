@@ -233,17 +233,9 @@
                 "label": "AMD GPU-statistikk",
                 "description": "Aktiver innsamling av AMD GPU-statistikk hvis en AMD GPU er til stede."
             },
-            "intel_gpu_stats": {
-                "label": "Intel GPU-statistikk",
-                "description": "Aktiver innsamling av Intel GPU-statistikk hvis en Intel GPU er til stede."
-            },
             "network_bandwidth": {
                 "label": "Nettverksbåndbredde",
                 "description": "Aktiver overvåking av nettverksbåndbredde per prosess for kamera-ffmpeg-prosesser og detektorer."
-            },
-            "intel_gpu_device": {
-                "label": "Intel GPU-enhet",
-                "description": "Enhetsidentifikator som brukes når Intel-GPU-er behandles som SR-IOV for å korrigere GPU-statistikk."
             }
         },
         "version_check": {

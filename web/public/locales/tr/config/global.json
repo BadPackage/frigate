@@ -1298,26 +1298,14 @@
                 "label": "AMD GPU istatistikleri",
                 "description": "Bir AMD GPU'su varsa AMD GPU istatistiklerinin toplanmasını etkinleştir."
             },
-            "intel_gpu_stats": {
-                "label": "Intel GPU istatistikleri",
-                "description": "Bir Intel GPU'su varsa Intel GPU istatistiklerinin toplanmasını etkinleştir."
-            },
             "network_bandwidth": {
                 "label": "Ağ bant genişliği",
                 "description": "Kamera ffmpeg işlemleri ve algılayıcıları için süreç bazlı ağ bant genişliği gözlemini etkinleştir (sistem yetkileri gerektirir)."
-            },
-            "intel_gpu_device": {
-                "label": "Intel GPU aygıtı",
-                "description": "Birden fazla aygıt olduğunda Intel GPU istatistiklerini belirlenen bir aygıta sabitlemek için kullanılan PCI veriyolu adresi veya DRM aygıt yolu (örn: /dev/dri/card1)."
             }
         },
         "version_check": {
             "label": "Sürüm kontrolü",
             "description": "Daha yeni bir Frigate sürümü var mı tespiti için dışa dönük kontrolü etkinleştir."
-        },
-        "analytics": {
-            "label": "Anonim analitikleri paylaş",
-            "description": "Frigate geliştiricilerinin neleri destekleyecekleri konusunda karar vermelerine yardımcı olmak için günde bir kez anonim kullanım raporu gönder. Bu özellik açılmadan hiçbir şey gönderilmez."
         }
     },
     "ui": {
@@ -1353,7 +1341,7 @@
         },
         "devices": {
             "label": "Algılama donanımı",
-            "description": "Bu modelin çalıştığı donanım; '<algılayıcı>' veya <'algılayıcı'>:<'aygıt'> şeklinde (örneğin 'edgetpu:pci0' veya 'openvino:GPU'). Aynı aygıtı birden fazla kes listelemek o aygıt üzerinde ek çıkarım (inference) işlemlerinin çalışmasına yol açar."
+            "description": "Bu modelin çalıştığı donanım; '<algılayıcı>' veya <'algılayıcı'>:<'aygıt'> şeklinde (örneğin 'onnx:0' veya 'openvino:CPU'). Aynı aygıtı birden fazla kes listelemek o aygıt üzerinde ek çıkarım (inference) işlemlerinin çalışmasına yol açar."
         },
         "path": {
             "label": "Özelleştirilmiş nesne algılayıcı model yolu"

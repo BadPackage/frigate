@@ -41,7 +41,6 @@ export const BASE_STATS = {
     },
   },
   gpu_usages: {},
-  npu_usages: {},
   embeddings: {
     image_embedding_speed: 0,
     face_embedding_speed: 0,

@@ -51,7 +51,7 @@ async function installRoutes(
 test.describe("camera detect scene @medium", () => {
   test("is hidden when there is only one model", async ({ frigateApp }) => {
     await installRoutes(frigateApp.page, [
-      { scene: "default", devices: ["cpu"] },
+      { scene: "default", devices: ["onnx:CPU"] },
     ]);
     await frigateApp.goto(SETTINGS_URL);
 
@@ -64,8 +64,8 @@ test.describe("camera detect scene @medium", () => {
     frigateApp,
   }) => {
     await installRoutes(frigateApp.page, [
-      { scene: "default", devices: ["cpu"] },
-      { scene: "thermal", devices: ["openvino:GPU.0"] },
+      { scene: "default", devices: ["onnx:CPU"] },
+      { scene: "thermal", devices: ["onnx:0"] },
     ]);
     await frigateApp.goto(SETTINGS_URL);
 
@@ -82,7 +82,7 @@ test.describe("camera detect scene @medium", () => {
     // silently take effect if a model for it were added later
     await installRoutes(
       frigateApp.page,
-      [{ scene: "default", devices: ["cpu"] }],
+      [{ scene: "default", devices: ["onnx:CPU"] }],
       "garage",
     );
     await frigateApp.goto(SETTINGS_URL);
@@ -104,8 +104,8 @@ test.describe("camera detect scene @medium", () => {
     await installRoutes(
       frigateApp.page,
       [
-        { scene: "thermal", devices: ["cpu"] },
-        { scene: "visible", devices: ["openvino:GPU.0"] },
+        { scene: "thermal", devices: ["onnx:CPU"] },
+        { scene: "visible", devices: ["onnx:0"] },
       ],
       "thermal",
     );
@@ -123,7 +123,7 @@ test.describe("camera detect scene @medium", () => {
   }) => {
     await installRoutes(
       frigateApp.page,
-      [{ scene: "thermal", devices: ["cpu"] }],
+      [{ scene: "thermal", devices: ["onnx:CPU"] }],
       "thermal",
     );
     await frigateApp.goto(SETTINGS_URL);

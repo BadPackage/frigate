@@ -6,20 +6,20 @@ ARG DEBIAN_FRONTEND=noninteractive
 # Globally set pip break-system-packages option to avoid having to specify it every time
 ARG PIP_BREAK_SYSTEM_PACKAGES=1
 
-ARG BASE_IMAGE=debian:12
-ARG SLIM_BASE=debian:12-slim
+ARG BASE_IMAGE=debian:13
+ARG SLIM_BASE=debian:13-slim
 
 # A hook that allows us to inject commands right after the base images
 ARG BASE_HOOK=
+
+# uv installs the python-build-standalone CPython Frigate runs on
+FROM ghcr.io/astral-sh/uv:0.13.13 AS uv
 
 FROM ${BASE_IMAGE} AS base
 ARG PIP_BREAK_SYSTEM_PACKAGES
 ARG BASE_HOOK
 
 RUN sh -c "$BASE_HOOK"
-
-FROM --platform=${BUILDPLATFORM} debian:12 AS base_host
-ARG PIP_BREAK_SYSTEM_PACKAGES
 
 FROM ${SLIM_BASE} AS slim-base
 ARG PIP_BREAK_SYSTEM_PACKAGES
@@ -52,14 +52,6 @@ RUN --mount=type=tmpfs,target=/tmp --mount=type=tmpfs,target=/var/cache/apt \
     --mount=type=cache,target=/root/.ccache \
     /deps/build_sqlite_vec.sh
 
-# Build intel-media-driver from source against bookworm's system libva so it
-# works with Debian 12's glibc/libstdc++ (pre-built noble/trixie packages
-# require glibc 2.38 which is not available on bookworm).
-FROM base AS intel-media-driver
-ARG DEBIAN_FRONTEND
-RUN --mount=type=bind,source=docker/main/build_intel_media_driver.sh,target=/deps/build_intel_media_driver.sh \
-    /deps/build_intel_media_driver.sh
-
 FROM wget AS go2rtc
 ARG TARGETARCH
 RUN --mount=type=bind,source=docker/main/install_go2rtc.sh,target=/deps/install_go2rtc.sh \
@@ -72,76 +64,57 @@ RUN --mount=type=bind,source=docker/main/install_tempio.sh,target=/deps/install_
 
 ####
 #
-# OpenVino Support
+# Object detection
 #
-# 1. Download and convert a model from Intel's Public Open Model Zoo
+# frigate-detector, the Rust process that runs the detection model with ONNX
+# Runtime. Every image loads its own ONNX Runtime build at runtime, so one
+# binary serves them all.
 #
 ####
-# Download and Convert OpenVino model
-FROM base_host AS ov-converter
-ARG DEBIAN_FRONTEND
+FROM rust:1-trixie AS detector
+WORKDIR /build
+COPY rust/ ./
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/build/target \
+    cargo build --release --locked \
+    && install -D -m 755 target/release/frigate-detector /rootfs/usr/local/bin/frigate-detector
 
-# Install OpenVINO for model conversion
-COPY docker/main/requirements-ov.txt /requirements-ov.txt
-RUN apt-get -qq update \
-    && apt-get -qq install -y wget python3 python3-distutils \
-    && wget -q https://bootstrap.pypa.io/get-pip.py -O get-pip.py \
-    && sed -i 's/args.append("setuptools")/args.append("setuptools==77.0.3")/' get-pip.py \
-    && python3 get-pip.py "pip" \
-    && pip3 install -r /requirements-ov.txt
-
-# Get OpenVino Model
-RUN --mount=type=bind,source=docker/main/build_ov_model.py,target=/build_ov_model.py \
-    mkdir /models && cd /models \
-    && wget http://download.tensorflow.org/models/object_detection/ssdlite_mobilenet_v2_coco_2018_05_09.tar.gz \
-    && tar -xvf ssdlite_mobilenet_v2_coco_2018_05_09.tar.gz \
-    && python3 /build_ov_model.py
-
-####
-#
-# Coral Compatibility
-#
-# Builds libusb without udev. Needed for synology and other devices with USB coral
-####
-# libUSB - No Udev
-FROM wget as libusb-build
+# ONNX Runtime with the OpenVINO execution provider, which runs detection on
+# x86 CPUs faster than ONNX Runtime's own CPU provider. Intel only publishes it
+# for x86_64, and only as a Python wheel, which bundles OpenVINO. Only the
+# libraries the CPU needs are kept. The standard image uses it; the GPU images
+# build from deps and keep using their onnxruntime package.
+FROM wget AS onnxruntime-openvino
 ARG TARGETARCH
-ARG DEBIAN_FRONTEND
-ENV CCACHE_DIR /root/.ccache
-ENV CCACHE_MAXSIZE 2G
-
-# Build libUSB without udev.  Needed for Openvino NCS2 support
-WORKDIR /opt
-RUN apt-get update && apt-get install -y unzip build-essential automake libtool ccache pkg-config
-RUN --mount=type=cache,target=/root/.ccache wget -q https://github.com/libusb/libusb/archive/v1.0.26.zip -O v1.0.26.zip && \
-    unzip v1.0.26.zip && cd libusb-1.0.26 && \
-    ./bootstrap.sh && \
-    ./configure CC='ccache gcc' CCX='ccache g++' --disable-udev --enable-shared && \
-    make -j $(nproc --all)
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends libusb-1.0-0-dev && \
-    rm -rf /var/lib/apt/lists/*
-WORKDIR /opt/libusb-1.0.26/libusb
-RUN /bin/mkdir -p '/usr/local/lib' && \
-    /bin/bash ../libtool  --mode=install /usr/bin/install -c libusb-1.0.la '/usr/local/lib' && \
-    /bin/mkdir -p '/usr/local/include/libusb-1.0' && \
-    /usr/bin/install -c -m 644 libusb.h '/usr/local/include/libusb-1.0' && \
-    /bin/mkdir -p '/usr/local/lib/pkgconfig' && \
-    cd  /opt/libusb-1.0.26/ && \
-    /usr/bin/install -c -m 644 libusb-1.0.pc '/usr/local/lib/pkgconfig' && \
-    ldconfig
+ARG ORT_OPENVINO_WHEEL=https://files.pythonhosted.org/packages/08/07/f225999919f56506b603aaa3ff837ad563ab26f86906ed7fa7e5abcd849e/onnxruntime_openvino-1.24.1-cp313-cp313-manylinux_2_28_x86_64.whl
+ARG ORT_OPENVINO_SHA256=2c3bb73e68ac27f4891af8a595c1faf574ec68b772e6583c90a0b997a1822782
+RUN mkdir -p /rootfs/usr/local/lib/onnxruntime-openvino \
+    && if [ "$TARGETARCH" = "amd64" ]; then \
+        apt-get update && apt-get install -y unzip && rm -rf /var/lib/apt/lists/* \
+        && wget -qO /tmp/ort.whl "$ORT_OPENVINO_WHEEL" \
+        && echo "$ORT_OPENVINO_SHA256  /tmp/ort.whl" | sha256sum -c - \
+        && unzip -j /tmp/ort.whl -d /rootfs/usr/local/lib/onnxruntime-openvino \
+            onnxruntime/capi/libonnxruntime.so.1.24.1 \
+            onnxruntime/capi/libonnxruntime_providers_shared.so \
+            onnxruntime/capi/libonnxruntime_providers_openvino.so \
+            onnxruntime/capi/libopenvino.so.2541 \
+            onnxruntime/capi/libopenvino_onnx_frontend.so.2541 \
+            onnxruntime/capi/libopenvino_intel_cpu_plugin.so \
+            onnxruntime/capi/libopenvino_auto_plugin.so \
+            onnxruntime/capi/libtbb.so.12 \
+            onnxruntime/capi/libtbbmalloc.so \
+        && ln -s libonnxruntime.so.1.24.1 /rootfs/usr/local/lib/onnxruntime-openvino/libonnxruntime.so \
+        && rm /tmp/ort.whl; \
+    fi \
+    && chmod -R a+rX /rootfs
 
 FROM wget AS models
 
-# Get model and labels
-RUN wget -qO edgetpu_model.tflite https://github.com/google-coral/test_data/raw/release-frogfish/ssdlite_mobiledet_coco_qat_postprocess_edgetpu.tflite
-RUN wget -qO cpu_model.tflite https://github.com/google-coral/test_data/raw/release-frogfish/ssdlite_mobiledet_coco_qat_postprocess.tflite
+# Default detection model: YOLOX nano (Apache-2.0) from Megvii's release
+RUN wget -qO yolox_nano.onnx https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_nano.onnx \
+    && echo "c789161ed43c8269fcd4e67c67eeeb4e80c622da2eb296a20bc6007bd18a0b7d  yolox_nano.onnx" | sha256sum -c -
+
 COPY labelmap.txt .
-# Copy OpenVino model
-COPY --from=ov-converter /models/ssdlite_mobilenet_v2.xml openvino-model/
-COPY --from=ov-converter /models/ssdlite_mobilenet_v2.bin openvino-model/
-RUN wget -q https://github.com/openvinotoolkit/open_model_zoo/raw/master/data/dataset_classes/coco_91cl_bkgr.txt -O openvino-model/coco_91cl_bkgr.txt && \
-    sed -i 's/truck/car/g' openvino-model/coco_91cl_bkgr.txt
 # Get Audio Model and labels
 RUN wget -qO - https://www.kaggle.com/api/v1/models/google/yamnet/tfLite/classification-tflite/1/download | tar xvz && mv 1.tflite cpu_audio_model.tflite
 COPY audio-labelmap.txt .
@@ -166,13 +139,11 @@ RUN apt-get -qq update \
     apt-transport-https wget unzip \
     && apt-get -qq update \
     && apt-get -qq install -y \
-    python3.11 \
-    python3.11-dev \
     # opencv dependencies
     build-essential cmake git pkg-config libgtk-3-dev \
     libavcodec-dev libavformat-dev libswscale-dev libv4l-dev \
     libxvidcore-dev libx264-dev libjpeg-dev libpng-dev libtiff-dev \
-    gfortran openexr libatlas-base-dev libssl-dev\
+    gfortran openexr libssl-dev \
     libtbbmalloc2 libtbb-dev libdc1394-dev libopenexr-dev \
     libgstreamer-plugins-base1.0-dev libgstreamer1.0-dev \
     # sqlite3 dependencies
@@ -181,7 +152,9 @@ RUN apt-get -qq update \
     gcc gfortran libopenblas-dev liblapack-dev && \
     rm -rf /var/lib/apt/lists/*
 
-RUN update-alternatives --install /usr/bin/python3 python3 /usr/bin/python3.11 1
+RUN --mount=type=bind,from=uv,source=/uv,target=/deps/uv \
+    --mount=type=bind,source=docker/main/install_python.sh,target=/deps/install_python.sh \
+    /deps/install_python.sh
 
 RUN wget -q https://bootstrap.pypa.io/get-pip.py -O get-pip.py \
     && sed -i 's/args.append("setuptools")/args.append("setuptools==77.0.3")/' get-pip.py \
@@ -197,7 +170,9 @@ COPY docker/main/build_pysqlite3.sh /build_pysqlite3.sh
 RUN /build_pysqlite3.sh
 
 COPY docker/main/requirements-wheels.txt /requirements-wheels.txt
+COPY docker/main/requirements-wheels-nodeps.txt /requirements-wheels-nodeps.txt
 RUN pip3 wheel --wheel-dir=/wheels -r /requirements-wheels.txt && \
+    pip3 wheel --no-deps --wheel-dir=/wheels/nodeps -r /requirements-wheels-nodeps.txt && \
     if [ "$DEBUG" = "true" ]; then \
         pip3 wheel --wheel-dir=/wheels -r /requirements-dev.txt; \
     fi
@@ -206,12 +181,11 @@ RUN pip3 wheel --wheel-dir=/wheels -r /requirements-wheels.txt && \
 FROM scratch AS deps-rootfs
 COPY --from=nginx /usr/local/nginx/ /usr/local/nginx/
 COPY --from=sqlite-vec /usr/local/lib/ /usr/local/lib/
-COPY --from=intel-media-driver /rootfs/ /
 COPY --from=go2rtc /rootfs/ /
-COPY --from=libusb-build /usr/local/lib /usr/local/lib
 COPY --from=tempio /rootfs/ /
 COPY --from=s6-overlay /rootfs/ /
 COPY --from=models /rootfs/ /
+COPY --from=detector /rootfs/ /
 COPY docker/main/rootfs/ /
 
 
@@ -233,17 +207,12 @@ ENV NVIDIA_DRIVER_CAPABILITIES="compute,video,utility"
 # Disable tokenizer parallelism warning
 # https://stackoverflow.com/questions/62691279/how-to-disable-tokenizers-parallelism-true-false-warning/72926996#72926996
 ENV TOKENIZERS_PARALLELISM=true
-# https://github.com/huggingface/transformers/issues/27214
-ENV TRANSFORMERS_NO_ADVISORY_WARNINGS=1
 
 # Set OpenCV ffmpeg loglevel to fatal: https://ffmpeg.org/doxygen/trunk/log_8h.html
 ENV OPENCV_FFMPEG_LOGLEVEL=8
 
 # Set NumPy to ignore getlimits warning
 ENV PYTHONWARNINGS="ignore:::numpy.core.getlimits"
-
-# Set HailoRT to disable logging
-ENV HAILORT_LOGGER_PATH=NONE
 
 # Disable ONNX Runtime's usage telemetry to Microsoft
 ENV ORT_DISABLE_TELEMETRY=1
@@ -261,11 +230,16 @@ ENV AUTOGRAPH_VERBOSITY=0
 ENV GLOG_minloglevel=3
 ENV GLOG_logtostderr=0
 
-ENV PATH="/usr/local/go2rtc/bin:/usr/local/tempio/bin:/usr/local/nginx/sbin:${PATH}"
+# Console scripts of pip installed packages land in the Python install's bin
+ENV PATH="/usr/local/python/current/bin:/usr/local/go2rtc/bin:/usr/local/tempio/bin:/usr/local/nginx/sbin:${PATH}"
 
 # Install dependencies
 RUN --mount=type=bind,source=docker/main/install_deps.sh,target=/deps/install_deps.sh \
     /deps/install_deps.sh
+
+RUN --mount=type=bind,from=uv,source=/uv,target=/deps/uv \
+    --mount=type=bind,source=docker/main/install_python.sh,target=/deps/install_python.sh \
+    /deps/install_python.sh
 
 # Runtime users. frigate may be remapped at start via PUID/PGID (init-usermod)
 # or replaced entirely with docker's --user. go2rtc is intentionally separate
@@ -284,21 +258,16 @@ RUN groupadd -o --gid 1000 frigate \
          fi; \
        done
 
-ENV DEFAULT_FFMPEG_VERSION="8.0"
-ENV INCLUDED_FFMPEG_VERSIONS="${DEFAULT_FFMPEG_VERSION}:7.0:5.0"
+ENV DEFAULT_FFMPEG_VERSION="9.1"
+ENV INCLUDED_FFMPEG_VERSIONS="${DEFAULT_FFMPEG_VERSION}"
 
 RUN wget -q https://bootstrap.pypa.io/get-pip.py -O get-pip.py \
     && sed -i 's/args.append("setuptools")/args.append("setuptools==77.0.3")/' get-pip.py \
     && python3 get-pip.py "pip"
 
 RUN --mount=type=bind,from=wheels,source=/wheels,target=/deps/wheels \
-    pip3 install -U /deps/wheels/*.whl
-
-# The Hailo, MemryX, and Axera runtimes are installed at first start by
-# frigate/util/runtime_deps.py, only when that detector is configured.
-# Axera's native libraries are bind mounted from the host.
-ENV PATH="${PATH}:/usr/bin/axcl"
-ENV LD_LIBRARY_PATH="${LD_LIBRARY_PATH}:/usr/lib/axcl"
+    pip3 install -U /deps/wheels/*.whl \
+    && pip3 install -U --no-deps /deps/wheels/nodeps/*.whl
 
 COPY --from=deps-rootfs / /
 
@@ -369,9 +338,7 @@ COPY web/package.json web/package-lock.json ./
 RUN npm install
 
 COPY web/ ./
-RUN npm run build \
-    && mv dist/BASE_PATH/monacoeditorwork/* dist/assets/ \
-    && rm -rf dist/BASE_PATH
+RUN npm run build
 
 # Collect final files in a single layer
 FROM scratch AS rootfs
@@ -386,7 +353,11 @@ FROM deps AS frigate
 
 WORKDIR /opt/frigate/
 COPY --from=rootfs / /
+COPY --from=onnxruntime-openvino /rootfs/ /
 ENV FRIGATE_IMAGE_VARIANT=standard
+# The detector's ONNX Runtime. It only exists on amd64; elsewhere the detector
+# uses the onnxruntime package's library instead.
+ENV ORT_DYLIB_PATH=/usr/local/lib/onnxruntime-openvino/libonnxruntime.so
 
 # Pre-compile bytecode so a read-only rootfs doesn't force re-parsing the
 # source tree on every boot (pip-installed packages are already compiled)

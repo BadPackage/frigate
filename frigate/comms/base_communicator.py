@@ -9,7 +9,7 @@ if TYPE_CHECKING:
 class Communicator(ABC):
     """pub/sub model via specific protocol."""
 
-    def attach_dispatcher(self, dispatcher: "Dispatcher") -> None:
+    def attach_dispatcher(self, dispatcher: Dispatcher) -> None:
         """Receive the owning dispatcher.
 
         Transports that need more than the receiver callback (the command topic

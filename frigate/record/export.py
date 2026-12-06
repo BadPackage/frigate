@@ -881,7 +881,7 @@ class RecordingExporter(threading.Thread):
         if tz_name:
             try:
                 tz = ZoneInfo(get_normalized_tz_name(tz_name))
-            except (ValueError, ZoneInfoNotFoundError):
+            except ValueError, ZoneInfoNotFoundError:
                 tz = None
             if tz is not None:
                 return datetime.datetime.fromtimestamp(timestamp, tz=tz).strftime(
@@ -1045,7 +1045,7 @@ class RecordingExporter(threading.Thread):
         if tz_name:
             try:
                 tz = ZoneInfo(get_normalized_tz_name(tz_name))
-            except (ValueError, ZoneInfoNotFoundError):
+            except ValueError, ZoneInfoNotFoundError:
                 tz = None
         if tz is None:
             tz = datetime.UTC
@@ -1140,7 +1140,8 @@ class RecordingExporter(threading.Thread):
                 0.0, float(self.start_time) - float(cast(Any, preview.start_time))
             )
             ffmpeg_cmd = [
-                "/usr/lib/ffmpeg/8.0/bin/ffmpeg",  # hardcode path for exports thumbnail due to missing libwebp support
+                # the bundled build, since a custom ffmpeg path may lack libwebp
+                FfmpegConfig().ffmpeg_path,
                 "-hide_banner",
                 "-loglevel",
                 "warning",
@@ -1493,7 +1494,7 @@ class RecordingExporter(threading.Thread):
     def _discard_failed_export(self, video_path: str, thumb_path: str) -> None:
         """Drop the partial output and the row that promised it."""
         Path(video_path).unlink(missing_ok=True)
-        Export.delete().where(Export.id == self.export_id).execute()
+        Export.delete().where(Export.id == self.export_id).execute()  # type: ignore[misc]
         if thumb_path:
             Path(thumb_path).unlink(missing_ok=True)
 

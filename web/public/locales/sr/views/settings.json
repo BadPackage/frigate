@@ -1550,15 +1550,8 @@
       "selectPreset": "Изаберите претподешавање",
       "manualPlaceholder": "Унесите FFmpeg аргументе",
       "presetLabels": {
-        "preset-rpi-64-h264": "Raspberry Pi (H.264)",
-        "preset-rpi-64-h265": "Raspberry Pi (H.265)",
-        "preset-vaapi": "VAAPI (Intel/AMD GPU)",
-        "preset-intel-qsv-h264": "Intel QuickSync (H.264)",
-        "preset-intel-qsv-h265": "Intel QuickSync (H.265)",
+        "preset-vaapi": "VAAPI (AMD GPU)",
         "preset-nvidia": "NVIDIA GPU",
-        "preset-jetson-h264": "NVIDIA Jetson (H.264)",
-        "preset-jetson-h265": "NVIDIA Jetson (H.265)",
-        "preset-rkmpp": "Rockchip RKMPP",
         "preset-http-jpeg-generic": "HTTP JPEG (генерички)",
         "preset-http-mjpeg-generic": "HTTP MJPEG (генерички)",
         "preset-http-reolink": "HTTP - Reolink камере",
@@ -1573,9 +1566,7 @@
         "preset-record-generic-audio-aac": "Снимање (генеричко + звук у AAC)",
         "preset-record-mjpeg": "Снимање - MJPEG камере",
         "preset-record-jpeg": "Снимање - JPEG камере",
-        "preset-record-ubiquiti": "Снимање - Ubiquiti камере",
-        "preset-apple-silicon-h264": "Apple Silicon (H.264)",
-        "preset-apple-silicon-h265": "Apple Silicon (H.265)"
+        "preset-record-ubiquiti": "Снимање - Ubiquiti камере"
       },
       "sameAsRecord": "Исто као излазни аргументи за снимање"
     },
@@ -1883,7 +1874,6 @@
       "hardwareAuto": "Аутоматски (препоручено)",
       "hardwareVaapi": "VAAPI",
       "hardwareCuda": "CUDA",
-      "hardwareV4l2m2m": "V4L2 (M2M)",
       "hardwareDxva2": "DXVA2",
       "hardwareVideotoolbox": "VideoToolbox",
       "addVideoCodec": "Додај видео кодек",
@@ -2002,7 +1992,7 @@
     "faceRecognition": {
       "globalDisabled": "Побољшање за препознавање лица мора бити омогућено да би функције препознавања лица радиле на овој камери.",
       "personNotTracked": "Препознавање лица захтева да се прати објекат „особа“. Омогућите „особа“ у секцији Објекти за ову камеру.",
-      "modelSizeLarge": "Велики модел захтева графичку картицу (GPU) или NPU за задовољавајуће перформансе. Користите мали модел на системима који имају само процесор."
+      "modelSizeLarge": "Велики модел захтева графичку картицу (GPU) за задовољавајуће перформансе. Користите мали модел на системима који имају само процесор."
     },
     "lpr": {
       "globalDisabled": "Побољшање за препознавање регистарских таблица мора бити омогућено да би LPR функције радиле на овој камери.",
@@ -2036,11 +2026,6 @@
       "objectTrackingDetectRuntimeDisabled": "Birdseye укључује праћене објекте, али је детекција објеката тренутно искључена за ову камеру иако је ваша конфигурација омогућава. Камера се неће приказивати у Birdseye приказу док се поново не укључи из приказа уживо те камере или док активни профил не престане да је онемогућава."
     }
   },
-  "analyticsPreview": {
-    "show": "Прегледај извештај",
-    "desc": "Frigate шаље овај извештај једном дневно док је дељење укључено. Он никада не укључује називе камера, зоне, ознаке или адресе.",
-    "error": "Није могуће креирати предпреглед"
-  },
   "detectionModels": {
     "cameras_one": "{count}} камера",
     "cameras_few": "{count}} камере",
@@ -2068,8 +2053,7 @@
       "countRecommended_other": "Препоручено за {{count}} камера",
       "unrecognized": "Овај модел је конфигурисан за хардвер који није пронађен на овом систему: {{devices}}",
       "description": "Хардвер на ком овај модел покреће своју детекцију.",
-      "detectorCountDescription": "Колико процеса детекције треба покренути на овом хардверу. Већи број детектора може да обради више камера, али по цену веће потрошње меморије уређаја.",
-      "unitsDescription": "Свака јединица покреће сопствени процес детекције. Јединица која не може да се дели, као што је Coral, може да се користи само за један модел."
+      "detectorCountDescription": "Колико процеса детекције треба покренути на овом хардверу. Већи број детектора може да обради више камера, али по цену веће потрошње меморије уређаја."
     }
   },
   "notificationTtl": {

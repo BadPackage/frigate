@@ -56,8 +56,7 @@
         "object_processing_behind": "Tracked object processing could not keep up, so camera frames were dropped. Check CPU utilization, and whether CPU limits or pinning on the container or VM are leaving Frigate too little CPU",
         "failed_login_one": "Failed login attempt for {{user}}",
         "failed_login_other": "Failed login attempts for {{user}}",
-        "update_available": "Frigate {{version}} is available",
-        "analytics_prompt": "Consider sharing anonymous usage statistics to help the developers improve Frigate"
+        "update_available": "Frigate {{version}} is available"
       },
       "streamPrefix": "Stream {{index}}: {{message}}",
       "streamPrefixRestream": "Stream {{index}} (via go2rtc): {{message}}",
@@ -169,7 +168,6 @@
     "detector": {
       "title": "Detectors",
       "inferenceSpeed": "Detector Inference Speed",
-      "temperature": "Detector Temperature",
       "cpuUsage": "Detector CPU Usage",
       "cpuUsageInformation": "CPU used in preparing input and output data to/from detection models. This value does not measure inference usage, even if using a GPU or accelerator.",
       "memoryUsage": "Detector Memory Usage"
@@ -179,7 +177,6 @@
       "gpuUsage": "GPU Usage",
       "gpuMemory": "GPU Memory",
       "gpuEncoder": "GPU Encoder",
-      "gpuCompute": "GPU Compute / Encode",
       "gpuDecoder": "GPU Decoder",
       "gpuTemperature": "GPU Temperature",
       "gpuInfo": {
@@ -206,9 +203,7 @@
           "success": "Copied GPU info to clipboard"
         }
       },
-      "npuUsage": "NPU Usage",
-      "npuMemory": "NPU Memory",
-      "npuTemperature": "NPU Temperature"
+      "gpus": "GPUs"
     },
     "otherProcesses": {
       "title": "Other Processes",

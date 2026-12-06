@@ -167,7 +167,7 @@ class RuntimeStatePersistence:
         try:
             with open(self._path) as f:
                 data = json.load(f)
-        except (OSError, json.JSONDecodeError):
+        except OSError, json.JSONDecodeError:
             logger.exception(
                 "Failed to read runtime state file %s; starting fresh", self._path
             )

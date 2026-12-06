@@ -40,7 +40,6 @@
     "detector": {
       "title": "Detektory",
       "inferenceSpeed": "Detekčná rýchlosť",
-      "temperature": "Detekčná teplota",
       "cpuUsage": "Detektor využitia CPU",
       "memoryUsage": "Detektor využitia pamäte",
       "cpuUsageInformation": "CPU použitý na prípravu vstupných a výstupných údajov do/z detekčných modelov. Táto hodnota nemeria využitie inferencie, a to ani v prípade použitia GPU alebo akcelerátora."
@@ -74,9 +73,7 @@
         "toast": {
           "success": "Informácie o grafickej karte boli skopírované do schránky"
         }
-      },
-      "npuUsage": "Použitie NPU",
-      "npuMemory": "Pamäť NPU"
+      }
     },
     "otherProcesses": {
       "title": "Iné procesy",

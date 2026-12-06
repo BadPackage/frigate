@@ -68,7 +68,6 @@
       "title": "Detektorer",
       "cpuUsage": "Detektor CPU-belastning",
       "memoryUsage": "Detektor minnebruk",
-      "temperature": "Detektor temperatur",
       "cpuUsageInformation": "CPU brukt til å forberede inn- og utdata til/fra deteksjonsmodeller. Denne verdien måler ikke bruk under inferens, selv om en GPU eller akselerator benyttes."
     },
     "hardwareInfo": {
@@ -101,11 +100,7 @@
       },
       "title": "Maskinvareinformasjon",
       "gpuUsage": "GPU-belastning",
-      "npuMemory": "NPU minne",
-      "npuUsage": "NPU-belastning",
-      "gpuTemperature": "GPU-temperatur",
-      "npuTemperature": "NPU-temperatur",
-      "gpuCompute": "GPU prossesering / enkoding"
+      "gpuTemperature": "GPU-temperatur"
     },
     "otherProcesses": {
       "title": "Andre prosesser",

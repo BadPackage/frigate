@@ -8,14 +8,13 @@ from json import JSONDecodeError
 from multiprocessing.managers import DictProxy
 from typing import TYPE_CHECKING, Any
 
-import requests
-from requests.exceptions import RequestException
+import httpx
 
 from frigate.config import FrigateConfig
 from frigate.const import CACHE_DIR, CLIPS_DIR, RECORD_DIR
 from frigate.data_processing.types import DataProcessorMetrics
 from frigate.object_detection.base import ObjectDetectProcess
-from frigate.stats.hardware import HardwareStats, get_hardware_temperatures
+from frigate.stats.hardware import HardwareStats
 from frigate.types import StatsTrackingTypes
 from frigate.util.services import (
     calculate_shm_requirements,
@@ -35,15 +34,16 @@ def get_latest_version(config: FrigateConfig) -> str:
         return "disabled"
 
     try:
-        request = requests.get(
+        request = httpx.get(
             "https://api.github.com/repos/blakeblackshear/frigate/releases/latest",
             timeout=10,
+            follow_redirects=True,
         )
         response = request.json()
-    except (RequestException, JSONDecodeError):
+    except httpx.HTTPError, JSONDecodeError:
         return "unknown"
 
-    if request.ok and response and "tag_name" in response:
+    if not request.is_error and response and "tag_name" in response:
         return str(response.get("tag_name").replace("v", ""))
     else:
         return "unknown"
@@ -91,7 +91,7 @@ def stats_init(
     embeddings_metrics: DataProcessorMetrics,
     detectors: dict[str, ObjectDetectProcess],
     processes: dict[str, int],
-    storage_maintainer: "StorageMaintainer | None" = None,
+    storage_maintainer: StorageMaintainer | None = None,
 ) -> StatsTrackingTypes:
     stats_tracking: StatsTrackingTypes = {
         "camera_metrics": camera_metrics,
@@ -117,37 +117,15 @@ def _monotonic_to_wall(timestamp: float) -> float:
 def get_detector_stats(
     stats_tracking: StatsTrackingTypes,
 ) -> dict[str, dict[str, Any]]:
-    """Get stats for all detectors, including temperatures based on detector type."""
+    """Get stats for all detectors."""
     detector_stats: dict[str, dict[str, Any]] = {}
-    # detector type -> device -> index into that type's temperatures
-    device_indices: dict[str, dict[str, int]] = {}
 
     for name, detector in stats_tracking["detectors"].items():
-        pid = detector.detect_process.pid if detector.detect_process else None
-        detector_type = detector.detector_config.type
-
-        # temperatures are per physical unit, so a repeated device
-        # ("hailo:PCIe#2", see runner_names) shares its unit's reading
-        device = name.partition("#")[0]
-        type_devices = device_indices.setdefault(detector_type, {})
-        current_index = type_devices.setdefault(device, len(type_devices))
-
-        detector_stat = {
-            "inference_speed": round(detector.avg_inference_speed.value * 1000, 2),  # type: ignore[attr-defined]
-            # issue https://github.com/python/typeshed/issues/8799
-            # from mypy 0.981 onwards
-            "detection_start": _monotonic_to_wall(detector.detection_start.value),  # type: ignore[attr-defined]
-            # issue https://github.com/python/typeshed/issues/8799
-            # from mypy 0.981 onwards
-            "pid": pid,
+        detector_stats[name] = {
+            "inference_speed": round(detector.avg_inference_speed * 1000, 2),
+            "detection_start": _monotonic_to_wall(detector.detection_start),
+            "pid": detector.pid,
         }
-
-        temps = get_hardware_temperatures(detector_type)
-
-        if current_index < len(temps) and temps[current_index] is not None:
-            detector_stat["temperature"] = round(temps[current_index], 1)
-
-        detector_stats[name] = detector_stat
 
     return detector_stats
 
@@ -368,7 +346,7 @@ def stats_snapshot(
     for path in [RECORD_DIR, CLIPS_DIR, CACHE_DIR]:
         try:
             storage_stats = shutil.disk_usage(path)
-        except (FileNotFoundError, OSError):
+        except FileNotFoundError, OSError:
             stats["service"]["storage"][path] = {}
             continue
 

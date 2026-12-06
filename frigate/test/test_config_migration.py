@@ -13,7 +13,8 @@ from frigate.util.config import (
     CURRENT_CONFIG_VERSION,
     migrate_frigate_config,
     migrate_models,
-    rename_hailo_detector,
+    migrate_onnx_detectors,
+    remove_analytics,
 )
 
 
@@ -27,7 +28,7 @@ class TestMigrateModels(unittest.TestCase):
     def test_model_settings_are_carried_over(self):
         migrated = migrate_models(
             {
-                "detectors": {"coral": {"type": "edgetpu", "device": "pci:0"}},
+                "detectors": {"ov": {"type": "openvino", "device": "CPU"}},
                 "model": {"path": "/config/model_cache/abc.onnx", "width": 320},
             }
         )
@@ -39,24 +40,38 @@ class TestMigrateModels(unittest.TestCase):
                     "scene": "default",
                     "path": "/config/model_cache/abc.onnx",
                     "width": 320,
-                    "devices": ["edgetpu:pci:0"],
+                    "devices": ["openvino:CPU"],
                 }
             ],
         )
         self.assertNotIn("model", migrated)
 
-    def test_multiple_corals_become_multiple_devices(self):
+    def test_multiple_gpus_become_multiple_devices(self):
         migrated = migrate_models(
             {
                 "detectors": {
-                    "coral1": {"type": "edgetpu", "device": "pci:0"},
-                    "coral2": {"type": "edgetpu", "device": "pci:1"},
+                    "onnx1": {"type": "onnx", "device": "0"},
+                    "onnx2": {"type": "onnx", "device": "1"},
                 }
             }
         )
 
+        self.assertEqual(migrated["models"][0]["devices"], ["onnx:0", "onnx:1"])
+
+    def test_unknown_onnx_devices_run_on_the_best_hardware(self):
+        with self.assertLogs("frigate.util.config", level="WARNING"):
+            migrated = migrate_models(
+                {
+                    "detectors": {
+                        "gpu": {"type": "onnx", "device": "cuda"},
+                        "trt": {"type": "onnx", "device": "Tensorrt"},
+                        "first": {"type": "onnx", "device": 0},
+                    }
+                }
+            )
+
         self.assertEqual(
-            migrated["models"][0]["devices"], ["edgetpu:pci:0", "edgetpu:pci:1"]
+            migrated["models"][0]["devices"], ["onnx", "onnx:Tensorrt", "onnx:0"]
         )
 
     def test_several_detectors_on_one_device_stay_separate(self):
@@ -75,45 +90,21 @@ class TestMigrateModels(unittest.TestCase):
             migrated["models"][0]["devices"], ["openvino:GPU", "openvino:GPU"]
         )
 
-    def test_repeated_exclusive_devices_are_collapsed(self):
-        # two detectors both grabbing the first TPU was never really two TPUs
-        migrated = migrate_models(
-            {
-                "detectors": {
-                    "coral_0": {"type": "edgetpu", "device": "usb"},
-                    "coral_1": {"type": "edgetpu", "device": "usb"},
-                }
-            }
-        )
-
-        self.assertEqual(migrated["models"][0]["devices"], ["edgetpu:usb"])
-
     def test_detectors_that_named_the_device_field_differently(self):
         migrated = migrate_models(
             {
                 "detectors": {
-                    "rk": {"type": "rknn", "num_cores": 2},
+                    "cpu": {"type": "cpu", "num_threads": 2},
                 }
             }
         )
 
-        self.assertEqual(migrated["models"][0]["devices"], ["rknn:2"])
-
-    def test_empty_edgetpu_device_is_kept(self):
-        # an empty device selects a native Coral, which is not the same as
-        # letting the delegate pick
-        migrated = migrate_models(
-            {"detectors": {"coral": {"type": "edgetpu", "device": ""}}}
-        )
-
-        self.assertEqual(migrated["models"][0]["devices"], ["edgetpu:"])
+        self.assertEqual(migrated["models"][0]["devices"], ["cpu:2"])
 
     def test_model_path_overrides_the_model(self):
         migrated = migrate_models(
             {
-                "detectors": {
-                    "coral": {"type": "edgetpu", "model_path": "/custom.tflite"}
-                },
+                "detectors": {"cpu": {"type": "cpu", "model_path": "/custom.tflite"}},
                 "model": {"path": "/ignored.tflite", "width": 320},
             }
         )
@@ -145,19 +136,6 @@ class TestMigrateModels(unittest.TestCase):
         )
         self.assertTrue(any("request_timeout_ms" in message for message in logs.output))
 
-    def test_mixed_detector_types_are_logged(self):
-        with self.assertLogs("frigate.util.config", level=logging.ERROR) as logs:
-            migrate_models(
-                {
-                    "detectors": {
-                        "ov": {"type": "openvino", "device": "GPU"},
-                        "coral": {"type": "edgetpu", "device": "pci:0"},
-                    }
-                }
-            )
-
-        self.assertTrue(any("more than one type" in message for message in logs.output))
-
     def test_other_keys_are_untouched(self):
         migrated = migrate_models(
             {"mqtt": {"host": "mqtt"}, "detectors": {"cpu": {"type": "cpu"}}}
@@ -166,58 +144,87 @@ class TestMigrateModels(unittest.TestCase):
         self.assertEqual(migrated["mqtt"], {"host": "mqtt"})
 
 
-class TestMigrateRenamedDetectors(unittest.TestCase):
-    def test_a_hailo_detector_is_renamed(self):
-        migrated = migrate_models(
-            {"detectors": {"hailo": {"type": "hailo8l", "device": "PCIe"}}}
-        )
-
-        self.assertEqual(migrated["models"][0]["devices"], ["hailo:PCIe"])
-
-    def test_a_hailo_detector_without_a_device(self):
-        migrated = migrate_models({"detectors": {"hailo": {"type": "hailo8l"}}})
-
-        self.assertEqual(migrated["models"][0]["devices"], ["hailo"])
-
-    def test_two_hailo_detectors_stay_separate(self):
-        # the shareable lookup has to resolve through the renamed key
-        migrated = migrate_models(
+class TestMigrateOnnxDetectors(unittest.TestCase):
+    def test_cpu_and_openvino_devices_run_on_the_onnx_cpu(self):
+        migrated = migrate_onnx_detectors(
             {
-                "detectors": {
-                    "hailo1": {"type": "hailo8l", "device": "PCIe"},
-                    "hailo2": {"type": "hailo8l", "device": "PCIe"},
-                }
+                "models": [
+                    {"devices": ["cpu", "cpu:4", "openvino", "openvino:CPU"]},
+                    {"scene": "gpu", "path": "/m.onnx", "devices": ["onnx:0"]},
+                ]
             }
         )
 
-        self.assertEqual(migrated["models"][0]["devices"], ["hailo:PCIe", "hailo:PCIe"])
+        self.assertEqual(migrated["models"][0]["devices"], ["onnx:CPU"] * 4)
+        self.assertEqual(migrated["models"][1]["devices"], ["onnx:0"])
 
+    def test_openvino_gpu_is_logged_and_moved_to_the_cpu(self):
+        with self.assertLogs("frigate.util.config", level=logging.WARNING) as logs:
+            migrated = migrate_onnx_detectors(
+                {"models": [{"devices": ["openvino:GPU"]}]}
+            )
 
-class TestRenameHailoDetector(unittest.TestCase):
-    def test_a_renamed_detector_is_updated(self):
-        migrated = rename_hailo_detector(
-            {"models": [{"devices": ["hailo8l:PCIe", "hailo8l"]}]}
+        self.assertEqual(migrated["models"][0]["devices"], ["onnx:CPU"])
+        self.assertTrue(any("openvino:GPU" in message for message in logs.output))
+
+    def test_legacy_default_models_switch_to_the_new_default(self):
+        migrated = migrate_onnx_detectors(
+            {
+                "models": [
+                    {
+                        "devices": ["openvino:CPU"],
+                        "width": 300,
+                        "height": 300,
+                        "input_tensor": "nhwc",
+                        "input_pixel_format": "bgr",
+                        "path": "/openvino-model/ssdlite_mobilenet_v2.xml",
+                        "labelmap_path": "/openvino-model/coco_91cl_bkgr.txt",
+                        "labelmap": {7: "truck"},
+                    },
+                    {
+                        "scene": "thermal",
+                        "devices": ["cpu"],
+                        "path": "/cpu_model.tflite",
+                    },
+                ]
+            }
         )
 
-        self.assertEqual(migrated["models"][0]["devices"], ["hailo:PCIe", "hailo"])
-
-    def test_other_detectors_are_untouched(self):
-        migrated = rename_hailo_detector(
-            {"models": [{"devices": ["openvino:GPU", "cpu"]}]}
-        )
-
-        self.assertEqual(migrated["models"][0]["devices"], ["openvino:GPU", "cpu"])
-
-    def test_renaming_is_idempotent(self):
-        once = rename_hailo_detector({"models": [{"devices": ["hailo8l:PCIe"]}]})
-        twice = rename_hailo_detector(once)
-
-        self.assertEqual(twice["models"][0]["devices"], ["hailo:PCIe"])
-
-    def test_a_config_without_models_is_left_alone(self):
         self.assertEqual(
-            rename_hailo_detector({"mqtt": {"enabled": False}}),
-            {"mqtt": {"enabled": False}},
+            migrated["models"],
+            [
+                {"devices": ["onnx:CPU"], "labelmap": {7: "truck"}},
+                {"scene": "thermal", "devices": ["onnx:CPU"]},
+            ],
+        )
+
+    def test_custom_tflite_and_ir_models_are_kept_and_logged(self):
+        with self.assertLogs("frigate.util.config", level=logging.ERROR) as logs:
+            migrated = migrate_onnx_detectors(
+                {"models": [{"devices": ["cpu"], "path": "/config/custom.tflite"}]}
+            )
+
+        self.assertEqual(migrated["models"][0]["path"], "/config/custom.tflite")
+        self.assertTrue(any("only ONNX" in message for message in logs.output))
+
+
+class TestRemoveAnalytics(unittest.TestCase):
+    def test_the_analytics_key_is_dropped(self):
+        migrated = remove_analytics(
+            {"telemetry": {"analytics": False, "version_check": False}}
+        )
+
+        self.assertEqual(migrated["telemetry"], {"version_check": False})
+
+    def test_an_emptied_telemetry_section_is_dropped(self):
+        self.assertNotIn(
+            "telemetry", remove_analytics({"telemetry": {"analytics": True}})
+        )
+
+    def test_a_config_without_analytics_is_left_alone(self):
+        self.assertEqual(
+            remove_analytics({"telemetry": {"version_check": False}}),
+            {"telemetry": {"version_check": False}},
         )
 
 
@@ -291,7 +298,8 @@ class TestMigrateConfigFile(unittest.TestCase):
             f"version: {CURRENT_CONFIG_VERSION}\n"
         )
 
-        self.assertEqual(migrated["models"][0]["devices"], ["openvino:GPU"])
+        # openvino GPUs are no longer supported, so it runs on the CPU
+        self.assertEqual(migrated["models"][0]["devices"], ["onnx:CPU"])
         self.assertNotIn("detectors", migrated)
 
     def test_top_level_changes_survive_later_steps(self):
@@ -319,6 +327,43 @@ class TestMigrateConfigFile(unittest.TestCase):
             },
         )
 
+    def test_migrates_cpu_and_openvino_models_at_the_current_version(self):
+        migrated = self._migrate(
+            "mqtt:\n"
+            "  enabled: false\n"
+            "models:\n"
+            "  - devices:\n"
+            "      - openvino:CPU\n"
+            "    width: 300\n"
+            "    height: 300\n"
+            "    input_tensor: nhwc\n"
+            "    input_pixel_format: bgr\n"
+            "    path: /openvino-model/ssdlite_mobilenet_v2.xml\n"
+            "    labelmap_path: /openvino-model/coco_91cl_bkgr.txt\n"
+            "cameras: {}\n"
+            f"version: {CURRENT_CONFIG_VERSION}\n"
+        )
+
+        self.assertEqual(migrated["models"], [{"devices": ["onnx:CPU"]}])
+        self.assertTrue(
+            os.path.exists(os.path.join(self.temp_dir.name, "backup_config.yaml"))
+        )
+
+    def test_a_config_without_detectors_runs_onnx_on_the_cpu(self):
+        migrated = self._migrate(
+            "mqtt:\n"
+            "  enabled: false\n"
+            "model:\n"
+            "  width: 320\n"
+            "cameras: {}\n"
+            "version: 0.17-0\n"
+        )
+
+        # the width described the old default model
+        self.assertEqual(
+            migrated["models"], [{"scene": "default", "devices": ["onnx:CPU"]}]
+        )
+
     def test_a_migrated_config_is_left_alone(self):
         migrated = self._migrate(
             "mqtt:\n"
@@ -326,48 +371,30 @@ class TestMigrateConfigFile(unittest.TestCase):
             "models:\n"
             "  - scene: default\n"
             "    devices:\n"
-            "      - openvino:GPU\n"
+            "      - onnx:0\n"
             "cameras: {}\n"
             f"version: {CURRENT_CONFIG_VERSION}\n"
         )
 
         self.assertEqual(
-            migrated["models"], [{"scene": "default", "devices": ["openvino:GPU"]}]
+            migrated["models"], [{"scene": "default", "devices": ["onnx:0"]}]
         )
         self.assertFalse(
             os.path.exists(os.path.join(self.temp_dir.name, "backup_config.yaml"))
         )
 
-    def test_a_legacy_hailo_detector_lands_on_the_hailo_key(self):
-        # the detectors key is folded into models after the version chain has
-        # run, so the rename has to happen there too
+    def test_analytics_is_removed_at_the_current_version(self):
         migrated = self._migrate(
             "mqtt:\n"
             "  enabled: false\n"
-            "detectors:\n"
-            "  hailo:\n"
-            "    type: hailo8l\n"
-            "    device: PCIe\n"
-            "cameras: {}\n"
-            "version: 0.18-0\n"
-        )
-
-        self.assertEqual(migrated["models"][0]["devices"], ["hailo:PCIe"])
-        self.assertNotIn("detectors", migrated)
-
-    def test_a_hailo8l_device_is_renamed_at_the_current_version(self):
-        migrated = self._migrate(
-            "mqtt:\n"
-            "  enabled: false\n"
-            "models:\n"
-            "  - scene: default\n"
-            "    devices:\n"
-            "      - hailo8l:PCIe\n"
+            "telemetry:\n"
+            "  analytics: false\n"
+            "  version_check: false\n"
             "cameras: {}\n"
             f"version: {CURRENT_CONFIG_VERSION}\n"
         )
 
-        self.assertEqual(migrated["models"][0]["devices"], ["hailo:PCIe"])
+        self.assertEqual(migrated["telemetry"], {"version_check": False})
 
 
 if __name__ == "__main__":

@@ -69,7 +69,6 @@
     "detector": {
       "title": "감지기",
       "inferenceSpeed": "감지기 추론 속도",
-      "temperature": "감지기 온도",
       "cpuUsage": "감지기 CPU 사용량",
       "memoryUsage": "감지기 메모리 사용량",
       "cpuUsageInformation": "감지 모델과의 입출력 데이터를 준비하는 데 사용된 CPU 리소스입니다. GPU 또는 전용 가속기를 사용하더라도 추론 연산 자체의 사용량은 측정되지 않습니다."
@@ -104,11 +103,7 @@
           "label": "GPU 정보 닫기"
         }
       },
-      "npuUsage": "NPU 사용량",
-      "npuMemory": "NPU 메모리",
-      "gpuCompute": "GPU 연산 / 인코딩",
-      "gpuTemperature": "GPU 온도",
-      "npuTemperature": "NPU 온도"
+      "gpuTemperature": "GPU 온도"
     },
     "otherProcesses": {
       "title": "기타 프로세스",

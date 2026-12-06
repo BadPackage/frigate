@@ -207,8 +207,8 @@ test.describe("System — Health tab @medium", () => {
 
   const ACKNOWLEDGED_NOTICE = {
     ...EVENT_NOTICE,
-    id: "detector_stuck:coral",
-    params: { detector: "coral" },
+    id: "detector_stuck:onnx:0",
+    params: { detector: "onnx:0" },
     acknowledged_at: NOW - 60,
   };
   const MUTED_NOTICE = { ...ERROR_NOTICE, muted_at: NOW - 120 };
@@ -241,7 +241,7 @@ test.describe("System — Health tab @medium", () => {
     await frigateApp.page.keyboard.press("Escape");
 
     const acknowledged = frigateApp.page.getByTestId(
-      "health-problem-notice:detector_stuck:coral",
+      "health-problem-notice:detector_stuck:onnx:0",
     );
     await expect(acknowledged).toBeVisible({ timeout: 15_000 });
     await expect(acknowledged).toContainText("Acknowledged");
@@ -510,10 +510,10 @@ test.describe("System — Health hardware pane @medium", () => {
     frigateApp,
   }) => {
     await frigateApp.installDefaults({
-      config: { models: [{ scene: "default", devices: ["openvino:GPU"] }] },
+      config: { models: [{ scene: "default", devices: ["onnx:0"] }] },
       stats: {
         ...QUIET_STATS,
-        detectors: { "openvino:GPU": { inference_speed: 12.3 } },
+        detectors: { "onnx:0": { inference_speed: 12.3 } },
       },
     });
     await frigateApp.goto("/system#health");
@@ -527,7 +527,18 @@ test.describe("System — Health hardware pane @medium", () => {
     frigateApp,
   }) => {
     await frigateApp.installDefaults({
-      config: { models: [{ scene: "default", devices: ["hailo"] }] },
+      config: { models: [{ scene: "default", devices: ["onnx:0"] }] },
+      // only the CPU, so the GPU the model asks for isn't there
+      hardware: [
+        {
+          key: "cpu",
+          detector: "onnx",
+          name: "CPU",
+          units: [{ device: "onnx:CPU", label: "CPU" }],
+          count: 1,
+          unlimited: true,
+        },
+      ],
       stats: QUIET_STATS,
     });
     await frigateApp.goto("/system#health");
@@ -536,17 +547,17 @@ test.describe("System — Health hardware pane @medium", () => {
     await expect(row).toHaveAttribute("data-state", "error", {
       timeout: 15_000,
     });
-    await expect(row).toContainText("hailo was not found on this system");
+    await expect(row).toContainText("onnx:0 was not found on this system");
   });
 
   test("a generic device the probe cannot enumerate is judged by its runtime", async ({
     frigateApp,
   }) => {
     await frigateApp.installDefaults({
-      config: { models: [{ scene: "default", devices: ["openvino:AUTO"] }] },
+      config: { models: [{ scene: "default", devices: ["onnx:AUTO"] }] },
       stats: {
         ...QUIET_STATS,
-        detectors: { "openvino:AUTO": { inference_speed: 12 } },
+        detectors: { "onnx:AUTO": { inference_speed: 12 } },
       },
     });
     await frigateApp.goto("/system#health");
@@ -576,10 +587,10 @@ test.describe("System — Health hardware pane @medium", () => {
 
   test("detection row warns on slow inference", async ({ frigateApp }) => {
     await frigateApp.installDefaults({
-      config: { models: [{ scene: "default", devices: ["openvino:GPU"] }] },
+      config: { models: [{ scene: "default", devices: ["onnx:0"] }] },
       stats: {
         ...QUIET_STATS,
-        detectors: { "openvino:GPU": { inference_speed: 60 } },
+        detectors: { "onnx:0": { inference_speed: 60 } },
       },
     });
     await frigateApp.goto("/system#health");
@@ -672,8 +683,8 @@ test.describe("System — Health hardware pane @medium", () => {
   test("explicit GPU that loaded on CUDA is ok despite the probe", async ({
     frigateApp,
   }) => {
-    // the fixture probes an Intel GPU only; ONNX Runtime still puts a GPU
-    // request on CUDA when that image has it
+    // ONNX Runtime puts a GPU request on CUDA when that image has it, which
+    // the probed NVIDIA GPU confirms
     await frigateApp.installDefaults({
       config: { face_recognition: { enabled: true, device: "GPU" } },
       stats: {

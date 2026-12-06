@@ -1136,17 +1136,9 @@
                 "label": "Statistika AMD GPU",
                 "description": "Omogoči zbiranje statistike za AMD grafične procesorje, če so prisotni."
             },
-            "intel_gpu_stats": {
-                "label": "Statistika Intel GPU",
-                "description": "Omogoči zbiranje statistike za Intel grafične procesorje, če so prisotni."
-            },
             "network_bandwidth": {
                 "label": "Omrežna pasovna širina",
                 "description": "Omogoči spremljanje omrežne pasovne širine na proces za ffmpeg procese kamer in detektorje (zahteva posebna dovoljenja/capabilities)."
-            },
-            "intel_gpu_device": {
-                "label": "SR-IOV naprava",
-                "description": "Identifikator naprave, ki se uporablja pri obravnavi Intelovih GPU-jev kot SR-IOV za popravek GPU statistike."
             }
         },
         "version_check": {

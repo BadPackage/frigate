@@ -471,10 +471,6 @@
     "telemetry": {
         "label": "Telemetria",
         "stats": {
-            "intel_gpu_stats": {
-                "label": "Estadísticas GPU Intel",
-                "description": "Habilitar la recopilación de estadísticas de la GPU Intel si hay una GPU Intel presente."
-            },
             "network_bandwidth": {
                 "label": "Ancho de banda",
                 "description": "Habilita la monitorización del ancho de banda de red por proceso para procesos ffmpeg de cámaras y detectores (requiere capacidades)."
@@ -482,10 +478,6 @@
             "amd_gpu_stats": {
                 "label": "Estadísticas GPU Amd",
                 "description": "Habilitar la recopilación de estadísticas de la GPU AMD si hay una GPU AMD presente."
-            },
-            "intel_gpu_device": {
-                "description": "Dirección del bus PCI o ruta del dispositivo DRM (p. ej., /dev/dri/card1) usada para fijar las estadísticas de la GPU Intel a un dispositivo concreto cuando hay varios presentes.",
-                "label": "Dispositivo GPU Intel"
             },
             "label": "Estadísticas del sistema",
             "description": "Opciones para habilitar/deshabilitar la recopilación de distintas estadísticas del sistema y de la GPU."

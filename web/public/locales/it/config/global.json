@@ -1084,17 +1084,9 @@
                 "label": "Statistiche GPU AMD",
                 "description": "Abilita la raccolta delle statistiche della GPU AMD, se presente una GPU AMD."
             },
-            "intel_gpu_stats": {
-                "label": "Statistiche GPU Intel",
-                "description": "Abilita la raccolta delle statistiche della GPU Intel, se presente una GPU Intel."
-            },
             "network_bandwidth": {
                 "label": "Larghezza di banda di rete",
                 "description": "Abilita il monitoraggio della larghezza di banda di rete per singolo processo per i processi ffmpeg della telecamera e per i rilevatori (richiede capability specifiche)."
-            },
-            "intel_gpu_device": {
-                "label": "Dispositivo GPU Intel",
-                "description": "Indirizzo bus PCI o percorso del dispositivo DRM (es. /dev/dri/card1) utilizzato per associare le statistiche della GPU Intel a un dispositivo specifico quando ne sono presenti molteplici."
             }
         },
         "version_check": {

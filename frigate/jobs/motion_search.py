@@ -622,7 +622,7 @@ class MotionSearchRunner(threading.Thread):
         """
         frame_count = 0
 
-        def _gen() -> Generator[tuple[int, np.ndarray], None, None]:
+        def _gen() -> Generator[tuple[int, np.ndarray]]:
             nonlocal frame_count
             for i, frame in enumerate(frames):
                 frame_count = i + 1
@@ -639,9 +639,7 @@ class MotionSearchRunner(threading.Thread):
         )
         return results, frame_count
 
-    def _decode_vod(
-        self, vod_url: str, keyframes: bool
-    ) -> Generator[np.ndarray, None, None]:
+    def _decode_vod(self, vod_url: str, keyframes: bool) -> Generator[np.ndarray]:
         return iter_vod_frames(
             self.ffmpeg_path,
             vod_url,

@@ -1,5 +1,7 @@
 import unittest
 
+from pydantic import ValidationError
+
 from frigate.config import FrigateConfig
 from frigate.config.camera.ffmpeg import FFMPEG_INPUT_ARGS_DEFAULT
 from frigate.ffmpeg_presets import parse_preset_input
@@ -41,25 +43,28 @@ class TestFfmpegPresets(unittest.TestCase):
 
     def test_ffmpeg_hwaccel_preset(self):
         self.default_ffmpeg["cameras"]["back"]["ffmpeg"]["hwaccel_args"] = (
-            "preset-rpi-64-h264"
-        )
-        frigate_config = FrigateConfig(**self.default_ffmpeg)
-        assert "preset-rpi-64-h264" not in (
-            " ".join(frigate_config.cameras["back"].ffmpeg_cmds[0]["cmd"])
-        )
-        assert "-c:v:1 h264_v4l2m2m" in (
-            " ".join(frigate_config.cameras["back"].ffmpeg_cmds[0]["cmd"])
-        )
-
-    def test_ffmpeg_hwaccel_apple_preset_decodes_every_stream(self):
-        self.default_ffmpeg["cameras"]["back"]["ffmpeg"]["hwaccel_args"] = (
-            "preset-apple-silicon-h265"
+            "preset-vaapi"
         )
         frigate_config = FrigateConfig(**self.default_ffmpeg)
         cmd = " ".join(frigate_config.cameras["back"].ffmpeg_cmds[0]["cmd"])
-        assert "-c:v hevc_v4l2m2m" in cmd
-        assert "-c:v:1" not in cmd
-        assert "scale=1920:1080" in cmd
+        assert "preset-vaapi" not in cmd
+        assert "-hwaccel vaapi" in cmd
+        assert "scale_vaapi=w=1920:h=1080" in cmd
+
+    def test_removed_hwaccel_presets_are_rejected(self):
+        for preset in (
+            "preset-intel-qsv-h264",
+            "preset-rpi-64-h264",
+            "preset-jetson-h265",
+            "preset-rkmpp",
+        ):
+            with self.subTest(preset=preset):
+                self.default_ffmpeg["cameras"]["back"]["ffmpeg"]["hwaccel_args"] = (
+                    preset
+                )
+
+                with self.assertRaisesRegex(ValidationError, preset):
+                    FrigateConfig(**self.default_ffmpeg)
 
     def test_ffmpeg_hwaccel_not_preset(self):
         self.default_ffmpeg["cameras"]["back"]["ffmpeg"]["hwaccel_args"] = (

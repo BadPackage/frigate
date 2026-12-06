@@ -1,9 +1,9 @@
 /**
  * Detection models settings page tests -- HIGH tier.
  *
- * Covers picking hardware per model: exclusive units (Corals) are checkboxes
- * that can only be claimed by one model, unlimited hardware (a GPU) gets a
- * detector-count dropdown, and the whole models list saves in one PUT.
+ * Covers picking hardware per model: hardware with several units (GPUs) gets a
+ * checkbox per unit and a detector-count dropdown, and the whole models list
+ * saves in one PUT.
  */
 
 import { readFileSync } from "node:fs";
@@ -102,8 +102,8 @@ const openPage = async (frigateApp: {
 test.describe("Detection models settings @high", () => {
   test("renders a card per configured model", async ({ frigateApp }) => {
     await installRoutes(frigateApp.page, [
-      { scene: "default", devices: ["cpu"] },
-      { scene: "outdoor", devices: ["edgetpu:pci:0"] },
+      { scene: "default", devices: ["onnx:CPU"] },
+      { scene: "outdoor", devices: ["onnx:0"] },
     ]);
     await openPage(frigateApp);
 
@@ -114,7 +114,7 @@ test.describe("Detection models settings @high", () => {
 
   test("unlimited hardware offers a detector count", async ({ frigateApp }) => {
     await installRoutes(frigateApp.page, [
-      { scene: "default", devices: ["openvino:GPU.0"] },
+      { scene: "default", devices: ["onnx:0"] },
     ]);
     await openPage(frigateApp);
 
@@ -142,7 +142,7 @@ test.describe("Detection models settings @high", () => {
     frigateApp,
   }) => {
     await installRoutes(frigateApp.page, [
-      { scene: "default", devices: ["openvino:GPU.0", "openvino:GPU.0"] },
+      { scene: "default", devices: ["onnx:0", "onnx:0"] },
     ]);
     await openPage(frigateApp);
 
@@ -159,19 +159,17 @@ test.describe("Detection models settings @high", () => {
     ).not.toContainText("Recommended");
   });
 
-  test("exclusive hardware offers one checkbox per unit", async ({
+  test("multi-unit hardware offers one checkbox per unit", async ({
     frigateApp,
   }) => {
     await installRoutes(frigateApp.page, [
-      { scene: "default", devices: ["edgetpu:pci:0"] },
+      { scene: "default", devices: ["onnx:0"] },
     ]);
     await openPage(frigateApp);
 
+    await expect(frigateApp.page.locator("#models-0-onnx\\:0")).toBeChecked();
     await expect(
-      frigateApp.page.locator("#models-0-edgetpu\\:pci\\:0"),
-    ).toBeChecked();
-    await expect(
-      frigateApp.page.locator("#models-0-edgetpu\\:pci\\:1"),
+      frigateApp.page.locator("#models-0-onnx\\:1"),
     ).not.toBeChecked();
   });
 
@@ -179,15 +177,13 @@ test.describe("Detection models settings @high", () => {
     frigateApp,
   }) => {
     await installRoutes(frigateApp.page, [
-      { scene: "default", devices: ["edgetpu:pci"] },
+      { scene: "default", devices: ["onnx"] },
     ]);
     await openPage(frigateApp);
 
+    await expect(frigateApp.page.locator("#models-0-onnx\\:0")).toBeChecked();
     await expect(
-      frigateApp.page.locator("#models-0-edgetpu\\:pci\\:0"),
-    ).toBeChecked();
-    await expect(
-      frigateApp.page.locator("#models-0-edgetpu\\:pci\\:1"),
+      frigateApp.page.locator("#models-0-onnx\\:1"),
     ).not.toBeChecked();
   });
 
@@ -206,32 +202,17 @@ test.describe("Detection models settings @high", () => {
     );
   });
 
-  test("a unit claimed by another model cannot be picked", async ({
-    frigateApp,
-  }) => {
-    await installRoutes(frigateApp.page, [
-      { scene: "default", devices: ["edgetpu:pci:0"] },
-      { scene: "outdoor", devices: ["edgetpu:pci:1"] },
-    ]);
-    await openPage(frigateApp);
-
-    // the first card's checkbox for the unit the second model holds
-    await expect(
-      frigateApp.page.locator("#models-0-edgetpu\\:pci\\:1").first(),
-    ).toBeDisabled();
-  });
-
   test("shareable hardware another model uses can still be picked", async ({
     frigateApp,
   }) => {
     await installRoutes(frigateApp.page, [
-      { scene: "default", devices: ["openvino:GPU.0"] },
-      { scene: "outdoor", devices: ["openvino:GPU.1"] },
+      { scene: "default", devices: ["onnx:0"] },
+      { scene: "outdoor", devices: ["onnx:1"] },
     ]);
     await openPage(frigateApp);
 
     await expect(
-      frigateApp.page.locator("#models-0-openvino\\:GPU\\.1").first(),
+      frigateApp.page.locator("#models-0-onnx\\:1").first(),
     ).toBeEnabled();
     await expect(frigateApp.page.locator("#pageRoot")).not.toContainText(
       "used by outdoor",
@@ -242,7 +223,7 @@ test.describe("Detection models settings @high", () => {
     frigateApp,
   }) => {
     await installRoutes(frigateApp.page, [
-      { scene: "default", devices: ["cpu"] },
+      { scene: "default", devices: ["onnx:CPU"] },
     ]);
     await openPage(frigateApp);
 
@@ -267,12 +248,12 @@ test.describe("Detection models settings @high", () => {
     await installRoutes(frigateApp.page, [
       {
         scene: "default",
-        devices: ["openvino:GPU.0"],
+        devices: ["onnx:0"],
         path: "/config/model_cache/yolo.onnx",
       },
       {
         scene: "driveway",
-        devices: ["openvino:GPU.1"],
+        devices: ["onnx:1"],
         path: "/config/model_cache/other.onnx",
       },
     ]);
@@ -290,12 +271,12 @@ test.describe("Detection models settings @high", () => {
     ).toBeDisabled();
   });
 
-  test("two models without a path share the detector's default model", async ({
+  test("two models without a path share the default model", async ({
     frigateApp,
   }) => {
     await installRoutes(frigateApp.page, [
-      { scene: "default", devices: ["cpu"] },
-      { scene: "driveway", devices: ["cpu"] },
+      { scene: "default", devices: ["onnx:CPU"] },
+      { scene: "driveway", devices: ["onnx:CPU"] },
     ]);
     await openPage(frigateApp);
 
@@ -310,12 +291,12 @@ test.describe("Detection models settings @high", () => {
     await installRoutes(frigateApp.page, [
       {
         scene: "default",
-        devices: ["openvino:GPU.0"],
+        devices: ["onnx:0"],
         path: "/config/model_cache/yolo.onnx",
       },
       {
         scene: "driveway",
-        devices: ["openvino:GPU.1"],
+        devices: ["onnx:1"],
         path: "/config//model_cache/./tmp/../yolo.onnx",
       },
     ]);
@@ -326,35 +307,10 @@ test.describe("Detection models settings @high", () => {
     );
   });
 
-  test("one model file may run on different detectors", async ({
-    frigateApp,
-  }) => {
-    await installRoutes(frigateApp.page, [
-      {
-        scene: "default",
-        devices: ["openvino:GPU.0"],
-        path: "/config/model_cache/yolo.onnx",
-      },
-      {
-        scene: "driveway",
-        devices: ["onnx"],
-        path: "/config/model_cache/yolo.onnx",
-      },
-    ]);
-    await openPage(frigateApp);
-
-    await expect(frigateApp.page.locator("#pageRoot")).toContainText(
-      "driveway",
-    );
-    await expect(frigateApp.page.locator("#pageRoot")).not.toContainText(
-      "models use the same model file",
-    );
-  });
-
   test("two models cannot share a scene", async ({ frigateApp }) => {
     await installRoutes(frigateApp.page, [
-      { scene: "default", devices: ["cpu"] },
-      { scene: "thermal", devices: ["edgetpu:pci:0"] },
+      { scene: "default", devices: ["onnx:CPU"] },
+      { scene: "thermal", devices: ["onnx:0"] },
     ]);
     await openPage(frigateApp);
 
@@ -372,15 +328,15 @@ test.describe("Detection models settings @high", () => {
     frigateApp,
   }) => {
     await installRoutes(frigateApp.page, [
-      { scene: "default", devices: ["openvino:GPU.0", "openvino:GPU.0"] },
+      { scene: "default", devices: ["onnx:0", "onnx:0"] },
     ]);
     await openPage(frigateApp);
 
     await expect(frigateApp.page.locator("#pageRoot")).toContainText(
-      "Intel GPU (2) \u2022 3 cameras",
+      "NVIDIA GPU (2) \u2022 3 cameras",
     );
     await expect(frigateApp.page.locator("#pageRoot")).not.toContainText(
-      "openvino:GPU, openvino:GPU",
+      "onnx:0, onnx:0",
     );
   });
 
@@ -393,7 +349,7 @@ test.describe("Detection models settings @high", () => {
     await installRoutes(frigateApp.page, [
       {
         scene: "default",
-        devices: ["openvino:GPU.0", "openvino:GPU.0"],
+        devices: ["onnx:0", "onnx:0"],
         path: "/config/model_cache/abc123",
         width: 320,
         height: 320,
@@ -417,7 +373,7 @@ test.describe("Detection models settings @high", () => {
     frigateApp,
   }) => {
     await installRoutes(frigateApp.page, [
-      { scene: "default", devices: ["openvino:GPU.0"] },
+      { scene: "default", devices: ["onnx:0"] },
     ]);
     await openPage(frigateApp);
 
@@ -431,15 +387,13 @@ test.describe("Detection models settings @high", () => {
     await expect(root).toContainText("How many detection processes to run");
   });
 
-  test("per unit hardware explains why a claimed unit is unavailable", async ({
-    frigateApp,
-  }) => {
+  test("per unit hardware describes its units", async ({ frigateApp }) => {
     await installRoutes(frigateApp.page, [
-      { scene: "default", devices: ["edgetpu:pci:0"] },
+      { scene: "default", devices: ["onnx:0"] },
     ]);
     await openPage(frigateApp);
 
-    // the count dropdown is replaced by checkboxes, so it gets its own copy
+    // the unit checkboxes get their own copy
     await expect(frigateApp.page.locator("#pageRoot")).toContainText(
       "Each unit runs its own detection process",
     );
@@ -449,8 +403,8 @@ test.describe("Detection models settings @high", () => {
     // a camera that names no scene runs the default model, so deleting it would
     // leave those cameras with nothing to fall back to
     await installRoutes(frigateApp.page, [
-      { scene: "default", devices: ["cpu"] },
-      { scene: "outdoor", devices: ["edgetpu:pci:0"] },
+      { scene: "default", devices: ["onnx:CPU"] },
+      { scene: "outdoor", devices: ["onnx:0"] },
     ]);
     await openPage(frigateApp);
 
@@ -471,17 +425,17 @@ test.describe("Detection models settings @high", () => {
     // shareable hardware can report several addressable units; every one of
     // them must be reachable, not just the first
     const saves = await installRoutes(frigateApp.page, [
-      { scene: "default", devices: ["openvino:GPU.0"] },
+      { scene: "default", devices: ["onnx:0"] },
     ]);
     await openPage(frigateApp);
 
-    await frigateApp.page.locator("#models-0-openvino\\:GPU\\.1").click();
+    await frigateApp.page.locator("#models-0-onnx\\:1").click();
     await frigateApp.page.getByRole("button", { name: /^Save$/ }).click();
     await expect.poll(() => saves.length).toBeGreaterThan(0);
 
     expect(saves.at(-1)?.config_data?.models?.[0].devices).toEqual([
-      "openvino:GPU.0",
-      "openvino:GPU.1",
+      "onnx:0",
+      "onnx:1",
     ]);
   });
 
@@ -489,7 +443,7 @@ test.describe("Detection models settings @high", () => {
     frigateApp,
   }) => {
     const saves = await installRoutes(frigateApp.page, [
-      { scene: "default", devices: ["openvino:GPU.0", "openvino:GPU.1"] },
+      { scene: "default", devices: ["onnx:0", "onnx:1"] },
     ]);
     await openPage(frigateApp);
 
@@ -501,10 +455,10 @@ test.describe("Detection models settings @high", () => {
     await expect.poll(() => saves.length).toBeGreaterThan(0);
 
     expect(saves.at(-1)?.config_data?.models?.[0].devices).toEqual([
-      "openvino:GPU.0",
-      "openvino:GPU.1",
-      "openvino:GPU.0",
-      "openvino:GPU.1",
+      "onnx:0",
+      "onnx:1",
+      "onnx:0",
+      "onnx:1",
     ]);
   });
 
@@ -512,17 +466,17 @@ test.describe("Detection models settings @high", () => {
     frigateApp,
   }) => {
     const saves = await installRoutes(frigateApp.page, [
-      { scene: "default", devices: ["edgetpu:pci:0"] },
+      { scene: "default", devices: ["onnx:0"] },
     ]);
     await openPage(frigateApp);
 
-    await frigateApp.page.locator("#models-0-edgetpu\\:pci\\:1").click();
+    await frigateApp.page.locator("#models-0-onnx\\:1").click();
     await frigateApp.page.getByRole("button", { name: /^Save$/ }).click();
 
     await expect.poll(() => saves.length).toBeGreaterThan(0);
 
     const models = saves.at(-1)?.config_data?.models;
     expect(models).toHaveLength(1);
-    expect(models?.[0].devices).toEqual(["edgetpu:pci:0", "edgetpu:pci:1"]);
+    expect(models?.[0].devices).toEqual(["onnx:0", "onnx:1"]);
   });
 });

@@ -29,7 +29,7 @@ export function hardwareForDevices(
 /**
  * The unit device string a configured device refers to.
  *
- * A config may leave the index off, such as "edgetpu:usb", which the detector
+ * A config may leave the index off, such as "onnx" for "onnx:0", which the detector
  * resolves to the first unit of that kind.
  */
 export function resolveUnitDevice(
@@ -52,7 +52,7 @@ export function resolveUnitDevice(
  * A short summary of the hardware a model runs on.
  *
  * Repeating a device is how extra inference processes are configured, so the
- * raw list reads as "openvino:NPU, openvino:NPU". Collapse it to a name and a
+ * raw list reads as "onnx:0, onnx:0". Collapse it to a name and a
  * count instead.
  */
 export function summarizeDevices(

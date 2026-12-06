@@ -147,12 +147,12 @@ def run_ffmpeg_with_progress(
     if stdin_payload is not None and proc.stdin is not None:
         try:
             proc.stdin.write(stdin_payload)
-        except (BrokenPipeError, OSError):
+        except BrokenPipeError, OSError:
             pass
         finally:
             try:
                 proc.stdin.close()
-            except (BrokenPipeError, OSError):
+            except BrokenPipeError, OSError:
                 pass
 
     captured: list[str] = []
@@ -168,7 +168,7 @@ def run_ffmpeg_with_progress(
                         continue
                     try:
                         out_time_us = int(line.split("=", 1)[1])
-                    except (ValueError, IndexError):
+                    except ValueError, IndexError:
                         continue
                     if out_time_us < 0:
                         continue

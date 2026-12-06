@@ -45,8 +45,12 @@ def _row_with_landmarks(landmarks, x=0.0, y=0.0, w=30.0, h=30.0):
     return np.array([x, y, w, h, *flat, 0.9], dtype=np.float32)
 
 
-def _detector(rows=None, lbf_points=None) -> FaceDetector:
-    """Build a detector with stubbed models, bypassing model downloads."""
+def _detector(rows=None, lbf_points=None, lbf_shape=(1, 68, 2)) -> FaceDetector:
+    """Build a detector with stubbed models, bypassing model downloads.
+
+    lbf_shape is the per face array shape FacemarkLBF fit() returns, which is
+    (1, 68, 2) on OpenCV 4 and (68, 1, 2) on OpenCV 5.
+    """
     detector = FaceDetector.__new__(FaceDetector)
     detector.lock = threading.Lock()
     detector.detector = MagicMock()
@@ -61,7 +65,7 @@ def _detector(rows=None, lbf_points=None) -> FaceDetector:
         detector.landmark_detector = MagicMock()
         detector.landmark_detector.fit.return_value = (
             True,
-            [np.array([lbf_points], dtype=np.float32)],
+            (np.asarray(lbf_points, dtype=np.float32).reshape(lbf_shape),),
         )
 
     return detector
@@ -153,6 +157,21 @@ class TestLandmarkSelection(unittest.TestCase):
         result = detector.get_face_landmarks(np.zeros((30, 27, 3), np.uint8))
 
         # the 68 point model maps to eyes, nose tip, then mouth corners
+        self.assertEqual(
+            result,
+            ((10.0, 20.0), (30.0, 20.0), (20.0, 30.0), (12.0, 40.0), (28.0, 40.0)),
+        )
+
+    def test_opencv5_landmark_model_shape_is_supported(self):
+        # OpenCV 5 returns (68, 1, 2) per face, which used to raise IndexError
+        detector = _detector(
+            [_row_with_landmarks(BROKEN_LANDMARKS)],
+            self._lbf_points(),
+            lbf_shape=(68, 1, 2),
+        )
+
+        result = detector.get_face_landmarks(np.zeros((30, 27, 3), np.uint8))
+
         self.assertEqual(
             result,
             ((10.0, 20.0), (30.0, 20.0), (20.0, 30.0), (12.0, 40.0), (28.0, 40.0)),

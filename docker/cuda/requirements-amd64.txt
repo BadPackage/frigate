@@ -1,0 +1,12 @@
+# Nvidia ONNX Runtime GPU support, CUDA 13
+--extra-index-url 'https://pypi.nvidia.com'
+onnxruntime-gpu==1.32.*; platform_machine == 'x86_64'
+# The CUDA 13 libraries the CUDA execution provider and cuDNN load, listed
+# instead of onnxruntime-gpu's [cuda,cudnn] extras, which also pull in cuFFT
+# that nothing in the image uses. cuBLAS comes in with cuDNN. NVRTC is loaded
+# on demand by cuDNN and cuBLASLt to compile kernels at runtime.
+nvidia-cuda-runtime~=13.0; platform_machine == 'x86_64'
+nvidia-cuda-nvrtc~=13.0; platform_machine == 'x86_64'
+nvidia-cublas~=13.0; platform_machine == 'x86_64'
+nvidia-curand~=10.0; platform_machine == 'x86_64'
+nvidia-cudnn-cu13~=9.0; platform_machine == 'x86_64'

@@ -10,7 +10,7 @@ import types
 import unittest
 from unittest.mock import MagicMock, patch
 
-import requests
+import httpx
 
 from frigate.api.auth import deny_response_for_go2rtc_stream
 from frigate.config import FrigateConfig
@@ -67,14 +67,14 @@ class TestDenyResponseForGo2rtcStream(unittest.TestCase):
 
         # go2rtc is not running in tests; individual tests override this
         get_patch = patch(
-            "frigate.api.auth.requests.get",
-            side_effect=requests.ConnectionError("go2rtc unavailable"),
+            "frigate.api.auth.httpx.get",
+            side_effect=httpx.ConnectError("go2rtc unavailable"),
         )
         self.mock_get = get_patch.start()
         self.addCleanup(get_patch.stop)
 
     def _go2rtc_streams(self, *names: str) -> None:
-        response = MagicMock(ok=True)
+        response = MagicMock(is_error=False)
         response.json.return_value = {name: {} for name in names}
         self.mock_get.side_effect = None
         self.mock_get.return_value = response
@@ -261,7 +261,7 @@ class TestDenyResponseForGo2rtcStream(unittest.TestCase):
 
     def test_go2rtc_error_fails_closed(self):
         self.mock_get.side_effect = None
-        self.mock_get.return_value = MagicMock(ok=False)
+        self.mock_get.return_value = MagicMock(is_error=True)
         self.assertEqual(
             self._deny("http://host/live/mse/api/ws?src=wizard_test", "admin"), 403
         )

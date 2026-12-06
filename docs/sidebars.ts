@@ -130,7 +130,6 @@ const sidebars: SidebarsConfig = {
         label: "Advanced Configuration",
         items: [
           "configuration/advanced/system",
-          "configuration/advanced/analytics",
           "configuration/advanced/reference",
           {
             type: "link",
@@ -173,7 +172,7 @@ const sidebars: SidebarsConfig = {
           title: "Troubleshooting Hardware",
           description: "Troubleshooting Problems with Hardware",
         },
-        items: ["troubleshooting/gpu", "troubleshooting/edgetpu"],
+        items: ["troubleshooting/gpu"],
       },
       {
         type: "category",
@@ -186,10 +185,7 @@ const sidebars: SidebarsConfig = {
         items: ["troubleshooting/cpu", "troubleshooting/memory"],
       },
     ],
-    Development: [
-      "development/contributing",
-      "development/contributing-boards",
-    ],
+    Development: ["development/contributing"],
   },
 };
 

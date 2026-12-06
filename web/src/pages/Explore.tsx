@@ -332,8 +332,8 @@ export default function Explore() {
   // Tokenizer state
   const { payload: textTokenizerState } = useModelState(
     modelVersion === "jinav1"
-      ? "jinaai/jina-clip-v1-tokenizer"
-      : "jinaai/jina-clip-v2-tokenizer",
+      ? "jinaai/jina-clip-v1-tokenizer.json"
+      : "jinaai/jina-clip-v2-tokenizer.json",
   );
 
   // Vision model state (same as text model for jinav2)

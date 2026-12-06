@@ -43,11 +43,7 @@
       "gpuDecoder": "Dekoder GPU",
       "gpuMemory": "Pamięć GPU",
       "gpuUsage": "Użycie GPU",
-      "npuUsage": "Użycie NPU",
-      "npuMemory": "Pamięć NPU",
-      "gpuCompute": "Obliczenia GPU / Kodowanie",
-      "gpuTemperature": "Temperatura GPU",
-      "npuTemperature": "Temperatura NPU"
+      "gpuTemperature": "Temperatura GPU"
     },
     "title": "Ogólne",
     "detector": {
@@ -55,7 +51,6 @@
       "inferenceSpeed": "Szybkość wnioskowania detektora",
       "cpuUsage": "Użycie CPU przez detektor",
       "memoryUsage": "Użycie pamięci przez detektor",
-      "temperature": "Temperatura detektora",
       "cpuUsageInformation": "Procesor został użyty w przygotowaniu wejścia i obsłudze danych do i z modeli wykrywających. Ta wartość nie mierzy czasu wnioskowania, nawet jeśli został użyty akcelerator lub GPU."
     },
     "otherProcesses": {

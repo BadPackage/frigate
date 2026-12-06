@@ -2,6 +2,7 @@ from enum import Enum
 
 from pydantic import Field, field_validator
 
+from frigate.ffmpeg_presets import validate_hwaccel_preset
 from frigate.util.config import is_valid_ffmpeg_path, resolve_ffmpeg_path
 from frigate.util.env import EnvString
 
@@ -62,7 +63,7 @@ class FfmpegConfig(FrigateBaseModel):
     path: str = Field(
         default="default",
         title="FFmpeg path",
-        description='Path to the FFmpeg binary to use or a version alias ("7.0" or "8.0").',
+        description='Path to the FFmpeg binary to use or a version alias ("9.1").',
     )
     global_args: str | list[str] = Field(
         default=FFMPEG_GLOBAL_ARGS_DEFAULT,
@@ -100,6 +101,11 @@ class FfmpegConfig(FrigateBaseModel):
         title="GPU index",
         description="Default GPU index used for hardware acceleration if available.",
     )
+
+    @field_validator("hwaccel_args")
+    @classmethod
+    def validate_hwaccel_args(cls, v: str | list[str]) -> str | list[str]:
+        return validate_hwaccel_preset(v)
 
     @field_validator("path")
     @classmethod
@@ -151,6 +157,11 @@ class CameraInput(FrigateBaseModel):
         title="Input arguments",
         description="Input arguments specific to this stream.",
     )
+
+    @field_validator("hwaccel_args")
+    @classmethod
+    def validate_hwaccel_args(cls, v: str | list[str]) -> str | list[str]:
+        return validate_hwaccel_preset(v)
 
 
 class CameraFfmpegConfig(FfmpegConfig):

@@ -4,7 +4,7 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 
-import requests
+import httpx
 
 from frigate.comms.inter_process import InterProcessRequestor
 from frigate.const import UPDATE_MODEL_STATE
@@ -14,9 +14,9 @@ from frigate.util.file import FileLock
 
 logger = logging.getLogger(__name__)
 
-# (connect, read) seconds. The read timeout bounds each socket read rather than
-# the whole download, so large models still finish.
-DOWNLOAD_TIMEOUT = (15, 60)
+# 15 seconds to connect and 60 for everything else. The read timeout bounds
+# each socket read rather than the whole download, so large models still finish.
+DOWNLOAD_TIMEOUT = httpx.Timeout(60, connect=15)
 
 # target path -> first line of the last download error for it; every existing
 # download function swallows its exceptions, so this is how the downloader
@@ -132,12 +132,12 @@ class ModelDownloader:
             logger.info(f"Downloading model file from: {url}")
 
         try:
-            with requests.get(
-                url, stream=True, allow_redirects=True, timeout=DOWNLOAD_TIMEOUT
+            with httpx.stream(
+                "GET", url, follow_redirects=True, timeout=DOWNLOAD_TIMEOUT
             ) as r:
                 r.raise_for_status()
                 with open(temporary_filename, "wb") as f:
-                    for chunk in r.iter_content(chunk_size=8192):
+                    for chunk in r.iter_bytes(chunk_size=8192):
                         f.write(chunk)
 
             temporary_filename.rename(save_path)

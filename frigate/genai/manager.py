@@ -59,7 +59,7 @@ class GenAIClientManager:
             for role in genai_cfg.roles:
                 self._role_map[role] = name
 
-    def _get_client(self, name: str) -> "GenAIClient | None":
+    def _get_client(self, name: str) -> GenAIClient | None:
         """Return the client for *name*, creating it on first access."""
         if name in self._clients:
             client = self._clients[name]
@@ -93,25 +93,25 @@ class GenAIClientManager:
         return client
 
     @property
-    def chat_client(self) -> "GenAIClient | None":
+    def chat_client(self) -> GenAIClient | None:
         """Client configured for the chat role (e.g. chat with function calling)."""
         name = self._role_map.get(GenAIRoleEnum.chat)
         return self._get_client(name) if name else None
 
     @property
-    def description_client(self) -> "GenAIClient | None":
+    def description_client(self) -> GenAIClient | None:
         """Client configured for the descriptions role (e.g. review descriptions, object descriptions)."""
         name = self._role_map.get(GenAIRoleEnum.descriptions)
         return self._get_client(name) if name else None
 
     @property
-    def embeddings_client(self) -> "GenAIClient | None":
+    def embeddings_client(self) -> GenAIClient | None:
         """Client configured for the embeddings role."""
         name = self._role_map.get(GenAIRoleEnum.embeddings)
         return self._get_client(name) if name else None
 
     @property
-    def transcribe_client(self) -> "GenAIClient | None":
+    def transcribe_client(self) -> GenAIClient | None:
         """Client configured for the transcribe role."""
         name = self._role_map.get(GenAIRoleEnum.transcribe)
         return self._get_client(name) if name else None

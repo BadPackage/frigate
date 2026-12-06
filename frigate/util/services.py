@@ -2,7 +2,6 @@
 
 import asyncio
 import contextlib
-import glob
 import json
 import logging
 import os
@@ -11,20 +10,17 @@ import resource
 import shutil
 import signal
 import subprocess as sp
-import time
 import traceback
 from datetime import datetime
 from enum import Enum
 from typing import Any
 
 import cv2
+import httpx
 import psutil
-import py3nvml.py3nvml as nvml
-import requests
+import pynvml as nvml
 
 from frigate.const import (
-    DRIVER_AMD,
-    DRIVER_ENV_VAR,
     FFMPEG_HWACCEL_NVIDIA,
     FFMPEG_HWACCEL_VAAPI,
     SHM_FRAMES_VAR,
@@ -133,7 +129,7 @@ def get_cpu_stats() -> dict[str, dict]:
         "mem": str(system_mem.percent),
     }
 
-    keywords = ["ffmpeg", "go2rtc", "frigate.", "python3"]
+    keywords = ["ffmpeg", "go2rtc", "frigate.", "frigate-detector", "python3"]
     for process in psutil.process_iter(["pid", "name", "cpu_percent", "cmdline"]):
         pid = str(process.info["pid"])
         try:
@@ -244,29 +240,10 @@ def get_bandwidth_stats(config) -> dict[str, dict]:
                     usages[process[len(process) - 2]] = {
                         "bandwidth": round(float(stats[1]) + float(stats[2]), 1),
                     }
-            except (IndexError, ValueError):
+            except IndexError, ValueError:
                 continue
 
     return usages
-
-
-def is_vaapi_amd_driver() -> bool:
-    # Use the explicitly configured driver, if available
-    driver = os.environ.get(DRIVER_ENV_VAR)
-    if driver:
-        return driver == DRIVER_AMD
-
-    # Otherwise, ask vainfo what is has autodetected
-    p = vainfo_hwaccel()
-
-    if p.returncode != 0:
-        logger.error(f"Unable to poll vainfo: {p.stderr}")
-        return False
-    else:
-        output = p.stdout.decode("unicode_escape").split("\n")
-
-        # VA Info will print out the friendly name of the driver
-        return any(" for AMD " in line for line in output)
 
 
 def get_amd_gpu_stats() -> dict[str, str] | None:
@@ -295,53 +272,9 @@ def get_amd_gpu_stats() -> dict[str, str] | None:
         return results
 
 
-_INTEL_FDINFO_SAMPLE_SECONDS = 1.0
-
-# Engines we track. Render/3D and Compute are pooled into "compute"; Video and
-# VideoEnhance into "dec" (VideoEnhance is the post-process engine that handles
-# VAAPI scaling/deinterlace/CSC, e.g. ffmpeg `-vf scale_vaapi=...`). The Copy
-# (DMA blitter) engine is intentionally ignored — it represents transparent
-# memory transfers, not user-visible GPU work.
-# i915 fdinfo keys (cumulative ns) → logical engine name.
-_I915_ENGINE_KEYS = {
-    "drm-engine-render": "render",
-    "drm-engine-video": "video",
-    "drm-engine-video-enhance": "video-enhance",
-    "drm-engine-compute": "compute",
-}
-# Xe fdinfo suffixes (cumulative cycles, paired with drm-total-cycles-*).
-_XE_ENGINE_KEYS = {
-    "rcs": "render",
-    "vcs": "video",
-    "vecs": "video-enhance",
-    "ccs": "compute",
-}
-_INTEL_DRM_DRIVERS = ("i915", "xe")
 _PCI_ADDRESS_RE = re.compile(
     r"^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]$"
 )
-
-
-def _resolve_intel_gpu_pdev(device: str | None) -> str | None:
-    """Map a configured GPU hint (/dev/dri/card1, renderD128, or a PCI bus
-    address) to its drm-pdev string so we can filter fdinfo entries to that
-    device. Returns None when no hint is supplied or it cannot be resolved."""
-    if not device:
-        return None
-
-    if _PCI_ADDRESS_RE.match(device):
-        return device
-
-    name = os.path.basename(device.rstrip("/"))
-    try:
-        pdev = os.path.basename(os.path.realpath(f"/sys/class/drm/{name}/device"))
-    except OSError:
-        return None
-
-    # realpath does not raise on a nonexistent node; it returns the input
-    # path unchanged, so validate the result actually looks like a PCI
-    # address before trusting it.
-    return pdev if _PCI_ADDRESS_RE.match(pdev) else None
 
 
 def enumerate_drm_devices() -> dict[str, str]:
@@ -350,7 +283,7 @@ def enumerate_drm_devices() -> dict[str, str]:
     Reads /sys/class/drm, which reflects every GPU on the host even when only
     some render nodes are mapped into the container, so device presence can be
     verified without /dev access. Returns {pdev: driver}, e.g.
-    {"0000:00:02.0": "i915"}.
+    {"0000:03:00.0": "amdgpu"}.
     """
     devices: dict[str, str] = {}
 
@@ -374,601 +307,6 @@ def enumerate_drm_devices() -> dict[str, str]:
         devices[pdev] = driver
 
     return devices
-
-
-def _read_intel_drm_fdinfo(target_pdev: str | None) -> dict | None:
-    """Snapshot DRM fdinfo for every Intel client visible in /proc.
-
-    Returns a dict keyed by (pdev, drm-client-id, pid) so the same context
-    seen via multiple file descriptors on a single process collapses to one
-    entry. Clients whose fdinfo carries no engine counters are still included
-    with an empty "engines" dict so the caller can distinguish "clients exist
-    but the kernel publishes no busyness" from "no clients at all". Returns
-    None when /proc itself cannot be scanned, which is a different failure
-    than a scan that finds nothing.
-    """
-    snapshot: dict = {}
-
-    try:
-        proc_entries = os.listdir("/proc")
-    except OSError:
-        return None
-
-    for entry in proc_entries:
-        if not entry.isdigit():
-            continue
-
-        fdinfo_dir = f"/proc/{entry}/fdinfo"
-        try:
-            fds = os.listdir(fdinfo_dir)
-        except (FileNotFoundError, PermissionError, NotADirectoryError, OSError):
-            continue
-
-        for fd in fds:
-            try:
-                with open(f"{fdinfo_dir}/{fd}") as f:
-                    content = f.read()
-            except (FileNotFoundError, PermissionError, OSError):
-                continue
-
-            if "drm-driver" not in content:
-                continue
-
-            fields: dict[str, str] = {}
-            for line in content.splitlines():
-                key, sep, value = line.partition(":")
-                if sep:
-                    fields[key.strip()] = value.strip()
-
-            driver = fields.get("drm-driver")
-            if driver not in ("i915", "xe"):
-                continue
-
-            pdev = fields.get("drm-pdev", "")
-            if target_pdev and pdev != target_pdev:
-                continue
-
-            client_id = fields.get("drm-client-id")
-            if not client_id:
-                continue
-
-            key = (pdev, client_id, entry)
-            if key in snapshot:
-                continue
-
-            engines: dict[str, tuple[int, int, int]] = {}
-
-            if driver == "i915":
-                for fkey, engine in _I915_ENGINE_KEYS.items():
-                    raw = fields.get(fkey)
-                    if not raw:
-                        continue
-                    try:
-                        engines[engine] = (int(raw.split()[0]), 0, 1)
-                    except (ValueError, IndexError):
-                        continue
-            else:
-                for suffix, engine in _XE_ENGINE_KEYS.items():
-                    busy_raw = fields.get(f"drm-cycles-{suffix}")
-                    total_raw = fields.get(f"drm-total-cycles-{suffix}")
-
-                    if not (busy_raw and total_raw):
-                        continue
-
-                    # drm-cycles-* is summed across every instance of the engine
-                    # class while drm-total-cycles-* tracks a single instance, so
-                    # busy/total scales up to the capacity (e.g. Battlemage
-                    # reports 2 for vcs/vecs). Capture it to divide back out;
-                    # absent means a single engine, so default to 1.
-                    capacity_raw = fields.get(f"drm-engine-capacity-{suffix}")
-
-                    try:
-                        capacity = int(capacity_raw.split()[0]) if capacity_raw else 1
-                    except (ValueError, IndexError):
-                        capacity = 1
-
-                    try:
-                        engines[engine] = (
-                            int(busy_raw.split()[0]),
-                            int(total_raw.split()[0]),
-                            max(1, capacity),
-                        )
-                    except (ValueError, IndexError):
-                        continue
-
-            snapshot[key] = {"driver": driver, "pid": entry, "engines": engines}
-
-    return snapshot
-
-
-def _idle_intel_gpu_stats(
-    target_pdev: str | None, intel_pdevs: dict[str, str]
-) -> dict[str, dict[str, Any]]:
-    """Build a 0% reading for the configured (or every) Intel GPU.
-
-    Used when the device is confirmed present but no DRM client is currently
-    attached, e.g. while camera processes are restarting. That is an idle
-    state, not a collection failure, so it must produce a valid reading:
-    returning None would latch the hwaccel error cooldown and blank GPU stats
-    for an hour over a momentary gap.
-    """
-    from frigate.stats.intel_gpu_info import intel_gpu_name_resolver
-
-    names = intel_gpu_name_resolver.get_names()
-    pdevs = [target_pdev] if target_pdev else sorted(intel_pdevs)
-
-    return {
-        pdev: {
-            "name": names.get(pdev) or "Intel iGPU",
-            "vendor": "intel",
-            "gpu": "0.0%",
-            "mem": "-%",
-            "compute": "0.0%",
-            "dec": "0.0%",
-        }
-        for pdev in pdevs
-    }
-
-
-def get_intel_gpu_stats(
-    intel_gpu_device: str | None,
-) -> dict[str, dict[str, Any]] | None:
-    """Get stats by reading DRM fdinfo files, bucketed per-pdev.
-
-    Each DRM client FD exposes monotonic per-engine busy counters via
-    /proc/<pid>/fdinfo/<fd>. For i915 this requires kernel 6.5 or newer:
-    earlier kernels omit the per-engine counters whenever GuC submission is
-    active, which is the default on 12th gen and newer. i915 never exposes
-    them on GPUs older than Broadwell (Gen8). Xe has exposed them since its
-    first release. We sample twice and divide busy-time deltas by
-    wall-clock to derive utilization. Render/3D and Compute are pooled into
-    "compute"; Video and VideoEnhance into "dec". Overall "gpu" is the sum of
-    those pools (clamped to 100%).
-
-    The return value is keyed by the GPU's drm-pdev string so multiple Intel
-    GPUs in the same system are reported separately. Each entry carries a
-    "name" populated from OpenVINO (falling back to the pdev) so callers can
-    surface a real device name in the UI.
-
-    A device that exists but has no attached DRM clients reports an idle 0%
-    reading. None is returned only for durable failures (no Intel GPU, a bad
-    intel_gpu_device config, unreadable /proc, or a kernel that publishes no
-    counters), each of which logs a distinct warning, and the caller latches
-    it against retries for an hour.
-    """
-    from frigate.stats.intel_gpu_info import intel_gpu_name_resolver
-
-    target_pdev = _resolve_intel_gpu_pdev(intel_gpu_device)
-    if intel_gpu_device and not target_pdev:
-        logger.warning(
-            "Unable to collect Intel GPU stats: configured intel_gpu_device %s "
-            "does not exist or could not be resolved to a PCI device",
-            intel_gpu_device,
-        )
-        return None
-
-    drm_devices = enumerate_drm_devices()
-    intel_pdevs = {
-        pdev: driver
-        for pdev, driver in drm_devices.items()
-        if driver in _INTEL_DRM_DRIVERS
-    }
-
-    if not intel_pdevs:
-        logger.warning(
-            "Unable to collect Intel GPU stats: no Intel GPU (i915/xe) found in "
-            "/sys/class/drm. Check that the driver is loaded on the host"
-        )
-        return None
-
-    if target_pdev and target_pdev not in intel_pdevs:
-        logger.warning(
-            "Unable to collect Intel GPU stats: configured intel_gpu_device %s "
-            "resolved to %s (driver: %s), which is not an Intel GPU",
-            intel_gpu_device,
-            target_pdev,
-            drm_devices.get(target_pdev, "unknown"),
-        )
-        return None
-
-    snapshot_a = _read_intel_drm_fdinfo(target_pdev)
-    if snapshot_a is None:
-        logger.warning("Unable to collect Intel GPU stats: /proc could not be read")
-        return None
-
-    if not snapshot_a:
-        # No process currently holds the GPU open, e.g. while camera processes
-        # are restarting. The device is confirmed present, so report idle
-        # rather than an error; the next stats cycle re-samples normally.
-        logger.debug("No active DRM clients for Intel GPU, reporting idle")
-        return _idle_intel_gpu_stats(target_pdev, intel_pdevs)
-
-    if not any(client["engines"] for client in snapshot_a.values()):
-        # Clients exist but the kernel published no busyness for them, so
-        # there is nothing to sample and a second snapshot would not help.
-        # i915 suppresses per-client engine counters while GuC submission is
-        # active on kernels older than 6.5 (kernel commit 1324680a80eb lifted
-        # this), which covers stock Debian 12 and Ubuntu 22.04 on 12th gen
-        # and newer. It never publishes them for pre-Broadwell GPUs.
-        logger.warning(
-            "Unable to collect Intel GPU stats: found %d DRM client(s) for %s but "
-            "the kernel reports no usage for them. GPUs older than Broadwell "
-            "(5th gen) are not supported. 12th gen and newer need kernel 6.5+",
-            len(snapshot_a),
-            "/".join(sorted({client["driver"] for client in snapshot_a.values()})),
-        )
-        return None
-
-    start = time.monotonic()
-    time.sleep(_INTEL_FDINFO_SAMPLE_SECONDS)
-    elapsed_ns = (time.monotonic() - start) * 1e9
-
-    snapshot_b = _read_intel_drm_fdinfo(target_pdev)
-    if snapshot_b is None:
-        logger.warning("Unable to collect Intel GPU stats: /proc could not be read")
-        return None
-
-    if not snapshot_b or elapsed_ns <= 0:
-        # Every client disappeared during the sample window; transient by
-        # definition, so report idle instead of latching an error.
-        logger.debug(
-            "No DRM clients persisted across Intel GPU samples, reporting idle"
-        )
-        return _idle_intel_gpu_stats(target_pdev, intel_pdevs)
-
-    def _new_engine_pct() -> dict[str, float]:
-        return {"render": 0.0, "video": 0.0, "video-enhance": 0.0, "compute": 0.0}
-
-    per_pdev_engine_pct: dict[str, dict[str, float]] = {}
-    per_pdev_pid_pct: dict[str, dict[str, float]] = {}
-
-    for key, data_b in snapshot_b.items():
-        data_a = snapshot_a.get(key)
-        if not data_a or data_a["driver"] != data_b["driver"]:
-            continue
-
-        # Skip before the setdefault below so a counter-less client cannot
-        # register its pdev on its own.
-        if not data_b["engines"]:
-            continue
-
-        pdev = key[0]
-        engine_pct = per_pdev_engine_pct.setdefault(pdev, _new_engine_pct())
-        pid_pct = per_pdev_pid_pct.setdefault(pdev, {})
-
-        client_total = 0.0
-        for engine, (busy_b, total_b, capacity) in data_b["engines"].items():
-            if engine not in engine_pct:
-                continue
-
-            busy_a, total_a, _ = data_a["engines"].get(
-                engine, (busy_b, total_b, capacity)
-            )
-
-            if data_b["driver"] == "i915":
-                delta = max(0, busy_b - busy_a)
-                pct = min(100.0, delta / elapsed_ns * 100.0)
-            else:
-                delta_busy = max(0, busy_b - busy_a)
-                delta_total = total_b - total_a
-                if delta_total <= 0:
-                    continue
-                # Normalize by capacity so a class with N engine instances
-                # (busy summed across all N) reports 0-100%, not 0-N*100%.
-                pct = min(100.0, delta_busy / (delta_total * capacity) * 100.0)
-
-            engine_pct[engine] += pct
-            client_total += pct
-
-        pid_pct[data_b["pid"]] = pid_pct.get(data_b["pid"], 0.0) + client_total
-
-    if not per_pdev_engine_pct:
-        # Clients were seen in both snapshots but none persisted as the same
-        # (pdev, client-id, pid); process churn, so report idle.
-        logger.debug(
-            "No DRM clients persisted across Intel GPU samples, reporting idle"
-        )
-        return _idle_intel_gpu_stats(target_pdev, intel_pdevs)
-
-    names = intel_gpu_name_resolver.get_names()
-    results: dict[str, dict[str, Any]] = {}
-
-    for pdev, engine_pct in per_pdev_engine_pct.items():
-        for engine in engine_pct:
-            engine_pct[engine] = min(100.0, engine_pct[engine])
-
-        compute_pct = min(100.0, engine_pct["render"] + engine_pct["compute"])
-        dec_pct = min(100.0, engine_pct["video"] + engine_pct["video-enhance"])
-        overall_pct = min(100.0, compute_pct + dec_pct)
-
-        entry: dict[str, Any] = {
-            "name": names.get(pdev) or "Intel iGPU",
-            "vendor": "intel",
-            "gpu": f"{round(overall_pct, 2)}%",
-            "mem": "-%",
-            "compute": f"{round(compute_pct, 2)}%",
-            "dec": f"{round(dec_pct, 2)}%",
-        }
-
-        pid_pct = per_pdev_pid_pct.get(pdev)
-        if pid_pct:
-            entry["clients"] = {
-                pid: f"{round(min(100.0, pct), 2)}%" for pid, pct in pid_pct.items()
-            }
-
-        results[pdev] = entry
-
-    return results
-
-
-def get_openvino_npu_stats() -> dict[str, str] | None:
-    """Get NPU stats using openvino."""
-    for accel_path in sorted(glob.glob("/sys/class/accel/accel*")):
-        try:
-            driver = os.path.basename(os.readlink(f"{accel_path}/device/driver"))
-        except OSError:
-            continue
-
-        if driver != "intel_vpu":
-            continue
-
-        try:
-            runtime_path = f"{accel_path}/device/power/runtime_active_time"
-            with open(runtime_path) as f:
-                initial_runtime = float(f.read().strip())
-            break
-        except (FileNotFoundError, PermissionError, ValueError):
-            continue
-    else:
-        return None
-
-    try:
-        initial_time = time.time()
-
-        # Sleep for 1 second to get an accurate reading
-        time.sleep(1.0)
-
-        # Read runtime value again
-        with open(runtime_path) as f:
-            current_runtime = float(f.read().strip())
-
-        current_time = time.time()
-
-        # Calculate usage percentage
-        runtime_diff = current_runtime - initial_runtime
-        time_diff = (current_time - initial_time) * 1000.0  # Convert to milliseconds
-
-        if time_diff > 0:
-            usage = min(100.0, max(0.0, (runtime_diff / time_diff * 100.0)))
-        else:
-            usage = 0.0
-
-        return {"npu": f"{round(usage, 2)}", "mem": "-%"}
-    except (FileNotFoundError, PermissionError, ValueError):
-        return None
-
-
-ROCKCHIP_DEBUGFS_DIR = "/sys/kernel/debug"
-# debugfs is root-only, so a non-root install binds the driver load files here
-ROCKCHIP_LOAD_DIR = "/rockchip"
-
-_rockchip_load_warning_logged = False
-
-
-def _read_rockchip_load(driver: str) -> str | None:
-    """Read a Rockchip driver's load file.
-
-    The kernel makes debugfs readable only by root, so when Frigate isn't
-    root the file is read from where the compose file binds it instead.
-
-    Args:
-        driver: The driver's debugfs directory, rknpu or rkrga
-
-    Returns:
-        The file's contents, or None if neither location could be read
-    """
-    global _rockchip_load_warning_logged
-
-    denied = False
-    for base in (ROCKCHIP_DEBUGFS_DIR, ROCKCHIP_LOAD_DIR):
-        try:
-            with open(os.path.join(base, driver, "load")) as f:
-                return f.read()
-        except PermissionError:
-            denied = True
-        except OSError:
-            continue
-
-    # a board without one of the drivers binds only the file it has, so
-    # warn only when nothing is bound at all
-    if (
-        denied
-        and not _rockchip_load_warning_logged
-        and not os.path.isdir(ROCKCHIP_LOAD_DIR)
-    ):
-        logger.warning(
-            "Rockchip GPU and NPU usage stats are unavailable because %s is only "
-            "readable by root; bind the load files into the container to enable "
-            "them, see https://docs.frigate.video/frigate/installation#rockchip-platform",
-            ROCKCHIP_DEBUGFS_DIR,
-        )
-        _rockchip_load_warning_logged = True
-
-    return None
-
-
-def get_rockchip_gpu_stats() -> dict[str, str | float] | None:
-    """Get GPU stats using rk."""
-    content = _read_rockchip_load("rkrga")
-
-    if content is None:
-        return None
-
-    load_values = []
-    for line in content.splitlines():
-        match = re.search(r"load = (\d+)%", line)
-        if match:
-            load_values.append(int(match.group(1)))
-
-    if not load_values:
-        return None
-
-    average_load = f"{round(sum(load_values) / len(load_values), 2)}%"
-    stats: dict[str, str | float] = {"gpu": average_load, "mem": "-%"}
-
-    try:
-        with open("/sys/class/thermal/thermal_zone5/temp") as f:
-            line = f.readline().strip()
-            stats["temp"] = round(int(line) / 1000, 1)
-    except (FileNotFoundError, OSError, ValueError):
-        pass
-
-    return stats
-
-
-def get_rockchip_npu_stats() -> dict[str, float | str] | None:
-    """Get NPU stats using rk."""
-    npu_output = _read_rockchip_load("rknpu")
-
-    if npu_output is None:
-        return None
-
-    if "Core0:" in npu_output:
-        # multi core NPU
-        core_loads = re.findall(r"Core\d+:\s*(\d+)%", npu_output)
-    else:
-        # single core NPU
-        core_loads = re.findall(r"NPU load:\s+(\d+)%", npu_output)
-
-    if not core_loads:
-        return None
-
-    percentages = [int(load) for load in core_loads]
-    mean = round(sum(percentages) / len(percentages), 2)
-    stats: dict[str, float | str] = {"npu": mean, "mem": "-%"}
-
-    try:
-        with open("/sys/class/thermal/thermal_zone6/temp") as f:
-            line = f.readline().strip()
-            stats["temp"] = round(int(line) / 1000, 1)
-    except (FileNotFoundError, OSError, ValueError):
-        pass
-
-    return stats
-
-
-def get_axcl_npu_stats() -> dict[str, str | float] | None:
-    """Get NPU stats using axcl."""
-    # Check if axcl-smi exists
-    axcl_smi_path = "/usr/bin/axcl/axcl-smi"
-    if not os.path.exists(axcl_smi_path):
-        return None
-
-    try:
-        # Run axcl-smi command to get NPU stats
-        axcl_command = [axcl_smi_path, "sh", "cat", "/proc/ax_proc/npu/top"]
-        p = sp.run(
-            axcl_command,
-            capture_output=True,
-            text=True,
-        )
-
-        if p.returncode != 0:
-            pass
-        else:
-            utilization = None
-
-            for line in p.stdout.strip().splitlines():
-                line = line.strip()
-                if line.startswith("utilization:"):
-                    match = re.search(r"utilization:(\d+)%", line)
-                    if match:
-                        utilization = float(match.group(1))
-
-            if utilization is not None:
-                stats: dict[str, str | float] = {"npu": utilization, "mem": "-%"}
-                return stats
-    except Exception:
-        pass
-
-    return None
-
-
-_axelera_board_temp_cache: tuple[float, float] | None = None
-_axelera_board_temp_error_until = 0.0
-_AXELERA_BOARD_TEMP_TTL = 5.0
-_AXELERA_BOARD_TEMP_ERROR_COOLDOWN = 60.0
-
-
-def get_axelera_board_temp() -> float | None:
-    """Get the Axelera Metis board temperature through the SDK's axcmd tool.
-
-    The read goes through the board controller and does not open an inference
-    stream, so it is safe to call while a detector is running. ``axcmd`` ships
-    with the runtime wheel; ``find_tool`` prefers the runtime-installed copy
-    under the user base. Results are cached for a few seconds so one stats tick
-    spawns axcmd at most once, and a failed read starts a cooldown so an
-    unresponsive board does not delay every stats update.
-
-    NOTE: this function is blocking (up to ~5s on a hung board).
-    """
-    global _axelera_board_temp_cache
-    global _axelera_board_temp_error_until
-
-    now = time.monotonic()
-    if (
-        _axelera_board_temp_cache is not None
-        and now - _axelera_board_temp_cache[0] < _AXELERA_BOARD_TEMP_TTL
-    ):
-        return _axelera_board_temp_cache[1]
-
-    if now < _axelera_board_temp_error_until:
-        # the last read already cost up to 5s; back off instead of paying
-        # that cost again on every stats update while the board is down
-        return None
-
-    try:
-        from frigate.util.runtime_deps import find_tool
-
-        axcmd_path = find_tool("axcmd")
-    except Exception:  # noqa: BLE001
-        axcmd_path = shutil.which("axcmd")
-
-    if axcmd_path is None or not os.path.exists(axcmd_path):
-        return None
-
-    try:
-        result = sp.run(
-            [axcmd_path, "--board-temp"],
-            capture_output=True,
-            text=True,
-            timeout=5,
-            check=False,
-        )
-    except (OSError, sp.TimeoutExpired):
-        _axelera_board_temp_error_until = now + _AXELERA_BOARD_TEMP_ERROR_COOLDOWN
-        return None
-
-    if result.returncode != 0:
-        _axelera_board_temp_error_until = now + _AXELERA_BOARD_TEMP_ERROR_COOLDOWN
-        return None
-
-    # anchor on the board-controller line ("N: temp_sensorX@YY = <value>") so
-    # unrelated "= <number>" output (firmware/version preambles) is not picked up
-    match = re.search(r"temp_sensor[^=\n]*=\s*([\d.]+)", result.stdout)
-
-    if match is None:
-        _axelera_board_temp_error_until = now + _AXELERA_BOARD_TEMP_ERROR_COOLDOWN
-        return None
-
-    try:
-        temp = round(float(match.group(1)), 1)
-    except ValueError:
-        _axelera_board_temp_error_until = now + _AXELERA_BOARD_TEMP_ERROR_COOLDOWN
-        return None
-
-    _axelera_board_temp_cache = (now, temp)
-    return temp
 
 
 def try_get_info(f, h, default="N/A", sensor=None):
@@ -1046,78 +384,10 @@ def get_nvidia_gpu_stats() -> dict[int, dict]:
                 "temp": temp,
             }
     except Exception:
+        # stats are best effort; return whatever was collected
         pass
-    finally:
-        return results
-
-
-def get_jetson_stats() -> dict[str, str] | None:
-    results: dict[str, str] = {}
-
-    try:
-        results["mem"] = "-"  # no discrete gpu memory
-
-        if os.path.exists("/sys/devices/gpu.0/load"):
-            with open("/sys/devices/gpu.0/load") as f:
-                gpuload = float(f.readline()) / 10
-                results["gpu"] = f"{gpuload}%"
-        elif os.path.exists("/sys/devices/platform/gpu.0/load"):
-            with open("/sys/devices/platform/gpu.0/load") as f:
-                gpuload = float(f.readline()) / 10
-                results["gpu"] = f"{gpuload}%"
-        else:
-            results["gpu"] = "-"
-    except Exception:
-        return None
 
     return results
-
-
-def get_hailo_temps() -> dict[str, float]:
-    """Get temperatures for Hailo devices."""
-    try:
-        from hailo_platform import Device
-    except ModuleNotFoundError:
-        return {}
-
-    temps = {}
-
-    try:
-        device_ids = Device.scan()
-        for i, device_id in enumerate(device_ids):
-            try:
-                with Device(device_id) as device:
-                    temp_info = device.control.get_chip_temperature()
-
-                    # Get board name and normalise it
-                    identity = device.control.identify()
-                    board_name = None
-                    for line in str(identity).split("\n"):
-                        if line.startswith("Board Name:"):
-                            board_name = (
-                                line.split(":", 1)[1].strip().lower().replace("-", "")
-                            )
-                            break
-
-                    if not board_name:
-                        board_name = f"hailo{i}"
-
-                    # Use indexed name if multiple devices, otherwise just the board name
-                    device_name = (
-                        f"{board_name}-{i}" if len(device_ids) > 1 else board_name
-                    )
-
-                    # ts1_temperature is also available, but appeared to be the same as ts0 in testing.
-                    temps[device_name] = round(temp_info.ts0_temperature, 1)
-            except Exception as e:
-                logger.debug(
-                    f"Failed to get temperature for Hailo device {device_id}: {e}"
-                )
-                continue
-    except Exception as e:
-        logger.debug(f"Failed to scan for Hailo devices: {e}")
-
-    return temps
 
 
 # Snapshot: environment_vars lands in os.environ after import and must not
@@ -1146,7 +416,7 @@ def is_go2rtc_arbitrary_exec_allowed() -> bool:
             with open("/data/options.json") as f:
                 options = json.loads(f.read())
             raw = options.get("go2rtc_allow_arbitrary_exec")
-        except (OSError, json.JSONDecodeError):
+        except OSError, json.JSONDecodeError:
             raw = None
 
     return raw is not None and str(raw).lower() in ("true", "1", "yes")
@@ -1595,6 +865,13 @@ def get_nvidia_driver_info() -> dict[str, Any]:
             cuda_compute = try_get_info(
                 nvml.nvmlDeviceGetCudaComputeCapability, handle, default=None
             )
+
+            if cuda_compute is not None:
+                # pynvml returns (major, minor); report it as the major.minor
+                # number this endpoint has always returned
+                major, minor = cuda_compute
+                cuda_compute = major + 0.1 * minor
+
             vbios = try_get_info(nvml.nvmlDeviceGetVbiosVersion, handle, default=None)
             results[i] = {
                 "name": nvml.nvmlDeviceGetName(handle),
@@ -1603,9 +880,10 @@ def get_nvidia_driver_info() -> dict[str, Any]:
                 "vbios": vbios or "unknown",
             }
     except Exception:
+        # the driver info is best effort; return whatever was collected
         pass
-    finally:
-        return results
+
+    return results
 
 
 def auto_detect_hwaccel() -> str:
@@ -1613,7 +891,11 @@ def auto_detect_hwaccel() -> str:
     try:
         cuda = False
         vaapi = False
-        resp = requests.get("http://127.0.0.1:1984/api/ffmpeg/hardware", timeout=3)
+        resp = httpx.get(
+            "http://127.0.0.1:1984/api/ffmpeg/hardware",
+            timeout=3,
+            follow_redirects=True,
+        )
 
         if resp.status_code == 200:
             data: dict[str, list[dict[str, str]]] = resp.json()
@@ -1623,7 +905,9 @@ def auto_detect_hwaccel() -> str:
 
                 if "vaapi" in source.get("url", "") and source.get("name") == "OK":
                     vaapi = True
-    except requests.RequestException:
+    # requests raised its JSON errors as request exceptions, so a bad body was
+    # ignored here as well
+    except httpx.HTTPError, json.JSONDecodeError:
         pass
 
     if cuda:
@@ -1721,7 +1005,7 @@ async def get_video_properties(
             if audio_streams:
                 try:
                     audio_rate = int(audio_streams[0]["sample_rate"])
-                except (KeyError, TypeError, ValueError):
+                except KeyError, TypeError, ValueError:
                     audio_rate = None
                 audio_codec = audio_streams[0].get("codec_name")
 
@@ -1736,7 +1020,7 @@ async def get_video_properties(
                 audio_rate,
                 audio_codec,
             )
-        except (json.JSONDecodeError, ValueError, KeyError, sp.SubprocessError):
+        except json.JSONDecodeError, ValueError, KeyError, sp.SubprocessError:
             return False, 0, 0, None, None, -1, None, None, None
         finally:
             # callers run in a per-cycle event loop, and an ffprobe still
@@ -1997,7 +1281,7 @@ def get_fs_type(path: str) -> str:
 def calculate_shm_requirements(config) -> dict:
     try:
         storage_stats = shutil.disk_usage("/dev/shm")
-    except (FileNotFoundError, OSError):
+    except FileNotFoundError, OSError:
         return {}
 
     total_mb = round(storage_stats.total / pow(2, 20), 1)

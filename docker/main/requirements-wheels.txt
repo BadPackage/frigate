@@ -1,7 +1,5 @@
 aiofiles == 25.1.*
-click == 8.5.*
 # FastAPI
-aiohttp == 3.14.*
 starlette == 1.10.*
 starlette-context == 0.5.*
 fastapi[standard-no-fastapi-cloud-cli] == 0.165.*
@@ -13,39 +11,40 @@ pathvalidate == 3.3.*
 markupsafe == 3.0.*
 python-multipart == 0.0.34
 # Classification Model Training
-tensorflow == 2.21.* ; platform_machine == 'aarch64'
-tensorflow-cpu == 2.21.* ; platform_machine == 'x86_64'
+tensorflow == 2.22.* ; platform_machine == 'aarch64'
+tensorflow-cpu == 2.22.* ; platform_machine == 'x86_64'
 # General
-mypy == 2.4.1
 onvif-zeep-async == 4.3.*
 paho-mqtt == 2.2.*
-pandas == 3.1.*
 peewee == 4.5.*
 peewee_migrate == 2.5.*
 psutil == 7.2.*
 pydantic == 2.14.*
-git+https://github.com/fbcotter/py3nvml#egg=py3nvml
+nvidia-ml-py == 13.615.*
 tzdata == 2026.6
 pyzmq == 27.3.*
 ruamel.yaml == 0.19.*
 tzlocal == 5.4.5
+httpx == 0.29.*
 requests == 2.34.*
 types-requests == 2.33.*
-norfair == 2.3.*
+# norfair (requirements-wheels-nodeps.txt) minus its numpy<2 cap
+filterpy == 1.4.*
+rich == 14.*
 setproctitle == 1.3.*
 ws4py == 0.6.*
 unidecode == 1.4.*
+# timeout-guarded REGEXP for sqlite-vec queries; transformers used to pull it in
+regex == 2026.12.*
 titlecase == 2.4.*
 # Image Manipulation
 numpy == 2.5.*
-opencv-python-headless == 5.0.0.*
-opencv-contrib-python == 5.0.0.*
+opencv-contrib-python-headless == 5.0.0.*
 scipy == 1.18.*
-# OpenVino & ONNX
-openvino == 2026.4.*
+# ONNX Runtime for the enrichment models; the detector brings its own on amd64
 onnxruntime == 1.32.*
 # Embeddings
-transformers == 5.24.*
+tokenizers == 0.23.*
 # Generative AI
 google-genai == 3.6.*
 ollama == 0.6.*
@@ -53,24 +52,17 @@ openai == 3.60.*
 # push notifications
 py-vapid == 1.9.6
 pywebpush == 2.5.*
+# Fixes webpush for some users (#20706); was Debian's python3-h2 before
+h2 == 4.4.*
 # alpr
 pyclipper == 1.4.*
 shapely == 2.2.*
 rapidfuzz==3.14.*
-# HailoRT
-argcomplete==3.8.*
-contextlib2==21.6.*
-future==1.0.*
-netaddr==1.3.*
-netifaces==0.11.*
+# Prometheus metrics
 prometheus-client == 0.26.*
-# TFLite
-tflite_runtime @ https://github.com/frigate-nvr/TFlite-builds/releases/download/v2.17.1/tflite_runtime-2.17.1-cp311-cp311-linux_x86_64.whl; platform_machine == 'x86_64'
-tflite_runtime @ https://github.com/feranick/TFlite-builds/releases/download/v2.17.1/tflite_runtime-2.17.1-cp311-cp311-linux_aarch64.whl; platform_machine == 'aarch64'
+# TFLite (LiteRT is the renamed tflite_runtime, which stopped at Python 3.12)
+ai-edge-litert == 2.4.*
 # audio transcription
 sherpa-onnx==2.0.*
 faster-whisper==1.2.*
-librosa==1.0.*
 soundfile==0.14.*
-# Memory profiling
-memray == 1.21.*

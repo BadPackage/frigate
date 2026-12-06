@@ -30,11 +30,7 @@
       "gpuMemory": "Grafikspeicher",
       "gpuDecoder": "GPU Decoder",
       "gpuEncoder": "GPU Encoder",
-      "npuUsage": "NPU Verwendung",
-      "npuMemory": "NPU Speicher",
-      "gpuTemperature": "GPU Temperatur",
-      "npuTemperature": "NPU Temperatur",
-      "gpuCompute": "GPU Compute / Encode"
+      "gpuTemperature": "GPU Temperatur"
     },
     "title": "Allgemein",
     "detector": {
@@ -42,7 +38,6 @@
       "cpuUsage": "CPU-Auslastung des Detektors",
       "memoryUsage": "Arbeitsspeichernutzung des Detektors",
       "inferenceSpeed": "Detektoren Inferenzgeschwindigkeit",
-      "temperature": "Temperatur des Detektors",
       "cpuUsageInformation": "CPU, die zur Vorbereitung von Eingabe- und Ausgabedaten für/aus Erkennungsmodellen verwendet wird. Dieser Wert misst nicht die Inferenzauslastung, selbst wenn eine GPU oder ein Beschleuniger verwendet wird."
     },
     "otherProcesses": {
@@ -302,8 +297,7 @@
         "update_available": "Frigate {{version}} ist verfügbar",
         "ffmpeg_high_cpu": "Die CPU-Auslastung von FFmpeg ist hoch ({{cpu}} % im Durchschnitt)",
         "detect_high_cpu": "Die CPU-Auslastung der Erkennung ist hoch ({{cpu}} % im Durchschnitt)",
-        "object_processing_behind": "Die Verarbeitung verfolgter Objekte kam nicht hinterher, daher wurden Kamera-Frames verworfen. Prüfe die CPU-Auslastung und ob CPU-Limits oder Pinning des Containers bzw. der VM Frigate zu wenig CPU lassen",
-        "analytics_prompt": "Erwäge, anonyme Nutzungsstatistiken zu teilen, um den Entwicklern bei der Verbesserung von Frigate zu helfen"
+        "object_processing_behind": "Die Verarbeitung verfolgter Objekte kam nicht hinterher, daher wurden Kamera-Frames verworfen. Prüfe die CPU-Auslastung und ob CPU-Limits oder Pinning des Containers bzw. der VM Frigate zu wenig CPU lassen"
       },
       "streamPrefix": "Stream {{index}}: {{message}}",
       "streamPrefixRestream": "Stream {{index}} (über go2rtc): {{message}}",

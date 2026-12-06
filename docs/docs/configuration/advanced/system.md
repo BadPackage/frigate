@@ -45,7 +45,7 @@ Examples of available modules are:
 - `frigate.app`
 - `frigate.mqtt`
 - `frigate.object_detection.base`
-- `detector.<detector_name>`
+- `frigate.detector.<device>` (for example `frigate.detector.onnx:0`)
 - `watchdog.<camera_name>`
 - `ffmpeg.<camera_name>.<sorted_roles>` NOTE: All FFmpeg logs are sent as `error` level.
 
@@ -69,7 +69,7 @@ Besides `FRIGATE_` names, only these are accepted, and a variable already set in
 
 - `LIBVA_DRIVER_NAME` and `HSA_OVERRIDE_GFX_VERSION`
 - `TF_INTRA_OP_PARALLELISM_THREADS`, `TF_INTER_OP_PARALLELISM_THREADS`, `TF_DATASET_THREAD_POOL_SIZE`, and `SHM_MAX_FRAMES`
-- `USE_FP16`, `HF_HUB_OFFLINE`, and `TRANSFORMERS_OFFLINE`
+- `USE_FP16` and `HF_HUB_OFFLINE`
 - `HF_ENDPOINT`, `GITHUB_ENDPOINT`, `GITHUB_RAW_ENDPOINT`, and `TF_KERAS_MOBILENET_V2_WEIGHTS_URL` (an `http://` or `https://` URL)
 
 Any other name is ignored with a warning and must be set in the container environment.
@@ -93,7 +93,7 @@ Names prefixed with `FRIGATE_` can also be referenced elsewhere in your configur
 
 ```yaml
 environment_vars:
-  LIBVA_DRIVER_NAME: i965
+  LIBVA_DRIVER_NAME: radeonsi
 ```
 
 </TabItem>
@@ -223,7 +223,7 @@ Navigate to <NavPath path="Settings > System > Detection models" /> and, on the 
 
 | Field                                         | Description                          |
 | --------------------------------------------- | ------------------------------------ |
-| **Custom object detector model path**         | Path to the custom model file        |
+| **Custom object detector model path**         | Path to the custom ONNX model file   |
 | **Object detection model input width**        | Model input width (default: 320)     |
 | **Object detection model input height**       | Model input height (default: 320)    |
 | **Advanced > Model Input Tensor Shape**       | Input tensor shape: `nhwc` or `nchw` |
@@ -236,8 +236,8 @@ Navigate to <NavPath path="Settings > System > Detection models" /> and, on the 
 # Optional: model config
 models:
   - devices:
-      - openvino:GPU
-    path: /path/to/model
+      - onnx:0
+    path: /path/to/model.onnx
     width: 320
     height: 320
     input_tensor: "nhwc"

@@ -141,7 +141,7 @@ class NoticeRegistry:
         """Delete a notice if present. Safe to call when it is absent."""
         with self._lock:
             deleted = (
-                Notice.delete().where(Notice.id == notice_id(kind, scope)).execute()
+                Notice.delete().where(Notice.id == notice_id(kind, scope)).execute()  # type: ignore[misc]
             )
 
         if deleted:
@@ -150,7 +150,7 @@ class NoticeRegistry:
     def resolve_kind(self, kind: str) -> None:
         """Delete every notice of a kind."""
         with self._lock:
-            deleted = Notice.delete().where(Notice.kind == kind).execute()
+            deleted = Notice.delete().where(Notice.kind == kind).execute()  # type: ignore[misc]
 
         if deleted:
             self._notify()
@@ -165,7 +165,7 @@ class NoticeRegistry:
 
         with self._lock:
             deleted = (
-                Notice.delete()
+                Notice.delete()  # type: ignore[misc]
                 .where(
                     Notice.kind.in_(camera_kinds),
                     Notice.scope == camera,
@@ -351,7 +351,7 @@ class NoticeRegistry:
         return rows
 
     def stats(self) -> list[dict[str, Any]]:
-        """Lifetime counts per kind, for later analytics."""
+        """Lifetime counts per kind."""
         return [
             {
                 "kind": row.kind,
@@ -360,27 +360,10 @@ class NoticeRegistry:
                 "mutes": row.mutes,
                 "first_seen": row.first_seen,
                 "last_seen": row.last_seen,
-                "reported_occurrences": row.reported_occurrences,
-                "reported_acknowledgements": row.reported_acknowledgements,
-                "reported_mutes": row.reported_mutes,
             }
             for row in NoticeStats.select()
             if row.kind in NOTICE_KINDS
         ]
-
-    def reset_analytics_baseline(self) -> None:
-        """Count analytics notices from now on, for a new analytics install ID."""
-        with self._lock:
-            # held repeats were raised before the reset, so they join the baseline
-            written = self._write_held()
-            NoticeStats.update(
-                reported_occurrences=NoticeStats.occurrences,
-                reported_acknowledgements=NoticeStats.acknowledgements,
-                reported_mutes=NoticeStats.mutes,
-            ).execute()
-
-        if written:
-            self._notify()
 
     def _write_held(self) -> bool:
         # called with the lock held
@@ -435,7 +418,7 @@ class NoticeRegistry:
             .order_by(Notice.first_seen.desc())
             .limit(keep)
         )
-        Notice.delete().where(
+        Notice.delete().where(  # type: ignore[misc]
             Notice.kind == kind,
             Notice.id.not_in(newest),
         ).execute()

@@ -8,7 +8,6 @@ from typing import Any, cast
 
 import httpx
 import numpy as np
-import requests
 
 from frigate.config import GenAIProviderEnum
 from frigate.genai import GenAIClient, register_genai_provider
@@ -102,13 +101,17 @@ class LlamaCppClient(GenAIClient):
 
         return None
 
-    def _get(self, url: str, **kwargs: Any) -> requests.Response:
+    def _get(self, url: str, **kwargs: Any) -> httpx.Response:
         """GET with the configured auth headers injected."""
-        return requests.get(url, headers=self._auth_headers(), **kwargs)
+        return httpx.get(
+            url, headers=self._auth_headers(), follow_redirects=True, **kwargs
+        )
 
-    def _post(self, url: str, **kwargs: Any) -> requests.Response:
+    def _post(self, url: str, **kwargs: Any) -> httpx.Response:
         """POST with the configured auth headers injected."""
-        return requests.post(url, headers=self._auth_headers(), **kwargs)
+        return httpx.post(
+            url, headers=self._auth_headers(), follow_redirects=True, **kwargs
+        )
 
     def _server_url(self) -> str | None:
         """Return the configured base_url without a trailing slash or /v1."""
@@ -120,7 +123,7 @@ class LlamaCppClient(GenAIClient):
     def _fetch_llama_props(self, base_url: str, model: str) -> dict[str, Any]:
         """Fetch /props from a llama.cpp server, with llama-swap fallback.
 
-        Raises the underlying RequestException if both endpoints fail; callers
+        Raises the underlying HTTP error if both endpoints fail; callers
         decide how to surface the failure.
         """
         try:
@@ -262,7 +265,7 @@ class LlamaCppClient(GenAIClient):
             if n_ctx:
                 try:
                     info["context_size"] = int(n_ctx)
-                except (TypeError, ValueError):
+                except TypeError, ValueError:
                     pass
 
             # Tool calling on llama-server requires --jinja.
@@ -797,10 +800,10 @@ class LlamaCppClient(GenAIClient):
                         )
                 embeddings.append(arr)
             return embeddings
-        except requests.exceptions.Timeout:
+        except httpx.TimeoutException:
             logger.warning("llama.cpp embeddings request timed out")
             return []
-        except requests.exceptions.RequestException as e:
+        except (httpx.HTTPError, httpx.InvalidURL, json.JSONDecodeError) as e:
             error_detail = str(e)
             if hasattr(e, "response") and e.response is not None:
                 try:
@@ -857,14 +860,14 @@ class LlamaCppClient(GenAIClient):
                     "finish_reason": "error",
                 }
             return self._message_from_choice(result["choices"][0])
-        except requests.exceptions.Timeout as e:
+        except httpx.TimeoutException as e:
             logger.warning("llama.cpp request timed out: %s", str(e))
             return {
                 "content": None,
                 "tool_calls": None,
                 "finish_reason": "error",
             }
-        except requests.exceptions.RequestException as e:
+        except (httpx.HTTPError, httpx.InvalidURL, json.JSONDecodeError) as e:
             error_detail = str(e)
             if hasattr(e, "response") and e.response is not None:
                 try:
@@ -891,7 +894,7 @@ class LlamaCppClient(GenAIClient):
         tools: list[dict[str, Any]] | None = None,
         tool_choice: str | None = "auto",
         enable_thinking: bool | None = None,
-    ) -> AsyncGenerator[tuple[str, Any], None]:
+    ) -> AsyncGenerator[tuple[str, Any]]:
         """Stream chat with tools via OpenAI-compatible streaming API."""
         if self.provider is None:
             logger.warning(

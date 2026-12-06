@@ -269,17 +269,9 @@
                 "label": "AMD GPU 統計",
                 "description": "如果存在 AMD GPU，則啟用 AMD GPU 統計資訊收集。"
             },
-            "intel_gpu_stats": {
-                "label": "Intel GPU 統計",
-                "description": "如果存在 Intel GPU，則啟用 Intel GPU 統計資訊收集。"
-            },
             "network_bandwidth": {
                 "label": "網路頻寬",
                 "description": "為攝影機 ffmpeg 程序和偵測器啟用按程序網路頻寬監控（需要權限）。"
-            },
-            "intel_gpu_device": {
-                "label": "Intel GPU 裝置",
-                "description": "當系統存在多個 Intel 顯示卡時，用於將顯示卡執行資料綁定到指定裝置的 PCI 匯流排位址或 DRM 裝置路徑（範例：/dev/dri/card1）。"
             }
         },
         "version_check": {

@@ -68,7 +68,6 @@
     "detector": {
       "title": "検出器",
       "inferenceSpeed": "ディテクタ推論速度",
-      "temperature": "ディテクタ温度",
       "cpuUsage": "ディテクタの CPU 使用率",
       "cpuUsageInformation": "検知モデルへの入力／出力データの準備に使用される CPU。GPU やアクセラレータを使用していても、この値は推論の使用量を測定しません。",
       "memoryUsage": "ディテクタのメモリ使用量"
@@ -103,11 +102,7 @@
           "success": "GPU 情報をクリップボードにコピーしました"
         }
       },
-      "npuUsage": "NPU 使用率",
-      "npuMemory": "NPU メモリ",
-      "gpuCompute": "GPU 演算 / エンコード",
-      "gpuTemperature": "GPU 温度",
-      "npuTemperature": "NPU 温度"
+      "gpuTemperature": "GPU 温度"
     },
     "otherProcesses": {
       "title": "その他のプロセス",

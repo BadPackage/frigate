@@ -25,10 +25,10 @@ logger = logging.getLogger(__name__)
 
 # Output-format surfaces that download cleanly to nv12 via the fixed
 # ``hwdownload,format=nv12`` step the decode path appends. Other surfaces
-# (drm_prime from rkmpp, vulkan, amf) need a different download step, so motion
-# search decodes them in software to keep results byte-identical rather than risk
-# a wrong-but-valid-sized frame the zero-frame fallback gate would not catch.
-_NV12_OUTPUT_FORMATS = frozenset({"vaapi", "cuda", "qsv"})
+# (vulkan, amf) need a different download step, so motion search decodes them in
+# software to keep results byte-identical rather than risk a wrong-but-valid-sized
+# frame the zero-frame fallback gate would not catch.
+_NV12_OUTPUT_FORMATS = frozenset({"vaapi", "cuda"})
 
 
 def _hwaccel_output_format(decode_args: list[str]) -> str | None:
@@ -169,7 +169,7 @@ def _run_vod_decode(
     skip_nonkey: bool,
     fps_rate: float | None,
     software_retry: bool,
-) -> Generator[np.ndarray, None, None]:
+) -> Generator[np.ndarray]:
     """Run one VOD decode, yielding raw frames; retry in software if empty."""
     cmd = build_vod_decode_command(
         ffmpeg_path,
@@ -241,7 +241,7 @@ def iter_vod_frames(
     *,
     skip_nonkey: bool,
     fps_rate: float | None,
-) -> Generator[np.ndarray, None, None]:
+) -> Generator[np.ndarray]:
     """Decode a VOD HLS URL and yield raw frames in order.
 
     Pair keyframe-mode output with probed keyframe PTS; pair fallback output with
@@ -351,7 +351,7 @@ def probe_video_dimensions(
     ]
     try:
         completed = sp.run(cmd, capture_output=True, text=True, timeout=30)
-    except (OSError, sp.SubprocessError):
+    except OSError, sp.SubprocessError:
         return None
 
     if completed.returncode != 0 or not completed.stdout:
@@ -372,7 +372,7 @@ def probe_video_dimensions(
     try:
         num, _, den = rate.partition("/")
         fps = float(num) / float(den) if float(den) != 0 else 0.0
-    except (ValueError, ZeroDivisionError):
+    except ValueError, ZeroDivisionError:
         fps = 0.0
 
     if width <= 0 or height <= 0:

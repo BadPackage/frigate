@@ -323,12 +323,6 @@
             "amd_gpu_stats": {
                 "label": "AMD GPU statistika"
             },
-            "intel_gpu_stats": {
-                "label": "Intel GPU statistika"
-            },
-            "intel_gpu_device": {
-                "label": "Intel GPU seade"
-            },
             "network_bandwidth": {
                 "label": "Võrgu ribalaius"
             }

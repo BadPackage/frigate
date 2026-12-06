@@ -126,7 +126,7 @@ function buildEnvironment(
 }
 
 function buildDeploy(device: DeviceConfig, input: GeneratorInput): string[] {
-  if (device.id === "stable-tensorrt") {
+  if (device.id === "stable-cuda") {
     const count = input.nvidiaGpuCount || "all";
     const isAll = count === "all";
     const deviceId = input.nvidiaGpuDeviceId?.trim();
@@ -174,24 +174,6 @@ function buildDeploy(device: DeviceConfig, input: GeneratorInput): string[] {
   }
 
   return [];
-}
-
-function buildRuntime(device: DeviceConfig): string[] {
-  if (device.runtime) {
-    return [`    runtime: ${device.runtime}`];
-  }
-  return [];
-}
-
-function buildExtraHosts(device: DeviceConfig): string[] {
-  if (!device.extraHosts?.length) return [];
-  return [
-    "    extra_hosts:",
-    ...device.extraHosts.map(
-      (h, i) =>
-        `      - "${h}"${i === 0 ? " # Required to talk to the NPU detector" : ""}`
-    ),
-  ];
 }
 
 function buildSecurityOpt(device: DeviceConfig): string[] {
@@ -242,8 +224,8 @@ export function generateDockerCompose(input: GeneratorInput): string {
   for (const hwId of input.selectedHardware) {
     const hw = hardwareMap.get(hwId);
     if (!hw) continue;
-    // Skip GPU device mapping for tensorrt images (it uses deploy instead)
-    if (hw.id === "gpu" && device.imageTag === "stable-tensorrt") continue;
+    // Skip GPU device mapping for the cuda image (it uses deploy instead)
+    if (hw.id === "gpu" && device.imageTag === "stable-cuda") continue;
     selectedHw.push(hw);
     hwDevices.push(...(hw.devices ?? []));
     hwVolumes.push(...(hw.volumes ?? []));
@@ -259,9 +241,7 @@ export function generateDockerCompose(input: GeneratorInput): string {
     "    stop_grace_period: 30s # Allow enough time to shut down the various services",
     ...buildImage(device),
     `    shm_size: "${input.shmSize || "512mb"}" # Update for your cameras based on SHM calculation`,
-    ...buildRuntime(device),
     ...buildDeploy(device, input),
-    ...buildExtraHosts(device),
     ...buildSecurityOpt(device),
     ...buildDevices(device, hwDevices),
     ...buildVolumes(device, hwVolumes, input.configPath, input.mediaPath),

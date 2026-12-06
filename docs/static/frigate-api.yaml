@@ -10,25 +10,6 @@ servers:
   - url: https://demo.frigate.video/api
   - url: http://localhost:5001/api
 paths:
-  /analytics/preview:
-    get:
-      tags:
-        - Analytics
-      summary: Get Analytics Preview
-      description: |-
-        **Access:** Admin role required.
-
-        Get the analytics report Frigate would send next, without sending it.
-      operationId: get_analytics_preview_analytics_preview_get
-      responses:
-        '200':
-          description: Successful Response
-          content:
-            application/json:
-              schema: {}
-      security:
-        - frigateAdminAuth: []
-      x-required-role: admin
   /auth/first_time_login:
     get:
       tags:
@@ -7824,6 +7805,7 @@ components:
       properties:
         file:
           type: string
+          format: binary
           contentMediaType: application/octet-stream
           title: File
       type: object
@@ -7834,6 +7816,7 @@ components:
       properties:
         file:
           type: string
+          format: binary
           contentMediaType: application/octet-stream
           title: File
       type: object
@@ -8857,12 +8840,12 @@ components:
           type: string
           title: Device string
           description: The value to put in a model's devices list, for example 
-            'edgetpu:pci:1'.
+            'onnx:0'.
         label:
           type: string
           title: Unit label
           description: How to identify this unit among others of the same kind, 
-            for example 'PCIe 1'.
+            for example 'GPU 1'.
       type: object
       required:
         - device

@@ -1,2 +1,0 @@
-numpy
-openvino >= 2026.4.1

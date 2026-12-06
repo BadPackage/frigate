@@ -138,90 +138,12 @@ genai:
 
 Here are some common starter configuration examples. These can be configured through the Settings UI or via YAML. Refer to the [reference config](./advanced/reference.md) for detailed information about all config values.
 
-### Raspberry Pi Home Assistant App with USB Coral
-
-- Single camera with 720p, 5fps stream for detect
-- MQTT connected to the Home Assistant Mosquitto App
-- Hardware acceleration for decoding video
-- USB Coral detector
-- Save all video with any detectable motion for 7 days regardless of whether any objects were detected or not
-- Continue to keep all video if it qualified as an alert or detection for 30 days
-- Save snapshots for 30 days
-- Motion mask for the camera timestamp
-
-<ConfigTabs>
-<TabItem value="ui">
-
-1. Navigate to <NavPath path="Settings > System > MQTT" /> and configure the MQTT connection to your Home Assistant Mosquitto broker
-2. Navigate to <NavPath path="Settings > Global configuration > FFmpeg" /> and set **Hardware acceleration arguments** to `Raspberry Pi (H.264)`
-3. Navigate to <NavPath path="Settings > System > Detection models" /> and select **Coral EdgeTPU (USB)** from the **Hardware** dropdown
-4. Navigate to <NavPath path="Settings > Global configuration > Recording" /> and set **Enable recording** to on, **Motion retention > Retention days** to `7`, **Alert retention > Event retention > Retention days** to `30`, **Alert retention > Event retention > Retention mode** to `motion`, **Detection retention > Event retention > Retention days** to `30`, **Detection retention > Event retention > Retention mode** to `motion`
-5. Navigate to <NavPath path="Settings > Global configuration > Snapshots" /> and set **Enable snapshots** to on, **Snapshot retention > Default retention** to `30`
-6. Navigate to <NavPath path="Settings > Global configuration > Camera management" /> and add your camera with the appropriate RTSP stream URL
-7. Navigate to <NavPath path="Settings > Camera configuration > Masks / Zones" /> to add a motion mask for the camera timestamp
-
-</TabItem>
-<TabItem value="yaml">
-
-```yaml
-mqtt:
-  host: core-mosquitto
-  user: mqtt-user
-  password: xxxxxxxxxx
-
-ffmpeg:
-  hwaccel_args: preset-rpi-64-h264
-
-models:
-  - devices:
-      - edgetpu:usb
-
-record:
-  enabled: True
-  motion:
-    days: 7
-  alerts:
-    retain:
-      days: 30
-      mode: motion
-  detections:
-    retain:
-      days: 30
-      mode: motion
-
-snapshots:
-  enabled: True
-  retain:
-    default: 30
-
-cameras:
-  name_of_your_camera:
-    detect:
-      width: 1280
-      height: 720
-      fps: 5
-    ffmpeg:
-      inputs:
-        - path: rtsp://10.0.10.10:554/rtsp
-          roles:
-            - detect
-    motion:
-      mask:
-        timestamp:
-          friendly_name: "Camera timestamp"
-          enabled: true
-          coordinates: "0.000,0.427,0.002,0.000,0.999,0.000,0.999,0.781,0.885,0.456,0.700,0.424,0.701,0.311,0.507,0.294,0.453,0.347,0.451,0.400"
-```
-
-</TabItem>
-</ConfigTabs>
-
-### Standalone Intel Mini PC with USB Coral
+### Standalone PC with an Nvidia GPU
 
 - Single camera with 720p, 5fps stream for detect
 - MQTT disabled (not integrated with Home Assistant)
-- VAAPI hardware acceleration for decoding video
-- USB Coral detector
+- Nvidia hardware acceleration for decoding video
+- ONNX detector on the Nvidia GPU (`-cuda` image)
 - Save all video with any detectable motion for 7 days regardless of whether any objects were detected or not
 - Continue to keep all video if it qualified as an alert or detection for 30 days
 - Save snapshots for 30 days
@@ -231,12 +153,13 @@ cameras:
 <TabItem value="ui">
 
 1. Navigate to <NavPath path="Settings > System > MQTT" /> and set **Enable MQTT** to off
-2. Navigate to <NavPath path="Settings > Global configuration > FFmpeg" /> and set **Hardware acceleration arguments** to `VAAPI (Intel/AMD GPU)`
-3. Navigate to <NavPath path="Settings > System > Detection models" /> and select **Coral EdgeTPU (USB)** from the **Hardware** dropdown
-4. Navigate to <NavPath path="Settings > Global configuration > Recording" /> and set **Enable recording** to on, **Motion retention > Retention days** to `7`, **Alert retention > Event retention > Retention days** to `30`, **Alert retention > Event retention > Retention mode** to `motion`, **Detection retention > Event retention > Retention days** to `30`, **Detection retention > Event retention > Retention mode** to `motion`
-5. Navigate to <NavPath path="Settings > Global configuration > Snapshots" /> and set **Enable snapshots** to on, **Snapshot retention > Default retention** to `30`
-6. Navigate to <NavPath path="Settings > Global configuration > Camera management" /> and add your camera with the appropriate RTSP stream URL
-7. Navigate to <NavPath path="Settings > Camera configuration > Masks / Zones" /> to add a motion mask for the camera timestamp
+2. Navigate to <NavPath path="Settings > Global configuration > FFmpeg" /> and set **Hardware acceleration arguments** to `NVIDIA GPU`
+3. Navigate to <NavPath path="Settings > System > Detection models" /> and select your Nvidia GPU from the **Hardware** dropdown
+4. On the same model, open the **Custom Model** tab and configure the ONNX model path and settings
+5. Navigate to <NavPath path="Settings > Global configuration > Recording" /> and set **Enable recording** to on, **Motion retention > Retention days** to `7`, **Alert retention > Event retention > Retention days** to `30`, **Alert retention > Event retention > Retention mode** to `motion`, **Detection retention > Event retention > Retention days** to `30`, **Detection retention > Event retention > Retention mode** to `motion`
+6. Navigate to <NavPath path="Settings > Global configuration > Snapshots" /> and set **Enable snapshots** to on, **Snapshot retention > Default retention** to `30`
+7. Navigate to <NavPath path="Settings > Global configuration > Camera management" /> and add your camera with the appropriate RTSP stream URL
+8. Navigate to <NavPath path="Settings > Camera configuration > Masks / Zones" /> to add a motion mask for the camera timestamp
 
 </TabItem>
 <TabItem value="yaml">
@@ -246,11 +169,18 @@ mqtt:
   enabled: False
 
 ffmpeg:
-  hwaccel_args: preset-vaapi
+  hwaccel_args: preset-nvidia
 
 models:
   - devices:
-      - edgetpu:usb
+      - onnx:0
+    model_type: yolo-generic
+    width: 320
+    height: 320
+    input_tensor: nchw
+    input_dtype: float
+    path: /config/model_cache/yolov9-s.onnx
+    labelmap_path: /labelmap/coco-80.txt
 
 record:
   enabled: True
@@ -292,12 +222,12 @@ cameras:
 </TabItem>
 </ConfigTabs>
 
-### Home Assistant integrated Intel Mini PC with OpenVINO
+### Home Assistant integrated AMD Mini PC
 
 - Single camera with 720p, 5fps stream for detect
 - MQTT connected to same MQTT server as Home Assistant
 - VAAPI hardware acceleration for decoding video
-- OpenVINO detector
+- Object detection on the CPU, with the bundled default model
 - Save all video with any detectable motion for 7 days regardless of whether any objects were detected or not
 - Continue to keep all video if it qualified as an alert or detection for 30 days
 - Save snapshots for 30 days
@@ -307,13 +237,12 @@ cameras:
 <TabItem value="ui">
 
 1. Navigate to <NavPath path="Settings > System > MQTT" /> and configure the connection to your MQTT broker
-2. Navigate to <NavPath path="Settings > Global configuration > FFmpeg" /> and set **Hardware acceleration arguments** to `VAAPI (Intel/AMD GPU)`
-3. Navigate to <NavPath path="Settings > System > Detection models" /> and select **Intel GPU** from the **Hardware** dropdown
-4. On the same model, open the **Custom Model** tab and configure the OpenVINO model path and settings
-5. Navigate to <NavPath path="Settings > Global configuration > Recording" /> and set **Enable recording** to on, **Motion retention > Retention days** to `7`, **Alert retention > Event retention > Retention days** to `30`, **Alert retention > Event retention > Retention mode** to `motion`, **Detection retention > Event retention > Retention days** to `30`, **Detection retention > Event retention > Retention mode** to `motion`
-6. Navigate to <NavPath path="Settings > Global configuration > Snapshots" /> and set **Enable snapshots** to on, **Snapshot retention > Default retention** to `30`
-7. Navigate to <NavPath path="Settings > Global configuration > Camera management" /> and add your camera with the appropriate RTSP stream URL
-8. Navigate to <NavPath path="Settings > Camera configuration > Masks / Zones" /> to add a motion mask for the camera timestamp
+2. Navigate to <NavPath path="Settings > Global configuration > FFmpeg" /> and set **Hardware acceleration arguments** to `VAAPI (AMD GPU)`
+3. Navigate to <NavPath path="Settings > System > Detection models" /> and select the CPU from the **Hardware** dropdown
+4. Navigate to <NavPath path="Settings > Global configuration > Recording" /> and set **Enable recording** to on, **Motion retention > Retention days** to `7`, **Alert retention > Event retention > Retention days** to `30`, **Alert retention > Event retention > Retention mode** to `motion`, **Detection retention > Event retention > Retention days** to `30`, **Detection retention > Event retention > Retention mode** to `motion`
+5. Navigate to <NavPath path="Settings > Global configuration > Snapshots" /> and set **Enable snapshots** to on, **Snapshot retention > Default retention** to `30`
+6. Navigate to <NavPath path="Settings > Global configuration > Camera management" /> and add your camera with the appropriate RTSP stream URL
+7. Navigate to <NavPath path="Settings > Camera configuration > Masks / Zones" /> to add a motion mask for the camera timestamp
 
 </TabItem>
 <TabItem value="yaml">
@@ -329,13 +258,7 @@ ffmpeg:
 
 models:
   - devices:
-      - openvino:AUTO
-    width: 300
-    height: 300
-    input_tensor: nhwc
-  input_pixel_format: bgr
-  path: /openvino-model/ssdlite_mobilenet_v2.xml
-  labelmap_path: /openvino-model/coco_91cl_bkgr.txt
+      - onnx:CPU
 
 record:
   enabled: True

@@ -11,18 +11,12 @@ from ruamel.yaml.constructor import DuplicateKeyError
 
 from frigate.config import BirdseyeModeEnum, FrigateConfig, RetainModeEnum
 from frigate.const import MODEL_CACHE_DIR
-from frigate.detectors import DetectorTypeEnum
 from frigate.detectors.device import build_detector_config, runner_names
 from frigate.util.builtin import deep_merge
 from frigate.util.config import resolve_ffmpeg_path
 
 
 class TestConfig(unittest.TestCase):
-    def test_analytics_is_off_by_default(self):
-        frigate_config = FrigateConfig(**self.minimal)
-
-        self.assertFalse(frigate_config.telemetry.analytics)
-
     def setUp(self):
         self.minimal = {
             "mqtt": {"host": "mqtt"},
@@ -49,10 +43,12 @@ class TestConfig(unittest.TestCase):
         frigate_config = FrigateConfig(**self.minimal)
         model = frigate_config.primary_model
         assert model.scene == "default"
-        assert model.width == 320
-        assert frigate_config.devices_for_model(model)[0].detector == (
-            DetectorTypeEnum.cpu
-        )
+        assert model.path == "/yolox_nano.onnx"
+        assert model.width == 416
+        assert model.model_type == "yolox"
+        spec = frigate_config.devices_for_model(model)[0]
+        assert spec.detector == "onnx"
+        assert spec.device is None
 
     def test_trusted_proxies_reject_invalid_networks(self):
         config = {
@@ -70,7 +66,7 @@ class TestConfig(unittest.TestCase):
         config = {
             "models": [
                 # needs to be a file that will exist, doesn't matter what
-                {"path": "/etc/hosts", "width": 512, "devices": ["openvino:GPU"]},
+                {"path": "/etc/hosts", "width": 512, "devices": ["onnx:0"]},
             ],
         }
 
@@ -83,30 +79,49 @@ class TestConfig(unittest.TestCase):
         detector_config = build_detector_config(
             frigate_config.devices_for_model(model)[0], model
         )
-        assert detector_config.type == DetectorTypeEnum.openvino
-        assert detector_config.device == "GPU"
+        assert detector_config.type == "onnx"
+        assert detector_config.device == "0"
         assert detector_config.model.path == "/etc/hosts"
 
     @patch("frigate.detectors.detector_config.load_labels")
-    def test_model_default_paths_per_detector(self, mock_labels):
+    def test_model_without_a_path_uses_the_default_model(self, mock_labels):
         mock_labels.return_value = {}
 
-        for devices, expected in (
-            (["cpu"], "/cpu_model.tflite"),
-            (["edgetpu:pci:0"], "/edgetpu_model.tflite"),
-            (["openvino:CPU"], "/openvino-model/ssdlite_mobilenet_v2.xml"),
-        ):
+        for devices in (["onnx"], ["onnx:CPU"], ["onnx:0"]):
             config = {"models": [{"devices": devices}]}
             frigate_config = FrigateConfig(**(deep_merge(config, self.minimal)))
-            assert frigate_config.primary_model.path == expected
+            model = frigate_config.primary_model
+            assert model.path == "/yolox_nano.onnx"
+            assert model.input_tensor == "nchw"
+            assert model.input_dtype == "float_denorm"
+            assert model.input_pixel_format == "bgr"
+
+    @patch("frigate.detectors.detector_config.load_labels")
+    def test_tflite_and_openvino_models_are_rejected(self, mock_labels):
+        mock_labels.return_value = {}
+
+        for path in ("/cpu_model.tflite", "/models/ssdlite.XML"):
+            config = {"models": [{"devices": ["onnx"], "path": path}]}
+
+            with (
+                self.subTest(path=path),
+                self.assertRaisesRegex(ValidationError, "only ONNX models"),
+            ):
+                FrigateConfig(**(deep_merge(config, self.minimal)))
 
     @patch("frigate.detectors.detector_config.load_labels")
     def test_camera_picks_model_by_scene(self, mock_labels):
         mock_labels.return_value = {}
         config = {
             "models": [
-                {"scene": "outdoor", "devices": ["cpu"], "width": 320},
-                {"scene": "indoor", "devices": ["openvino:CPU"], "width": 300},
+                {"scene": "outdoor", "devices": ["onnx:CPU"], "width": 320},
+                # another model file, as scenes sharing one are combined
+                {
+                    "scene": "indoor",
+                    "path": "/etc/hosts",
+                    "devices": ["onnx:CPU"],
+                    "width": 300,
+                },
             ],
             "cameras": {
                 "back": {
@@ -140,8 +155,8 @@ class TestConfig(unittest.TestCase):
         mock_labels.return_value = {}
         config = {
             "models": [
-                {"scene": "outdoor", "devices": ["cpu"]},
-                {"scene": "indoor", "devices": ["openvino:CPU"]},
+                {"scene": "outdoor", "devices": ["onnx:CPU"]},
+                {"scene": "indoor", "devices": ["onnx:CPU"]},
             ],
         }
 
@@ -152,7 +167,7 @@ class TestConfig(unittest.TestCase):
     def test_camera_scene_without_a_model_falls_back_to_all(self, mock_labels):
         mock_labels.return_value = {}
         config = {
-            "models": [{"devices": ["cpu"]}],
+            "models": [{"devices": ["onnx:CPU"]}],
             "cameras": {
                 "back": {
                     "detect": {"scene": "outdoor"},
@@ -174,8 +189,13 @@ class TestConfig(unittest.TestCase):
         mock_labels.return_value = {}
         config = {
             "models": [
-                {"devices": ["cpu"], "width": 320},
-                {"scene": "outdoor", "devices": ["openvino:CPU"], "width": 416},
+                {"devices": ["onnx:CPU"], "width": 320},
+                {
+                    "scene": "outdoor",
+                    "path": "/etc/hosts",
+                    "devices": ["onnx:CPU"],
+                    "width": 416,
+                },
             ],
         }
 
@@ -203,8 +223,13 @@ class TestConfig(unittest.TestCase):
         mock_labels.return_value = {}
         config = {
             "models": [
-                {"devices": ["cpu"], "width": 320},
-                {"scene": "outdoor", "devices": ["openvino:CPU"], "width": 416},
+                {"devices": ["onnx:CPU"], "width": 320},
+                {
+                    "scene": "outdoor",
+                    "path": "/etc/hosts",
+                    "devices": ["onnx:CPU"],
+                    "width": 416,
+                },
             ],
         }
 
@@ -217,7 +242,7 @@ class TestConfig(unittest.TestCase):
     def test_camera_scene_without_a_model_or_a_default(self, mock_labels):
         mock_labels.return_value = {}
         config = {
-            "models": [{"scene": "indoor", "devices": ["cpu"]}],
+            "models": [{"scene": "indoor", "devices": ["onnx:CPU"]}],
             "cameras": {
                 "back": {
                     "detect": {"scene": "outdoor"},
@@ -238,8 +263,8 @@ class TestConfig(unittest.TestCase):
         mock_labels.return_value = {}
         config = {
             "models": [
-                {"scene": "outdoor", "devices": ["cpu"]},
-                {"scene": "outdoor", "devices": ["openvino:CPU"]},
+                {"scene": "outdoor", "devices": ["onnx:CPU"]},
+                {"scene": "outdoor", "devices": ["onnx:CPU"]},
             ],
         }
 
@@ -251,8 +276,12 @@ class TestConfig(unittest.TestCase):
         mock_labels.return_value = {}
         config = {
             "models": [
-                {"devices": ["cpu"]},
-                {"scene": "garage_thermal", "devices": ["openvino:CPU"]},
+                {"devices": ["onnx:CPU"]},
+                {
+                    "scene": "garage_thermal",
+                    "path": "/etc/hosts",
+                    "devices": ["onnx:CPU"],
+                },
             ],
             "cameras": {"back": {"detect": {"scene": "garage_thermal"}}},
         }
@@ -264,7 +293,7 @@ class TestConfig(unittest.TestCase):
     @patch("frigate.detectors.detector_config.load_labels")
     def test_scene_names_must_be_simple_identifiers(self, mock_labels):
         mock_labels.return_value = {}
-        config = {"models": [{"scene": "front yard", "devices": ["cpu"]}]}
+        config = {"models": [{"scene": "front yard", "devices": ["onnx:CPU"]}]}
 
         with self.assertRaises(ValidationError):
             FrigateConfig(**(deep_merge(config, self.minimal)))
@@ -272,8 +301,8 @@ class TestConfig(unittest.TestCase):
     def _two_scene_config(self, default_path: str, outdoor_path: str) -> dict:
         return {
             "models": [
-                {"path": default_path, "devices": ["openvino:CPU"]},
-                {"scene": "outdoor", "path": outdoor_path, "devices": ["openvino:GPU"]},
+                {"path": default_path, "devices": ["onnx:CPU"]},
+                {"scene": "outdoor", "path": outdoor_path, "devices": ["onnx:0"]},
             ],
             "cameras": {"back": {"detect": {"scene": "outdoor"}}},
         }
@@ -288,10 +317,10 @@ class TestConfig(unittest.TestCase):
 
         assert len(frigate_config.models) == 1
         model = frigate_config.primary_model
-        assert model.devices == ["openvino:CPU", "openvino:GPU"]
+        assert model.devices == ["onnx:CPU", "onnx:0"]
         assert [d.raw for d in frigate_config.devices_for_model(model)] == [
-            "openvino:CPU",
-            "openvino:GPU",
+            "onnx:CPU",
+            "onnx:0",
         ]
         assert frigate_config.model_for_camera("back") is model
         assert frigate_config.cameras["back"].detect.scene == "default"
@@ -338,8 +367,8 @@ class TestConfig(unittest.TestCase):
         mock_labels.return_value = {}
         config = {
             "models": [
-                {"scene": "outdoor", "path": "/etc/hosts", "devices": ["openvino:GPU"]},
-                {"path": "/etc/hosts", "devices": ["openvino:CPU"]},
+                {"scene": "outdoor", "path": "/etc/hosts", "devices": ["onnx:0"]},
+                {"path": "/etc/hosts", "devices": ["onnx:CPU"]},
             ],
             "cameras": {"back": {"detect": {"scene": "outdoor"}}},
         }
@@ -347,38 +376,18 @@ class TestConfig(unittest.TestCase):
         frigate_config = FrigateConfig(**(deep_merge(config, self.minimal)))
 
         assert [model.scene for model in frigate_config.models] == ["default"]
-        assert frigate_config.primary_model.devices == ["openvino:CPU", "openvino:GPU"]
+        assert frigate_config.primary_model.devices == ["onnx:CPU", "onnx:0"]
         assert frigate_config.model_for_camera("back").scene == "default"
-
-    @patch("frigate.detectors.detector_config.load_labels")
-    def test_models_on_different_detectors_are_kept_apart(self, mock_labels):
-        mock_labels.return_value = {}
-        config = {
-            "models": [
-                {"path": "/etc/hosts", "devices": ["openvino:CPU"]},
-                {"scene": "outdoor", "path": "/etc/hosts", "devices": ["onnx"]},
-            ],
-        }
-
-        frigate_config = FrigateConfig(**(deep_merge(config, self.minimal)))
-
-        assert len(frigate_config.models) == 2
-
-    @patch("frigate.detectors.detector_config.load_labels")
-    def test_model_devices_must_share_a_detector(self, mock_labels):
-        mock_labels.return_value = {}
-        config = {"models": [{"devices": ["cpu", "openvino:CPU"]}]}
-
-        with self.assertRaises(ValidationError):
-            FrigateConfig(**(deep_merge(config, self.minimal)))
 
     @patch("frigate.detectors.detector_config.load_labels")
     def test_model_requires_a_known_detector(self, mock_labels):
         mock_labels.return_value = {}
-        config = {"models": [{"devices": ["not_a_detector:0"]}]}
 
-        with self.assertRaises(ValidationError):
-            FrigateConfig(**(deep_merge(config, self.minimal)))
+        for device in ("not_a_detector:0", "cpu", "openvino:CPU", "zmq"):
+            config = {"models": [{"devices": [device]}]}
+
+            with self.subTest(device=device), self.assertRaises(ValidationError):
+                FrigateConfig(**(deep_merge(config, self.minimal)))
 
     @patch("frigate.detectors.detector_config.load_labels")
     def test_model_requires_a_device(self, mock_labels):
@@ -391,20 +400,12 @@ class TestConfig(unittest.TestCase):
     @patch("frigate.detectors.detector_config.load_labels")
     def test_shareable_devices_may_repeat(self, mock_labels):
         mock_labels.return_value = {}
-        config = {"models": [{"devices": ["openvino:GPU", "openvino:GPU"]}]}
+        config = {"models": [{"devices": ["onnx:0", "onnx:0"]}]}
 
         frigate_config = FrigateConfig(**(deep_merge(config, self.minimal)))
         devices = frigate_config.devices_for_model(frigate_config.primary_model)
 
-        assert runner_names(devices) == ["openvino:GPU", "openvino:GPU#2"]
-
-    @patch("frigate.detectors.detector_config.load_labels")
-    def test_exclusive_devices_may_not_repeat(self, mock_labels):
-        mock_labels.return_value = {}
-        config = {"models": [{"devices": ["edgetpu:pci:0", "edgetpu:pci:0"]}]}
-
-        with self.assertRaises(ValidationError):
-            FrigateConfig(**(deep_merge(config, self.minimal)))
+        assert runner_names(devices) == ["onnx:0", "onnx:0#2"]
 
     def test_invalid_mqtt_config(self):
         config = {
@@ -1458,7 +1459,7 @@ class TestConfig(unittest.TestCase):
     def test_merge_labelmap(self):
         config = {
             "mqtt": {"host": "mqtt"},
-            "models": [{"labelmap": {7: "truck"}, "devices": ["cpu"]}],
+            "models": [{"labelmap": {7: "truck"}, "devices": ["onnx:CPU"]}],
             "cameras": {
                 "back": {
                     "ffmpeg": {
@@ -1531,7 +1532,7 @@ class TestConfig(unittest.TestCase):
     def test_default_labelmap(self):
         config = {
             "mqtt": {"host": "mqtt"},
-            "models": [{"width": 320, "height": 320, "devices": ["cpu"]}],
+            "models": [{"width": 320, "height": 320, "devices": ["onnx:CPU"]}],
             "cameras": {
                 "back": {
                     "ffmpeg": {

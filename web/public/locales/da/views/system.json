@@ -52,14 +52,11 @@
         "toast": {
           "success": "Kopierede GPU information til udklipsholder"
         }
-      },
-      "npuUsage": "NPU forbrug",
-      "npuMemory": "NPU hukommelse"
+      }
     },
     "detector": {
       "title": "Detektorer",
       "inferenceSpeed": "Detektorinferenshastighed",
-      "temperature": "Detektor temperatur",
       "cpuUsage": "Detektor CPU forbrug",
       "cpuUsageInformation": "CPU brugt til at forberede input- og outputdata til/fra detektionsmodeller. Denne værdi måler ikke inferensforbrug, selvom der bruges en GPU eller accelerator.",
       "memoryUsage": "Detektorhummelsesforbrug"

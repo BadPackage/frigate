@@ -84,12 +84,6 @@ export default function Statusbar() {
             case "amd-vaapi":
               gpuTitle = "AMD GPU";
               break;
-            case "intel-gpu":
-              gpuTitle = "Intel GPU";
-              break;
-            case "rockchip":
-              gpuTitle = "Rockchip GPU";
-              break;
             default:
               gpuTitle = name;
               break;

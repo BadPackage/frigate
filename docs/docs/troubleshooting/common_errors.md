@@ -102,15 +102,15 @@ See [Recordings cache warnings and errors](/troubleshooting/recordings#i-see-the
 
 <FaqItem id="failed-to-sync-surface" question="Failed to sync surface / Failed to download frame: -5 / Error while filtering">
 
-A VAAPI/QSV hardware frame-sync failure between FFmpeg and the GPU driver, not a Frigate bug. It usually appears when the detect stream is being scaled or decoded on the GPU.
+A VAAPI hardware frame-sync failure between FFmpeg and the GPU driver, not a Frigate bug. It usually appears when the detect stream is being scaled or decoded on the GPU.
 
-See [GPU: Failed to download frame: -5](/troubleshooting/gpu#failed-to-download-frame--5), which lists the fixes in order (switch VAAPI/QSV preset, change `LIBVA_DRIVER_NAME`, use an H.264 substream, match detect resolution and fps to the stream).
+See [GPU: Failed to download frame: -5](/troubleshooting/gpu#failed-to-download-frame--5), which lists the fixes in order (check `LIBVA_DRIVER_NAME`, use an H.264 substream, match detect resolution and fps to the stream).
 
 </FaqItem>
 
 <FaqItem id="no-decoder-surfaces-left" question="No decoder surfaces left / Can't allocate a surface">
 
-Both mean the GPU ran out of decode surfaces: `No decoder surfaces left` is NVIDIA NVDEC, `Can't allocate a surface` is Intel QSV. This is surface-pool exhaustion, typically from too many concurrent hardware-decoded cameras on one GPU (consumer NVIDIA cards have a driver-enforced limit on simultaneous decode sessions). Reduce the number of cameras decoding on that GPU, decode some on the CPU, or move to hardware without the session cap.
+Both mean the GPU ran out of decode surfaces (`No decoder surfaces left` comes from NVIDIA NVDEC). This is surface-pool exhaustion, typically from too many concurrent hardware-decoded cameras on one GPU (consumer NVIDIA cards have a driver-enforced limit on simultaneous decode sessions). Reduce the number of cameras decoding on that GPU, decode some on the CPU, or move to hardware without the session cap.
 
 </FaqItem>
 
@@ -124,10 +124,7 @@ This comes from the NVIDIA container runtime while starting the container, not f
 
 <FaqItem id="illegal-instruction" question="Illegal instruction (core dumped)">
 
-The process was killed by the CPU for executing an unsupported instruction. There are two distinct causes in Frigate:
-
-- **A Coral EdgeTPU** on a newer kernel with an outdated gasket driver. See [EdgeTPU: Illegal instruction](/troubleshooting/edgetpu#attempting-to-load-tpu-as-pci--fatal-python-error-illegal-instruction).
-- **A CPU without AVX/AVX2**, when enabling semantic search, face recognition, license plate recognition, classification, or audio transcription. These features use libraries compiled with AVX and crash immediately on CPUs that lack it (commonly Intel Celeron/Pentium before the 2020 Tiger Lake generation). See the [CPU requirements](/frigate/planning_setup#cpu).
+The process was killed by the CPU for executing an unsupported instruction. In Frigate this is caused by a CPU without AVX/AVX2, when enabling semantic search, face recognition, license plate recognition, classification, or audio transcription. These features use libraries compiled with AVX and crash immediately on CPUs that lack it (commonly Intel Celeron/Pentium before the 2020 Tiger Lake generation). See the [CPU requirements](/frigate/planning_setup#cpu).
 
 </FaqItem>
 
@@ -143,11 +140,15 @@ ONNX Runtime CUDA errors. `999` (`cudaErrorUnknown`) is a general, unrecoverable
 
 </FaqItem>
 
-<FaqItem id="openvino-no-supported-devices" question="Can't get OPTIMIZATION_CAPABILITIES property as no supported devices found">
+<FaqItem id="only-onnx-models" question="Model uses a .tflite or .xml file, but only ONNX models are supported">
 
-OpenVINO could not find the configured device (usually `GPU` or `NPU`). Most often the `/dev/dri` render node is not passed into the container, or the wrong render node is mapped when an iGPU and a discrete GPU coexist.
+Object detection runs every model with ONNX Runtime, so TensorFlow Lite (`.tflite`) and OpenVINO IR (`.xml`) models can no longer be used. Convert the model to ONNX, or remove the model's `path` to run the bundled default model. Configs that used the default CPU or OpenVINO model are moved to the new default model automatically. See [Object Detectors](/configuration/object_detectors).
 
-See [GPU: no supported devices found](/troubleshooting/gpu#cant-get-optimization_capabilities-property-as-no-supported-devices-found).
+</FaqItem>
+
+<FaqItem id="device-not-available" question="Device ... is not available, running on CPU instead">
+
+The model's device names hardware that this image or host can't provide, such as `onnx:0` without a GPU passed to the container or in the standard image, so detection fell back to the CPU. Check that the right image is used and the GPU is passed through. See [Object Detectors](/configuration/object_detectors#configuring-models-and-hardware).
 
 </FaqItem>
 
@@ -219,7 +220,7 @@ Rows stored in the corrupted pages cannot be recovered, so expect to lose some t
 
 As a last resort, stop Frigate, delete `frigate.db`, and restart. Frigate recreates it, but existing recordings lose all of their metadata. If a `backup.db` exists next to your database, Frigate wrote it before the last schema migration and restoring it recovers everything up to that point.
 
-Repeat corruption usually points at the underlying storage: move the database off a network share, and on Raspberry Pi check power delivery and the SD card or SSD.
+Repeat corruption usually points at the underlying storage: move the database off a network share, and on single-board computers check power delivery and the SD card or SSD.
 
 </FaqItem>
 

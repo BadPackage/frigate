@@ -85,8 +85,7 @@
       "memoryUsage": "Ilmaiseman muistinkäyttö",
       "title": "Ilmaisimet",
       "inferenceSpeed": "Ilmaisimen päättelynopeus",
-      "cpuUsage": "Ilmaisimen CPU-käyttö",
-      "temperature": "Ilmaisimen lämpötila"
+      "cpuUsage": "Ilmaisimen CPU-käyttö"
     },
     "title": "Yleinen"
   },

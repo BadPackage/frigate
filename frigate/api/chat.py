@@ -196,14 +196,14 @@ async def _execute_search_objects(
     if after:
         try:
             after = _parse_as_local_timestamp(after)
-        except (ValueError, AttributeError, TypeError):
+        except ValueError, AttributeError, TypeError:
             logger.warning(f"Invalid 'after' timestamp format: {after}")
             after = None
 
     if before:
         try:
             before = _parse_as_local_timestamp(before)
-        except (ValueError, AttributeError, TypeError):
+        except ValueError, AttributeError, TypeError:
             logger.warning(f"Invalid 'before' timestamp format: {before}")
             before = None
 
@@ -1116,7 +1116,7 @@ def _execute_get_profile_status(request: Request) -> dict[str, Any]:
         try:
             dt = datetime.fromtimestamp(ts)
             last_activated[name] = dt.strftime("%Y-%m-%d %I:%M:%S %p")
-        except (TypeError, ValueError, OSError):
+        except TypeError, ValueError, OSError:
             last_activated[name] = str(ts)
 
     return {
@@ -1147,12 +1147,12 @@ def _execute_get_recap(
 
     try:
         after = _parse_as_local_timestamp(after_str)
-    except (ValueError, AttributeError, TypeError):
+    except ValueError, AttributeError, TypeError:
         return {"error": f"Invalid 'after' timestamp: {after_str}"}
 
     try:
         before = _parse_as_local_timestamp(before_str)
-    except (ValueError, AttributeError, TypeError):
+    except ValueError, AttributeError, TypeError:
         return {"error": f"Invalid 'before' timestamp: {before_str}"}
 
     cameras = arguments.get("cameras", "all")
@@ -1242,12 +1242,12 @@ def _execute_get_recap(
                     event["time"] = datetime.fromtimestamp(start_ts).strftime(
                         "%I:%M %p"
                     )
-                except (TypeError, ValueError, OSError):
+                except TypeError, ValueError, OSError:
                     pass
             if end_ts is not None and start_ts is not None:
                 try:
                     event["duration_seconds"] = round(end_ts - start_ts)
-                except (TypeError, ValueError):
+                except TypeError, ValueError:
                     pass
 
             events.append(event)

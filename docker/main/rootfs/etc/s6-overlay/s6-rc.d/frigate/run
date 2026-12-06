@@ -48,11 +48,6 @@ run_as+=(env
     "LD_LIBRARY_PATH=${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${runtime_home}/.local/lib"
     "PATH=${PATH}:${runtime_home}/.local/bin")
 
-# opt out of openvino telemetry; the marker lands under the service's HOME
-if [ -e /usr/local/bin/opt_in_out ]; then
-  "${run_as[@]}" /usr/local/bin/opt_in_out --opt_out > /dev/null 2>&1 || true
-fi
-
 echo "[INFO] Starting Frigate..."
 
 cd /opt/frigate || echo "[ERROR] Failed to change working directory to /opt/frigate"

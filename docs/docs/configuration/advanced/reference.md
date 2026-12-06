@@ -148,9 +148,10 @@ auth:
       - front_door
       - back_yard
 
-# Optional: object detection models. Defaults to a single model on a CPU detector.
-# NOTE: The default values are for the EdgeTPU detector.
-# Other detectors will require the model config to be set.
+# Optional: object detection models. Defaults to a single model running the
+# bundled YOLOX nano model on the best hardware available.
+# NOTE: The values shown are those of the bundled model, which a model without a
+# path uses. A custom model needs its own values set.
 models:
     # Optional: the camera environment this model is for (default: shown below)
     # Cameras select a model by setting detect -> scene to a matching value, and
@@ -158,34 +159,34 @@ models:
     # Any name made up of letters, numbers, _ and - is valid, such as thermal.
     # Models that use the same model file are combined into one model.
   - scene: default
-    # Required: hardware this model runs on, as <detector> or <detector>:<device>
+    # Required: hardware this model runs on, as onnx or onnx:<device>, where the
+    # device is AUTO, CPU, OpenVINO, Tensorrt or a GPU index such as 0.
     # See https://docs.frigate.video/configuration/object_detectors for the
-    # detectors available and the devices each one accepts. All of a model's
-    # devices must use the same detector. Listing the same device more than once
+    # hardware each image supports. Listing the same device more than once
     # runs additional inference processes on it.
     devices:
-      - edgetpu:pci:0
-    # Required: path to the model (default: automatic based on detector)
-    path: /edgetpu_model.tflite
-    # Required: path to the labelmap (default: shown below)
-    labelmap_path: /labelmap.txt
-    # Required: Object detection model input width (default: shown below)
-    width: 320
-    # Required: Object detection model input height (default: shown below)
-    height: 320
+      - onnx
+    # Optional: path to an ONNX model (default: the bundled model, shown below)
+    path: /yolox_nano.onnx
+    # Required: path to the labelmap
+    labelmap_path: /labelmap/coco-80.txt
+    # Required: Object detection model input width
+    width: 416
+    # Required: Object detection model input height
+    height: 416
     # Required: Object detection model input colorspace
-    # Valid values are rgb, bgr, or yuv. (default: shown below)
-    input_pixel_format: rgb
+    # Valid values are rgb, bgr, or yuv.
+    input_pixel_format: bgr
     # Required: Object detection model input tensor format
-    # Valid values are nhwc, nchw, hwnc, or hwcn (default: shown below)
-    input_tensor: nhwc
+    # Valid values are nhwc, nchw, hwnc, or hwcn
+    input_tensor: nchw
     # Optional: Data type of the model input tensor
-    # Valid values are float, float_denorm, or int (default: shown below)
-    input_dtype: int
-    # Required: Object detection model architecture, used by detectors that support more
-    # than one model type (openvino, onnx, rknn, memryx, axengine, synaptics, and others)
-    # Valid values are ssd, yolox, yolonas, yolo-generic, rfdetr, dfine (default: shown below)
-    model_type: ssd
+    # Valid values are float, float_denorm, or int
+    input_dtype: float_denorm
+    # Required: Object detection model architecture, which decides how the
+    # model's outputs are decoded
+    # Valid values are ssd, yolox, yolonas, yolo-generic, rfdetr, dfine
+    model_type: yolox
     # Required: Label name modifications. These are merged into the standard labelmap.
     labelmap:
       2: vehicle
@@ -240,7 +241,7 @@ logger:
 
 # Optional: set environment variables
 environment_vars:
-  LIBVA_DRIVER_NAME: i965
+  LIBVA_DRIVER_NAME: radeonsi
 
 # Optional: birdseye configuration
 # NOTE: Can (enabled, mode) be overridden at the camera level
@@ -1217,9 +1218,6 @@ ui:
 
 # Optional: Telemetry configuration
 telemetry:
-  # Optional: Share one anonymous usage report a day (default: shown below)
-  # NOTE: See https://docs.frigate.video/configuration/advanced/analytics for what is sent
-  analytics: False
   # Optional: Enabled network interfaces for bandwidth stats monitoring (default: empty list, let nethogs search all)
   network_interfaces:
     - eth
@@ -1232,10 +1230,6 @@ telemetry:
   stats:
     # Optional: Enable AMD GPU stats (default: shown below)
     amd_gpu_stats: True
-    # Optional: Enable Intel GPU stats (default: shown below)
-    intel_gpu_stats: True
-    # Optional: Treat GPU as SR-IOV to fix GPU stats (default: shown below)
-    intel_gpu_device: None
     # Optional: Enable network bandwidth stats monitoring for camera ffmpeg processes, go2rtc, and object detectors. (default: shown below)
     # NOTE: The container must either be privileged or have cap_net_admin, cap_net_raw capabilities enabled.
     network_bandwidth: False

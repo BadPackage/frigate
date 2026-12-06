@@ -23,7 +23,7 @@ class GenAIEmbedding:
     normalized to 768 dimensions for Frigate's sqlite-vec schema.
     """
 
-    def __init__(self, client: "GenAIClient") -> None:
+    def __init__(self, client: GenAIClient) -> None:
         self.client = client
 
     def __call__(

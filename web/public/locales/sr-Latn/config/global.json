@@ -226,10 +226,6 @@
     "telemetry": {
         "label": "Telemetrija",
         "description": "Opcije sistemske telemetrije i statistike, uključujući praćenje GPU-a i mrežnog protoka.",
-        "analytics": {
-            "label": "Deli anonimnu analitiku",
-            "description": "Šalje jedan anoniman izveštaj o korišćenju dnevno kako bi se programerima Frigate-a pomoglo da odluče šta da podrže. Ništa se ne šalje dok je ovo isključeno."
-        },
         "network_interfaces": {
             "label": "Mrežni interfejsi",
             "description": "Lista prefiksa naziva mrežnih interfejsa koji se prate radi statistike protoka."
@@ -241,17 +237,9 @@
                 "label": "Statistika za AMD GPU",
                 "description": "Omogućava prikupljanje statističkih podataka za AMD grafički procesor ukoliko je AMD GPU prisutan."
             },
-            "intel_gpu_stats": {
-                "label": "Statistika za Intel GPU",
-                "description": "Omogućava prikupljanje statističkih podataka za Intel grafički procesor ukoliko je Intel GPU prisutan."
-            },
             "network_bandwidth": {
                 "label": "Mrežni protok",
                 "description": "Omogućava praćenje mrežnog protoka po procesu za ffmpeg procese kamera i detektore (zahteva odgovarajuće sistemske dozvole/mogućnosti)."
-            },
-            "intel_gpu_device": {
-                "label": "Intel GPU uređaj",
-                "description": "Adresa PCI magistrale ili putanja DRM uređaja (npr. /dev/dri/card1) koja se koristi za povezivanje statistike Intel grafičkog procesora sa specifičnim uređajem kada je prisutno više njih."
             }
         },
         "version_check": {
@@ -292,7 +280,7 @@
         },
         "devices": {
             "label": "Hardver za detekciju",
-            "description": "Hardver na kojem se ovaj model pokreće, u formatu „” ili „:” (na primer „edgetpu:pci:0” ili „openvino:GPU”). Navođenje istog uređaja više puta pokreće dodatne procese zaključivanja (inference) na njemu."
+            "description": "Hardver na kojem se ovaj model pokreće, u formatu „” ili „:” (na primer „onnx:0” ili „openvino:CPU”). Navođenje istog uređaja više puta pokreće dodatne procese zaključivanja (inference) na njemu."
         },
         "path": {
             "label": "Putanja do prilagođenog modela za detekciju objekata"
