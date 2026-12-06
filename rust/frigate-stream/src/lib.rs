@@ -7,6 +7,7 @@ pub mod audio;
 pub mod av;
 pub mod camera;
 pub mod config;
+pub mod convert;
 pub mod detect;
 pub mod flac;
 pub mod hub;

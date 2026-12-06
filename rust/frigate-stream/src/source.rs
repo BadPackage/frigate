@@ -15,6 +15,8 @@ use retina::client::{
     TeardownPolicy, Transport,
 };
 use retina::codec::{CodecItem, FrameFormat, ParametersRef};
+
+use crate::convert::AudioConversion;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::sync::mpsc;
 use url::Url;
@@ -63,6 +65,44 @@ pub struct FfmpegSource {
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub raw: Vec<String>,
+}
+
+/// What reading a source natively does with its audio.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NativeAudio {
+    Copy,
+    Drop,
+    /// Converted in-process when the camera sends another codec.
+    Convert(Codec),
+}
+
+impl FfmpegSource {
+    /// The RTSP URL and audio handling when the server can read this source
+    /// itself: the video is copied, and the audio copied, dropped or turned
+    /// into AAC or Opus. ffmpeg would only relay it, and a relay that
+    /// re-encodes the audio builds up delay when the camera's audio clock
+    /// drifts (see [`crate::convert`]).
+    pub fn native(&self) -> Option<(&str, NativeAudio)> {
+        let copies_video = self.video.is_none() && !self.drop_video;
+        let plain = self.hardware.is_none()
+            && self.width.is_none()
+            && self.height.is_none()
+            && self.raw.is_empty();
+
+        if !self.input.starts_with("rtsp://") || !copies_video || !plain {
+            return None;
+        }
+
+        let audio = match (self.drop_audio, self.audio.as_deref()) {
+            (true, _) => NativeAudio::Drop,
+            (false, None) => NativeAudio::Copy,
+            (false, Some("aac")) => NativeAudio::Convert(Codec::Aac),
+            (false, Some("opus")) => NativeAudio::Convert(Codec::Opus),
+            _ => return None,
+        };
+
+        Some((&self.input, audio))
+    }
 }
 
 /// go2rtc's source syntax: the source, then `#key=value` options.
@@ -170,19 +210,57 @@ pub fn masked(text: &str) -> String {
 /// Keeps the stream connected to the first of its sources that works, until
 /// the task is aborted.
 pub async fn run(stream: Arc<Stream>) {
+    // ffmpeg: sources the server can read itself but that only worked
+    // through ffmpeg
+    let mut ffmpeg_only = std::collections::HashSet::new();
+
     loop {
         for source in stream.sources() {
             let shown = masked(&source);
             debug!("Connecting {} to {shown}", stream.name);
 
             let result = match parse(&source) {
-                Source::Rtsp { url, transport } => read_rtsp(&stream, &url, transport).await,
+                Source::Rtsp { url, transport } => {
+                    read_rtsp(&stream, &url, transport, NativeAudio::Copy).await
+                }
                 Source::Ffmpeg(ffmpeg) => {
-                    let ctx = stream.ctx().clone();
-                    match ffmpeg_command(&ctx, &ffmpeg) {
-                        Ok(args) => read_child(&stream, args).await,
-                        Err(e) => Err(e),
+                    let native = ffmpeg.native().filter(|_| !ffmpeg_only.contains(&source));
+                    let mut result = Err(String::new());
+                    // a native session that ran and then ended is retried
+                    // natively; one that never connected falls back now
+                    let mut fall_back = native.is_none();
+
+                    if let Some((url, audio)) = native {
+                        let before = stream.connections();
+                        result = read_rtsp(&stream, url, RtspTransport::Tcp, audio).await;
+
+                        if let Err(e) = &result
+                            && stream.connections() == before
+                        {
+                            debug!(
+                                "{}: reading {shown} directly failed ({}); trying ffmpeg",
+                                stream.name,
+                                masked(e)
+                            );
+                            fall_back = true;
+                        }
                     }
+
+                    if fall_back {
+                        let before = stream.connections();
+                        let ctx = stream.ctx().clone();
+                        result = match ffmpeg_command(&ctx, &ffmpeg) {
+                            Ok(args) => read_child(&stream, args).await,
+                            Err(e) => Err(e),
+                        };
+
+                        if native.is_some() && stream.connections() > before {
+                            info!("{}: {shown} works only through ffmpeg", stream.name);
+                            ffmpeg_only.insert(source.clone());
+                        }
+                    }
+
+                    result
                 }
                 Source::Exec(command) => read_child(&stream, split_command(&command)).await,
             };
@@ -210,6 +288,7 @@ async fn read_rtsp(
     stream: &Arc<Stream>,
     source: &str,
     transport: RtspTransport,
+    audio_mode: NativeAudio,
 ) -> Result<(), String> {
     let shown = masked(source);
     let mut url = Url::parse(source).map_err(|e| format!("invalid URL: {e}"))?;
@@ -237,7 +316,8 @@ async fn read_rtsp(
     let audio = session
         .streams()
         .iter()
-        .position(|s| s.media() == "audio" && supported(s.media(), s.encoding_name()).is_some());
+        .position(|s| s.media() == "audio" && supported(s.media(), s.encoding_name()).is_some())
+        .filter(|_| audio_mode != NativeAudio::Drop);
 
     if video.is_none() && audio.is_none() {
         let found: Vec<String> = session
@@ -280,6 +360,8 @@ async fn read_rtsp(
     let session_id = stream.ctx().new_session();
     let mut tracks: Option<Arc<Tracks>> = None;
     let mut timeout = CONNECT_TIMEOUT;
+    let mut conversion: Option<AudioConversion> = None;
+    let mut audio_dropped = false;
 
     loop {
         let item = match tokio::time::timeout(timeout, demuxed.next()).await {
@@ -336,9 +418,33 @@ async fn read_rtsp(
                 Some(Some(track))
             };
 
-            let (Some(video), Some(audio)) = (track(video), track(audio)) else {
+            let (Some(video), Some(mut audio)) = (track(video), track(audio)) else {
                 continue;
             };
+
+            if let (NativeAudio::Convert(target), Some(source_track)) = (audio_mode, &audio)
+                && conversion.is_none()
+                && !audio_dropped
+            {
+                match AudioConversion::new(source_track, target) {
+                    Ok(converted) => conversion = converted,
+                    Err(e) => {
+                        warning!(
+                            "{}: can't convert {} audio to {}, leaving it out: {e}",
+                            stream.name,
+                            source_track.codec.name(),
+                            target.name()
+                        );
+                        audio_dropped = true;
+                    }
+                }
+            }
+
+            if audio_dropped {
+                audio = None;
+            } else if let Some(conversion) = &conversion {
+                audio = Some(conversion.track.clone());
+            }
 
             let first = tracks.is_none();
             let new = Arc::new(Tracks {
@@ -361,6 +467,34 @@ async fn read_rtsp(
         }
 
         let tracks = tracks.clone().expect("set above");
+
+        if kind == Kind::Audio && (audio_dropped || conversion.is_some()) {
+            let Some(conversion) = &mut conversion else {
+                continue;
+            };
+            let converted = match conversion.convert(pts, &data) {
+                Ok(converted) => converted,
+                Err(e) => {
+                    debug!("{}: skipped unconvertible audio: {e}", stream.name);
+                    continue;
+                }
+            };
+            let wall = unix_now();
+
+            for (pts, packet) in converted {
+                stream.publish(Frame {
+                    tracks: tracks.clone(),
+                    kind,
+                    pts,
+                    key: true,
+                    data: packet.into(),
+                    wall,
+                });
+            }
+
+            continue;
+        }
+
         stream.publish(Frame {
             tracks,
             kind,

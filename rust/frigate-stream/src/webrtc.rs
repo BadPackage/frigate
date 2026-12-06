@@ -21,7 +21,7 @@ use tokio::net::UdpSocket;
 use tokio::sync::mpsc;
 
 use crate::av::{AudioDecoder, AudioEncoder};
-use crate::hub::{RecvError, Stream, Subscription, lock};
+use crate::hub::{RecvError, Stream, Subscription, VIEWER_MAX_DELAY, lock};
 use crate::media::{Codec, Frame, Kind, to_annex_b};
 use crate::timeline::Timeline;
 use crate::{debug, info, warning};
@@ -162,7 +162,7 @@ impl WebRtc {
         let offer = SdpOffer::from_sdp_string(offer).map_err(|e| format!("invalid offer: {e}"))?;
 
         // the stream must be connected to pick the codecs
-        let mut sub = stream.subscribe("webrtc");
+        let mut sub = stream.subscribe("webrtc").live(VIEWER_MAX_DELAY);
         let tracks = sub
             .wait_tracks(Duration::from_secs(15))
             .await
@@ -390,7 +390,7 @@ impl Peer {
                             connected = true;
                             // start from the latest key frame, not from what
                             // queued up while ICE and DTLS ran
-                            self.sub = self.stream.subscribe("webrtc");
+                            self.sub = self.stream.subscribe("webrtc").live(VIEWER_MAX_DELAY);
                             self.need_key = true;
                             info!("WebRTC viewer of {} connected", self.stream.name);
                         }
