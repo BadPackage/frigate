@@ -1,18 +1,12 @@
 # Nvidia ONNX Runtime GPU support, CUDA 13
 --extra-index-url 'https://pypi.nvidia.com'
-# onnxruntime-gpu's [cuda,cudnn] extras pull the matching CUDA 13 runtime,
-# nvrtc, cufft, curand and cudnn wheels from the NVIDIA index automatically,
-# so they don't need to be enumerated here.
-onnxruntime-gpu[cuda,cudnn]==1.32.*; platform_machine == 'x86_64'
-# Supplementary CUDA 13 libraries the CUDA execution provider
-# dlopens but onnxruntime-gpu does not declare. Compatible-release ranges track
-# each library's own CUDA 13 version line; exact patch versions resolve from
-# the NVIDIA index at build time. NVIDIA dropped the -cu13 suffix for CUDA 13
-# wheels (the suffixed names are now empty placeholders), except for NCCL.
+onnxruntime-gpu==1.32.*; platform_machine == 'x86_64'
+# The CUDA 13 libraries the CUDA execution provider and cuDNN load, listed
+# instead of onnxruntime-gpu's [cuda,cudnn] extras, which also pull in cuFFT
+# that nothing in the image uses. cuBLAS comes in with cuDNN. NVRTC is loaded
+# on demand by cuDNN and cuBLASLt to compile kernels at runtime.
+nvidia-cuda-runtime~=13.0; platform_machine == 'x86_64'
+nvidia-cuda-nvrtc~=13.0; platform_machine == 'x86_64'
 nvidia-cublas~=13.0; platform_machine == 'x86_64'
-nvidia-cusolver~=12.0; platform_machine == 'x86_64'
-nvidia-cusparse~=12.6; platform_machine == 'x86_64'
-nvidia-cuda-cupti~=13.0; platform_machine == 'x86_64'
-nvidia-cuda-nvcc~=13.0; platform_machine == 'x86_64'
-nvidia-nvjitlink~=13.0; platform_machine == 'x86_64'
-nvidia-nccl-cu13~=2.28; platform_machine == 'x86_64'
+nvidia-curand~=10.0; platform_machine == 'x86_64'
+nvidia-cudnn-cu13~=9.0; platform_machine == 'x86_64'
