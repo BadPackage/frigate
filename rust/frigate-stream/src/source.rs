@@ -207,12 +207,21 @@ pub fn masked(text: &str) -> String {
     out
 }
 
+/// A native session that fails within this long of starting counts toward
+/// falling back to ffmpeg: some cameras connect fine and then send what the
+/// RTSP client rejects, such as timestamps that run backward.
+const NATIVE_SHORT_SESSION: Duration = Duration::from_secs(30);
+/// Short native sessions in a row before a source falls back to ffmpeg.
+const NATIVE_SHORT_FAILURES: u32 = 3;
+
 /// Keeps the stream connected to the first of its sources that works, until
 /// the task is aborted.
 pub async fn run(stream: Arc<Stream>) {
     // ffmpeg: sources the server can read itself but that only worked
     // through ffmpeg
     let mut ffmpeg_only = std::collections::HashSet::new();
+    // native sessions in a row that failed soon after connecting, by source
+    let mut short_failures = std::collections::HashMap::<String, u32>::new();
 
     loop {
         for source in stream.sources() {
@@ -232,10 +241,19 @@ pub async fn run(stream: Arc<Stream>) {
 
                     if let Some((url, audio)) = native {
                         let before = stream.connections();
+                        let started = std::time::Instant::now();
                         result = read_rtsp(&stream, url, RtspTransport::Tcp, audio).await;
+                        let failures = short_failures.entry(source.clone()).or_default();
+
+                        if result.is_err() && started.elapsed() < NATIVE_SHORT_SESSION {
+                            *failures += 1;
+                        } else {
+                            *failures = 0;
+                        }
 
                         if let Err(e) = &result
-                            && stream.connections() == before
+                            && (stream.connections() == before
+                                || *failures >= NATIVE_SHORT_FAILURES)
                         {
                             debug!(
                                 "{}: reading {shown} directly failed ({}); trying ffmpeg",
@@ -255,6 +273,7 @@ pub async fn run(stream: Arc<Stream>) {
                         };
 
                         if native.is_some() && stream.connections() > before {
+                            short_failures.remove(&source);
                             info!("{}: {shown} works only through ffmpeg", stream.name);
                             ffmpeg_only.insert(source.clone());
                         }
@@ -427,7 +446,7 @@ async fn read_rtsp(
                 && !audio_dropped
             {
                 match AudioConversion::new(source_track, target) {
-                    Ok(converted) => conversion = converted,
+                    Ok(converted) => conversion = Some(converted),
                     Err(e) => {
                         warning!(
                             "{}: can't convert {} audio to {}, leaving it out: {e}",
