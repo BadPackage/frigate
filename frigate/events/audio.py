@@ -2,7 +2,8 @@
 
 import datetime
 import logging
-import subprocess
+import os
+import socket
 import threading
 import time
 from multiprocessing.managers import DictProxy
@@ -14,8 +15,7 @@ import numpy as np
 from frigate.camera import CameraMetrics
 from frigate.comms.detections_updater import DetectionPublisher, DetectionTypeEnum
 from frigate.comms.inter_process import InterProcessRequestor
-from frigate.config import CameraConfig, CameraInput, FrigateConfig
-from frigate.config.camera.ffmpeg import CameraFfmpegConfig
+from frigate.config import CameraConfig, FrigateConfig
 from frigate.config.camera.updater import (
     CameraConfigUpdateEnum,
     CameraConfigUpdateSubscriber,
@@ -23,10 +23,10 @@ from frigate.config.camera.updater import (
 from frigate.config.classification import AudioTranscriptionModelEnum
 from frigate.const import (
     AUDIO_DURATION,
-    AUDIO_FORMAT,
     AUDIO_MAX_BIT_RANGE,
     AUDIO_MIN_CONFIDENCE,
     AUDIO_SAMPLE_RATE,
+    CACHE_DIR,
     EXPIRE_AUDIO_ACTIVITY,
     PROCESS_PRIORITY_HIGH,
     UPDATE_AUDIO_ACTIVITY,
@@ -38,10 +38,8 @@ from frigate.data_processing.real_time.audio_transcription import (
     AudioTranscriptionRealTimeProcessor,
 )
 from frigate.data_processing.types import DataProcessorMetrics
-from frigate.ffmpeg_presets import parse_preset_input
-from frigate.log import LogPipe, suppress_stderr_during
-from frigate.util.builtin import get_ffmpeg_arg_list, load_labels
-from frigate.util.ffmpeg import start_or_restart_ffmpeg, stop_ffmpeg
+from frigate.log import suppress_stderr_during
+from frigate.util.builtin import load_labels
 from frigate.util.process import FrigateProcess
 
 try:
@@ -53,32 +51,44 @@ except ModuleNotFoundError:
 logger = logging.getLogger(__name__)
 
 
-def get_ffmpeg_command(ffmpeg: CameraFfmpegConfig) -> list[str]:
-    ffmpeg_input: CameraInput = [i for i in ffmpeg.inputs if "audio" in i.roles][0]
-    input_args = get_ffmpeg_arg_list(ffmpeg.global_args) + (
-        parse_preset_input(ffmpeg_input.input_args, 1)
-        or get_ffmpeg_arg_list(ffmpeg_input.input_args)
-        or parse_preset_input(ffmpeg.input_args, 1)
-        or get_ffmpeg_arg_list(ffmpeg.input_args)
-    )
-    return (
-        [ffmpeg.ffmpeg_path, "-vn", "-threads", "1"]
-        + input_args
-        + ["-i"]
-        + [ffmpeg_input.path]
-        + [
-            "-threads",
-            "1",
-            "-f",
-            f"{AUDIO_FORMAT}",
-            "-ar",
-            f"{AUDIO_SAMPLE_RATE}",
-            "-ac",
-            "1",
-            "-y",
-            "pipe:",
-        ]
-    )
+def audio_socket_path(camera: str) -> str:
+    """The socket the stream server writes a camera's audio to."""
+    return os.path.join(CACHE_DIR, f"audio_{camera}.sock")
+
+
+class AudioSocket:
+    """A camera's audio from the stream server: 16 kHz mono s16le PCM, the
+    format ffmpeg's `-f s16le -ar 16000 -ac 1` piped before."""
+
+    def __init__(self, path: str) -> None:
+        self.socket = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+
+        try:
+            self.socket.connect(path)
+        except OSError:
+            self.socket.close()
+            raise
+
+    def read(self, size: int, timeout: float) -> bytes | None:
+        """Read exactly size bytes, or None when the audio stopped."""
+        self.socket.settimeout(timeout)
+        data = bytearray()
+
+        while len(data) < size:
+            try:
+                chunk = self.socket.recv(size - len(data))
+            except OSError:
+                return None
+
+            if not chunk:
+                return None
+
+            data += chunk
+
+        return bytes(data)
+
+    def close(self) -> None:
+        self.socket.close()
 
 
 class AudioProcessor(FrigateProcess):
@@ -251,9 +261,8 @@ class AudioEventMaintainer(threading.Thread):
         self.shape = (int(round(AUDIO_DURATION * AUDIO_SAMPLE_RATE)),)
         self.chunk_size = int(round(AUDIO_DURATION * AUDIO_SAMPLE_RATE * 2))
         self.logger = logging.getLogger(f"audio.{self.camera_config.name}")
-        self.ffmpeg_cmd = get_ffmpeg_command(self.camera_config.ffmpeg)
-        self.logpipe = LogPipe(f"ffmpeg.{self.camera_config.name}.audio")
-        self.audio_listener: subprocess.Popen[Any] | None = None
+        self.audio_listener: AudioSocket | None = None
+        self.audio_status: str | None = None
         self.audio_transcription_model_runner = audio_transcription_model_runner
         self.genai_manager = genai_manager
         self.transcription_processor = None
@@ -378,47 +387,54 @@ class AudioEventMaintainer(threading.Thread):
 
         return float(rms), float(dBFS)
 
-    def start_or_restart_ffmpeg(self) -> None:
-        self.audio_listener = start_or_restart_ffmpeg(
-            self.ffmpeg_cmd,
-            self.logger,
-            self.logpipe,
-            self.chunk_size,
-            self.audio_listener,
-        )
-        self.requestor.send_data(f"{self.camera_config.name}/status/audio", "online")
+    def start_listening(self) -> None:
+        """Connect to the camera's audio in the stream server."""
+        self.stop_listening()
 
-    def read_audio(self) -> None:
-        def log_and_restart() -> None:
-            if self.stop_event.is_set():
-                return
-
-            time.sleep(self.camera_config.ffmpeg.retry_interval)
-            self.start_or_restart_ffmpeg()
-
-        if self.audio_listener is None or self.audio_listener.stdout is None:
-            log_and_restart()
-            return
+        assert self.camera_config.name is not None
 
         try:
-            chunk = self.audio_listener.stdout.read(self.chunk_size)
+            self.audio_listener = AudioSocket(
+                audio_socket_path(self.camera_config.name)
+            )
+        except OSError:
+            # the server hasn't started the camera yet
+            return
 
-            if not chunk:
-                if self.audio_listener.poll() is not None:
-                    self.requestor.send_data(
-                        f"{self.camera_config.name}/status/audio", "offline"
-                    )
-                    self.logger.error("ffmpeg process is not running, restarting...")
-                    log_and_restart()
-                    return
+    def stop_listening(self) -> None:
+        if self.audio_listener is not None:
+            self.audio_listener.close()
 
+        self.audio_listener = None
+
+    def read_audio(self) -> None:
+        if self.audio_listener is None:
+            self.start_listening()
+
+            if self.audio_listener is None:
+                self.camera_stop_event.wait(1)
                 return
 
-            audio = np.frombuffer(chunk, dtype=np.int16)
-            self.detect_audio(audio)
-        except Exception as e:
-            self.logger.error(f"Error reading audio data from ffmpeg process: {e}")
-            log_and_restart()
+        # a few chunks' time without audio means the camera stopped sending it
+        chunk = self.audio_listener.read(self.chunk_size, timeout=AUDIO_DURATION * 5)
+
+        if chunk is None:
+            self.send_audio_status("offline")
+            self.logger.debug("No audio from the stream server, reconnecting")
+            self.stop_listening()
+            self.stop_event.wait(self.camera_config.ffmpeg.retry_interval)
+            return
+
+        # online only once audio arrives: the socket connects while the
+        # camera is still down
+        self.send_audio_status("online")
+        audio = np.frombuffer(chunk, dtype=np.int16)
+        self.detect_audio(audio)
+
+    def send_audio_status(self, status: str) -> None:
+        if status != self.audio_status:
+            self.audio_status = status
+            self.requestor.send_data(f"{self.camera_config.name}/status/audio", status)
 
     def stop(self) -> None:
         """Signal this maintainer to exit its run loop and clean up."""
@@ -426,7 +442,7 @@ class AudioEventMaintainer(threading.Thread):
 
     def run(self) -> None:
         if self.camera_config.enabled:
-            self.start_or_restart_ffmpeg()
+            self.start_listening()
 
         while not self.stop_event.is_set() and not self.camera_stop_event.is_set():
             # check if there is an updated config
@@ -441,11 +457,9 @@ class AudioEventMaintainer(threading.Thread):
                     self.logger.debug(
                         f"Enabling audio detections for {self.camera_config.name}"
                     )
-                    self.start_or_restart_ffmpeg()
+                    self.start_listening()
                 else:
-                    self.requestor.send_data(
-                        f"{self.camera_config.name}/status/audio", "disabled"
-                    )
+                    self.send_audio_status("disabled")
                     self.logger.debug(
                         f"Disabling audio detections for {self.camera_config.name}, ending events"
                     )
@@ -453,10 +467,7 @@ class AudioEventMaintainer(threading.Thread):
                         EXPIRE_AUDIO_ACTIVITY, self.camera_config.name
                     )
 
-                    if self.audio_listener:
-                        stop_ffmpeg(self.audio_listener, self.logger)
-
-                    self.audio_listener = None
+                    self.stop_listening()
                 self.was_enabled = enabled
                 continue
 
@@ -477,15 +488,13 @@ class AudioEventMaintainer(threading.Thread):
 
             self.read_audio()
 
-        if self.audio_listener:
-            stop_ffmpeg(self.audio_listener, self.logger)
+        self.stop_listening()
         if self.transcription_thread:
             self.transcription_thread.join(timeout=2)
             if self.transcription_thread.is_alive():
                 self.logger.warning(
                     f"Audio transcription thread {self.transcription_thread.name} is still alive"
                 )
-        self.logpipe.close()
         self.requestor.stop()
         self.config_subscriber.stop()
         self.detection_publisher.stop()

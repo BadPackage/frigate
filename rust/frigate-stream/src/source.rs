@@ -1,0 +1,744 @@
+//! Connects a stream to its sources and publishes what they send.
+//!
+//! `rtsp://` sources are read here with retina. Everything else runs in an
+//! ffmpeg child that publishes RTSP back to this server, as go2rtc's
+//! `ffmpeg:` and `exec:` sources do.
+
+use std::num::NonZeroU32;
+use std::process::Stdio;
+use std::sync::Arc;
+use std::time::Duration;
+
+use futures::StreamExt;
+use retina::client::{
+    Credentials, InitialTimestampPolicy, PlayOptions, Session, SessionOptions, SetupOptions,
+    TeardownPolicy, Transport,
+};
+use retina::codec::{CodecItem, FrameFormat, ParametersRef};
+use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::sync::mpsc;
+use url::Url;
+
+use crate::config::Hwaccel;
+use crate::hub::{Context, Stream, lock};
+use crate::media::{Codec, Frame, Kind, Track, Tracks, unix_now};
+use crate::rtsp::{PUBLISH_PREFIX, Publish};
+use crate::{debug, info, warning};
+
+/// How long a source may take to connect and send its first frame.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// A connected source that sends nothing for this long is reconnected.
+const READ_TIMEOUT: Duration = Duration::from_secs(10);
+
+#[derive(Debug, PartialEq)]
+pub enum Source {
+    /// Read here.
+    Rtsp {
+        url: String,
+        transport: RtspTransport,
+    },
+    /// ffmpeg reads the input and publishes what it makes of it.
+    Ffmpeg(FfmpegSource),
+    /// A command that publishes RTSP to `{output}`.
+    Exec(String),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RtspTransport {
+    Tcp,
+    Udp,
+}
+
+#[derive(Debug, Default, PartialEq)]
+pub struct FfmpegSource {
+    pub input: String,
+    /// None copies the video.
+    pub video: Option<String>,
+    /// None copies the audio.
+    pub audio: Option<String>,
+    pub drop_video: bool,
+    pub drop_audio: bool,
+    pub hardware: Option<Option<String>>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub raw: Vec<String>,
+}
+
+/// go2rtc's source syntax: the source, then `#key=value` options.
+pub fn parse(source: &str) -> Source {
+    if let Some(command) = source.strip_prefix("exec:") {
+        return Source::Exec(command.to_string());
+    }
+
+    let (target, options) = match source.split_once('#') {
+        Some((target, options)) => (target, options),
+        None => (source, ""),
+    };
+    let options: Vec<(&str, &str)> = options
+        .split('#')
+        .filter(|o| !o.is_empty())
+        .map(|o| o.split_once('=').unwrap_or((o, "")))
+        .collect();
+
+    if let Some(input) = target.strip_prefix("ffmpeg:") {
+        let mut ffmpeg = FfmpegSource {
+            input: input.to_string(),
+            ..Default::default()
+        };
+        let mut video_set = false;
+        let mut audio_set = false;
+
+        for (key, value) in options {
+            match key {
+                "video" => {
+                    video_set = true;
+                    ffmpeg.video = (value != "copy").then(|| value.to_string());
+                }
+                "audio" if !audio_set => {
+                    audio_set = true;
+                    ffmpeg.audio = (value != "copy").then(|| value.to_string());
+                }
+                "hardware" => {
+                    ffmpeg.hardware = Some((!value.is_empty()).then(|| value.to_string()))
+                }
+                "width" => ffmpeg.width = value.parse().ok(),
+                "height" => ffmpeg.height = value.parse().ok(),
+                "raw" => ffmpeg.raw.push(value.to_string()),
+                _ => {}
+            }
+        }
+
+        // naming only one kind leaves the other out, as in go2rtc
+        ffmpeg.drop_video = audio_set && !video_set;
+        ffmpeg.drop_audio = video_set && !audio_set;
+        return Source::Ffmpeg(ffmpeg);
+    }
+
+    if target.starts_with("rtsp://") {
+        let transport = match options.iter().find(|(k, _)| *k == "transport") {
+            Some((_, "udp")) => RtspTransport::Udp,
+            _ => RtspTransport::Tcp,
+        };
+        return Source::Rtsp {
+            url: target.to_string(),
+            transport,
+        };
+    }
+
+    // rtsps, http, rtmp and the rest: ffmpeg copies them
+    Source::Ffmpeg(FfmpegSource {
+        input: target.replacen("rtspx://", "rtsps://", 1),
+        ..Default::default()
+    })
+}
+
+/// Text with the password of every URL in it hidden, for logs: a source,
+/// an ffmpeg command line or ffmpeg's own error output.
+pub fn masked(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+
+    while let Some(scheme_end) = rest.find("://") {
+        let (head, tail) = rest.split_at(scheme_end + 3);
+        out.push_str(head);
+
+        // the URL ends at whitespace or a quote; a password may hold '/',
+        // '?' or '#', so the user info runs to the URL's last '@'
+        let url_end = tail
+            .find(|c: char| c.is_whitespace() || matches!(c, '\'' | '"'))
+            .unwrap_or(tail.len());
+        let url = &tail[..url_end];
+
+        match url.rfind('@') {
+            Some(at) => {
+                let user = url[..at].split(':').next().unwrap_or_default();
+                out.push_str(user);
+                out.push_str(":*");
+                out.push_str(&url[at..]);
+            }
+            None => out.push_str(url),
+        }
+
+        rest = &tail[url_end..];
+    }
+
+    out.push_str(rest);
+    out
+}
+
+/// Keeps the stream connected to the first of its sources that works, until
+/// the task is aborted.
+pub async fn run(stream: Arc<Stream>) {
+    loop {
+        for source in stream.sources() {
+            let shown = masked(&source);
+            debug!("Connecting {} to {shown}", stream.name);
+
+            let result = match parse(&source) {
+                Source::Rtsp { url, transport } => read_rtsp(&stream, &url, transport).await,
+                Source::Ffmpeg(ffmpeg) => {
+                    let ctx = stream.ctx().clone();
+                    match ffmpeg_command(&ctx, &ffmpeg) {
+                        Ok(args) => read_child(&stream, args).await,
+                        Err(e) => Err(e),
+                    }
+                }
+                Source::Exec(command) => read_child(&stream, split_command(&command)).await,
+            };
+
+            let error = match result {
+                Ok(()) => {
+                    info!("{}: {shown} ended its stream", stream.name);
+                    None
+                }
+                Err(e) => {
+                    let e = masked(&e);
+                    warning!("{}: {shown} failed: {e}", stream.name);
+                    Some(e)
+                }
+            };
+
+            stream.disconnected(&shown, error);
+        }
+
+        tokio::time::sleep(stream.ctx().retry_interval).await;
+    }
+}
+
+async fn read_rtsp(
+    stream: &Arc<Stream>,
+    source: &str,
+    transport: RtspTransport,
+) -> Result<(), String> {
+    let shown = masked(source);
+    let mut url = Url::parse(source).map_err(|e| format!("invalid URL: {e}"))?;
+    let creds = (!url.username().is_empty()).then(|| Credentials {
+        username: decode(url.username()),
+        password: decode(url.password().unwrap_or_default()),
+    });
+    let _ = url.set_username("");
+    let _ = url.set_password(None);
+
+    let options = SessionOptions::default()
+        .creds(creds)
+        .user_agent("Frigate".into())
+        .teardown(TeardownPolicy::Auto);
+    let mut session = tokio::time::timeout(CONNECT_TIMEOUT, Session::describe(url, options))
+        .await
+        .map_err(|_| "timed out connecting".to_string())?
+        .map_err(|e| e.to_string())?;
+
+    let supported = |media: &str, encoding: &str| Codec::from_encoding(media, encoding);
+    let video = session
+        .streams()
+        .iter()
+        .position(|s| supported(s.media(), s.encoding_name()).is_some_and(Codec::is_video));
+    let audio = session
+        .streams()
+        .iter()
+        .position(|s| s.media() == "audio" && supported(s.media(), s.encoding_name()).is_some());
+
+    if video.is_none() && audio.is_none() {
+        let found: Vec<String> = session
+            .streams()
+            .iter()
+            .map(|s| format!("{}/{}", s.media(), s.encoding_name()))
+            .collect();
+        return Err(format!(
+            "no H.264, H.265, AAC, Opus or G.711 media (found {}); use an ffmpeg: source to transcode it",
+            found.join(", ")
+        ));
+    }
+
+    let transport = match transport {
+        RtspTransport::Tcp => Transport::Tcp(Default::default()),
+        RtspTransport::Udp => Transport::Udp(Default::default()),
+    };
+
+    for index in video.iter().chain(audio.iter()) {
+        session
+            .setup(
+                *index,
+                SetupOptions::default()
+                    .transport(transport.clone())
+                    .frame_format(FrameFormat::MP4),
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+
+    let playing = session
+        .play(
+            PlayOptions::default()
+                .initial_timestamp(InitialTimestampPolicy::Permissive)
+                .enforce_timestamps_with_max_jump_secs(NonZeroU32::new(10).expect("non-zero")),
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut demuxed = playing.demuxed().map_err(|e| e.to_string())?;
+    let session_id = stream.ctx().new_session();
+    let mut tracks: Option<Arc<Tracks>> = None;
+    let mut timeout = CONNECT_TIMEOUT;
+
+    loop {
+        let item = match tokio::time::timeout(timeout, demuxed.next()).await {
+            Err(_) => return Err(format!("no data in {} seconds", timeout.as_secs())),
+            Ok(None) => return Ok(()),
+            Ok(Some(Err(e))) => return Err(e.to_string()),
+            Ok(Some(Ok(item))) => item,
+        };
+
+        let (kind, pts, key, new_parameters, data) = match item {
+            CodecItem::VideoFrame(frame) => {
+                let pts = frame.timestamp().elapsed();
+                let key = frame.is_random_access_point();
+                let new_parameters = frame.has_new_parameters();
+                (Kind::Video, pts, key, new_parameters, frame.into_data())
+            }
+            CodecItem::AudioFrame(frame) => (
+                Kind::Audio,
+                frame.timestamp().elapsed(),
+                true,
+                false,
+                frame.data().to_vec(),
+            ),
+            _ => continue,
+        };
+
+        if tracks.is_none() || new_parameters {
+            let streams = demuxed.streams();
+            let track = |index: Option<usize>| -> Option<Option<Track>> {
+                let Some(index) = index else {
+                    return Some(None);
+                };
+                let s = &streams[index];
+                let codec = Codec::from_encoding(s.media(), s.encoding_name())?;
+                let mut track = Track {
+                    codec,
+                    clock_rate: s.clock_rate_hz(),
+                    channels: s.channels().map(|c| c.get()).unwrap_or(1),
+                    video: None,
+                    audio: None,
+                };
+
+                match s.parameters() {
+                    Some(ParametersRef::Video(v)) => track.video = Some(v.clone()),
+                    Some(ParametersRef::Audio(a)) => {
+                        track.channels = a.channels().get();
+                        track.audio = Some(a.clone());
+                    }
+                    // video parameters come with the first key frame
+                    _ if codec.is_video() => return None,
+                    _ => {}
+                }
+
+                Some(Some(track))
+            };
+
+            let (Some(video), Some(audio)) = (track(video), track(audio)) else {
+                continue;
+            };
+
+            let first = tracks.is_none();
+            let new = Arc::new(Tracks {
+                session: session_id,
+                video,
+                audio,
+            });
+
+            if first {
+                info!(
+                    "{}: connected to {shown} ({})",
+                    stream.name,
+                    new.medias().join("; ")
+                );
+                stream.connected(&shown, new.clone());
+                timeout = READ_TIMEOUT;
+            }
+
+            tracks = Some(new);
+        }
+
+        let tracks = tracks.clone().expect("set above");
+        stream.publish(Frame {
+            tracks,
+            kind,
+            pts,
+            key,
+            data: data.into(),
+            wall: unix_now(),
+        });
+    }
+}
+
+fn decode(text: &str) -> String {
+    url::form_urlencoded::parse(format!("x={}", text.replace('+', "%2B")).as_bytes())
+        .next()
+        .map(|(_, v)| v.into_owned())
+        .unwrap_or_default()
+}
+
+/// The ffmpeg arguments for an `ffmpeg:` source, without the output URL.
+pub fn ffmpeg_command(ctx: &Context, source: &FfmpegSource) -> Result<Vec<String>, String> {
+    let mut input = source.input.clone();
+
+    // a bare name is another stream of this server
+    if !input.contains("://") && !input.starts_with('/') {
+        let port = ctx
+            .rtsp_port
+            .ok_or("the RTSP server is off, so ffmpeg can't read other streams")?;
+        input = format!("rtsp://127.0.0.1:{port}/{input}");
+
+        if let Some((user, password)) = &ctx.rtsp_auth {
+            input = input.replacen("rtsp://", &format!("rtsp://{user}:{password}@"), 1);
+        }
+    }
+
+    let hardware = match &source.hardware {
+        None => Hwaccel::None,
+        Some(None) => ctx.ffmpeg_hardware,
+        Some(Some(name)) => match name.as_str() {
+            "cuda" | "nvenc" => Hwaccel::Cuda,
+            "vaapi" => Hwaccel::Vaapi,
+            _ => Hwaccel::None,
+        },
+    };
+    let encoding = source.video.is_some() && !source.drop_video;
+
+    let mut args: Vec<String> = [
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-fflags",
+        "nobuffer",
+        "-flags",
+        "low_delay",
+    ]
+    .map(String::from)
+    .to_vec();
+
+    if encoding {
+        match hardware {
+            Hwaccel::Cuda => args
+                .extend(["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"].map(String::from)),
+            Hwaccel::Vaapi => args.extend(
+                [
+                    "-hwaccel",
+                    "vaapi",
+                    "-hwaccel_device",
+                    "/dev/dri/renderD128",
+                    "-hwaccel_output_format",
+                    "vaapi",
+                ]
+                .map(String::from),
+            ),
+            Hwaccel::None => {}
+        }
+    }
+
+    if input.starts_with("rtsp") {
+        args.extend(["-rtsp_transport", "tcp", "-timeout", "5000000"].map(String::from));
+    } else if input.starts_with('/') {
+        // a file plays in real time, looped
+        args.extend(["-re", "-stream_loop", "-1"].map(String::from));
+    }
+
+    args.extend(["-i".to_string(), input]);
+
+    if source.drop_video {
+        args.push("-vn".into());
+    } else if let Some(codec) = &source.video {
+        let scale = match (source.width, source.height) {
+            (None, None) => None,
+            (w, h) => Some((
+                w.map(|w| w.to_string()).unwrap_or("-2".into()),
+                h.map(|h| h.to_string()).unwrap_or("-2".into()),
+            )),
+        };
+
+        if let Some((w, h)) = &scale {
+            let filter = match hardware {
+                Hwaccel::Cuda => format!("scale_cuda={w}:{h}"),
+                Hwaccel::Vaapi => format!("scale_vaapi=w={w}:h={h}"),
+                Hwaccel::None => format!("scale={w}:{h}"),
+            };
+            args.extend(["-vf".to_string(), filter]);
+        }
+
+        let encoder: &[&str] = match (codec.as_str(), hardware) {
+            ("h264", Hwaccel::Cuda) => &[
+                "-c:v",
+                "h264_nvenc",
+                "-preset:v",
+                "p2",
+                "-tune:v",
+                "ll",
+                "-profile:v",
+                "high",
+            ],
+            ("h264", Hwaccel::Vaapi) => &["-c:v", "h264_vaapi", "-profile:v", "high"],
+            ("h264", Hwaccel::None) => &[
+                "-c:v",
+                "libx264",
+                "-preset:v",
+                "superfast",
+                "-tune:v",
+                "zerolatency",
+                "-profile:v",
+                "high",
+                "-pix_fmt:v",
+                "yuv420p",
+            ],
+            ("h265", Hwaccel::Cuda) => &["-c:v", "hevc_nvenc", "-preset:v", "p2", "-tune:v", "ll"],
+            ("h265", Hwaccel::Vaapi) => &["-c:v", "hevc_vaapi"],
+            ("h265", Hwaccel::None) => &[
+                "-c:v",
+                "libx265",
+                "-preset:v",
+                "superfast",
+                "-tune:v",
+                "zerolatency",
+                "-pix_fmt:v",
+                "yuv420p",
+            ],
+            (other, _) => return Err(format!("ffmpeg sources can't encode video as {other}")),
+        };
+        args.extend(encoder.iter().map(|s| s.to_string()));
+        args.extend(["-g", "50", "-bf", "0"].map(String::from));
+    } else {
+        args.extend(["-c:v", "copy"].map(String::from));
+    }
+
+    if source.drop_audio {
+        args.push("-an".into());
+    } else {
+        let encoder: &[&str] = match source.audio.as_deref() {
+            None => &["-c:a", "copy"],
+            Some("aac") => &["-c:a", "aac", "-b:a", "96k"],
+            Some("opus") => &[
+                "-c:a",
+                "libopus",
+                "-application:a",
+                "lowdelay",
+                "-b:a",
+                "48k",
+                "-ar:a",
+                "48000",
+                "-ac:a",
+                "2",
+            ],
+            Some("pcma") => &["-c:a", "pcm_alaw", "-ar:a", "8000", "-ac:a", "1"],
+            Some("pcmu") => &["-c:a", "pcm_mulaw", "-ar:a", "8000", "-ac:a", "1"],
+            Some(other) => return Err(format!("ffmpeg sources can't encode audio as {other}")),
+        };
+        args.extend(encoder.iter().map(|s| s.to_string()));
+    }
+
+    args.extend(source.raw.iter().cloned());
+    args.extend(["-f", "rtsp", "-rtsp_transport", "tcp", "{output}"].map(String::from));
+    args.insert(0, ctx.ffmpeg_path.clone());
+    Ok(args)
+}
+
+/// Splits an exec command into arguments, honoring quotes.
+pub fn split_command(command: &str) -> Vec<String> {
+    let mut args = Vec::new();
+    let mut current = String::new();
+    let mut quote: Option<char> = None;
+    let mut has_arg = false;
+
+    for c in command.chars() {
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (Some(_), c) => current.push(c),
+            (None, '"' | '\'') => {
+                quote = Some(c);
+                has_arg = true;
+            }
+            (None, c) if c.is_whitespace() => {
+                if has_arg || !current.is_empty() {
+                    args.push(std::mem::take(&mut current));
+                    has_arg = false;
+                }
+            }
+            (None, c) => current.push(c),
+        }
+    }
+
+    if has_arg || !current.is_empty() {
+        args.push(current);
+    }
+
+    args
+}
+
+/// Removes the publish path when the source stops, however it stops.
+struct PublishPath<'a> {
+    ctx: &'a Context,
+    path: String,
+}
+
+impl Drop for PublishPath<'_> {
+    fn drop(&mut self) {
+        lock(&self.ctx.publishers).remove(&self.path);
+    }
+}
+
+/// Runs a child that publishes RTSP to `{output}` and passes on its frames.
+async fn read_child(stream: &Arc<Stream>, mut args: Vec<String>) -> Result<(), String> {
+    let ctx = stream.ctx().clone();
+    let port = ctx
+        .rtsp_port
+        .ok_or("the RTSP server is off, so ffmpeg sources can't publish")?;
+    let path = format!("{PUBLISH_PREFIX}{:032x}", rand::random::<u128>());
+    let output = format!("rtsp://127.0.0.1:{port}/{path}");
+
+    if !args.iter().any(|a| a.contains("{output}")) {
+        return Err("the command has no {output} to publish to".into());
+    }
+
+    for arg in &mut args {
+        *arg = arg.replace("{output}", &output);
+    }
+
+    let (tx, mut rx) = mpsc::channel(256);
+    lock(&ctx.publishers).insert(path.clone(), tx);
+    let _registered = PublishPath {
+        ctx: &ctx,
+        path: path.clone(),
+    };
+
+    let mut child = tokio::process::Command::new(&args[0])
+        .args(&args[1..])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|e| format!("can't start {}: {e}", args[0]))?;
+
+    // keep ffmpeg's last words for the error
+    let stderr = child.stderr.take().expect("piped");
+    let name = stream.name.clone();
+    let last_lines = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let lines_out = last_lines.clone();
+    let logger = tokio::spawn(async move {
+        let mut lines = BufReader::new(stderr).lines();
+
+        while let Ok(Some(line)) = lines.next_line().await {
+            // ffmpeg names the input, credentials and all, in its errors
+            let line = masked(&line);
+            debug!("{name} ffmpeg: {line}");
+            let mut last = lock(&lines_out);
+            last.push(line);
+
+            if last.len() > 5 {
+                last.remove(0);
+            }
+        }
+    });
+
+    let shown = masked(&args.join(" "));
+    let mut timeout = CONNECT_TIMEOUT;
+    let result = loop {
+        tokio::select! {
+            status = child.wait() => {
+                // let the logger catch the last lines
+                let _ = tokio::time::timeout(Duration::from_millis(200), logger).await;
+                let last = lock(&last_lines).join(" | ");
+                break Err(match status {
+                    Ok(status) if last.is_empty() => format!("ffmpeg exited ({status})"),
+                    Ok(status) => format!("ffmpeg exited ({status}): {last}"),
+                    Err(e) => e.to_string(),
+                });
+            }
+            message = tokio::time::timeout(timeout, rx.recv()) => match message {
+                Err(_) => break Err(format!("no data in {} seconds", timeout.as_secs())),
+                Ok(None) => break Ok(()),
+                Ok(Some(Publish::Tracks(tracks))) => {
+                    if timeout == CONNECT_TIMEOUT {
+                        info!("{}: connected to ffmpeg ({})", stream.name, tracks.medias().join("; "));
+                        stream.connected(&shown, tracks);
+                        timeout = READ_TIMEOUT;
+                    }
+                }
+                Ok(Some(Publish::Frame(frame))) => stream.publish(frame),
+            }
+        }
+    };
+
+    let _ = child.start_kill();
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rtsp_sources_are_read_natively() {
+        assert_eq!(
+            parse("rtsp://cam/stream#transport=udp"),
+            Source::Rtsp {
+                url: "rtsp://cam/stream".into(),
+                transport: RtspTransport::Udp
+            }
+        );
+    }
+
+    #[test]
+    fn other_sources_go_through_ffmpeg() {
+        let Source::Ffmpeg(ffmpeg) = parse("rtspx://cam/stream") else {
+            panic!("not ffmpeg");
+        };
+        assert_eq!(ffmpeg.input, "rtsps://cam/stream");
+        assert_eq!(ffmpeg.video, None);
+        assert!(!ffmpeg.drop_audio);
+    }
+
+    #[test]
+    fn ffmpeg_options_follow_go2rtc() {
+        let Source::Ffmpeg(ffmpeg) =
+            parse("ffmpeg:front#video=h264#height=480#hardware#raw=-b:v#raw=500k")
+        else {
+            panic!("not ffmpeg");
+        };
+
+        assert_eq!(ffmpeg.input, "front");
+        assert_eq!(ffmpeg.video.as_deref(), Some("h264"));
+        assert_eq!(ffmpeg.height, Some(480));
+        assert_eq!(ffmpeg.hardware, Some(None));
+        assert_eq!(ffmpeg.raw, vec!["-b:v", "500k"]);
+        assert!(ffmpeg.drop_audio);
+    }
+
+    #[test]
+    fn passwords_are_hidden() {
+        assert_eq!(
+            masked("rtsp://admin:secret@10.0.0.2:554/h264"),
+            "rtsp://admin:*@10.0.0.2:554/h264"
+        );
+        assert_eq!(masked("rtsp://10.0.0.2/x"), "rtsp://10.0.0.2/x");
+    }
+
+    #[test]
+    fn masks_every_url_in_ffmpeg_output() {
+        let line = "Error opening input file rtsp://admin:pa/ss#1@10.0.0.2:554/main. \
+                    -i 'rtsp://u:p@cam/sub' and http://cam/snap.jpg";
+
+        assert_eq!(
+            masked(line),
+            "Error opening input file rtsp://admin:*@10.0.0.2:554/main. \
+             -i 'rtsp://u:*@cam/sub' and http://cam/snap.jpg"
+        );
+    }
+
+    #[test]
+    fn exec_commands_split_like_a_shell() {
+        assert_eq!(
+            split_command(r#"ffmpeg -i "/tmp/a b" -f rtsp {output}"#),
+            vec!["ffmpeg", "-i", "/tmp/a b", "-f", "rtsp", "{output}"]
+        );
+    }
+}

@@ -34,10 +34,12 @@ Frigate needs to first detect a `person` before it can detect and recognize a fa
 
 Frigate has support for two face recognition model types:
 
-- **small**: Frigate will run a FaceNet embedding model to recognize faces, which runs locally on the CPU. This model is optimized for efficiency and is not as accurate.
-- **large**: Frigate will run a large ArcFace embedding model that is optimized for accuracy. It is only recommended to be run when an integrated or dedicated GPU is available.
+- **small**: Frigate will run InsightFace's small model pack, the SCRFD-500M face detector and a MobileFaceNet embedding model, on the CPU. These models are optimized for efficiency and are not as accurate.
+- **large**: Frigate will run the SCRFD-10G face detector and a large ArcFace embedding model, which are optimized for accuracy. It is only recommended to be run when an integrated or dedicated GPU is available.
 
-In both cases, a lightweight face landmark detection model is also used to align faces before running recognition.
+In both cases the face detector finds the eyes, nose, and mouth of each face, which are used to align the face before it is recognized.
+
+Faces that are too smeared by motion blur, or turned so far that one side of the face is hidden, are skipped rather than recognized, since they can't be told apart reliably. Skipped faces don't count as recognition attempts and aren't saved to the Train tab.
 
 All of these features run locally on your system.
 
@@ -118,7 +120,7 @@ Navigate to <NavPath path="Settings > Enrichments > Face recognition" />.
   - Default: `1`
 - **Save attempts**: Number of images of recognized faces to save for training.
   - Default: `200`
-- **Blur confidence filter**: Enables a filter that calculates how blurry the face is and adjusts the confidence based on this.
+- **Blur confidence filter**: Skips faces that are too smeared by motion blur to recognize reliably, and leaves such faces in the library out of a person's model when that person has sharper ones.
   - Default: `True`
 - **Device**: Target a specific device to run the face recognition model on (multi-GPU installation). This setting is only applicable when using the `large` model. See [onnxruntime's provider options](https://onnxruntime.ai/docs/execution-providers/).
   - Default: `None`

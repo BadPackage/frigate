@@ -28,9 +28,13 @@ if [[ -n "${FRIGATE_ROOT_SERVICES:-}" ]]; then
             continue
         fi
         case "$entry" in
-            frigate|go2rtc|nginx) ;;
+            frigate|nginx) ;;
+            go2rtc)
+                # frigate-stream replaced go2rtc and runs with the frigate service
+                echo "[WARN] FRIGATE_ROOT_SERVICES names go2rtc, which no longer exists; the stream server runs as part of frigate" >&2
+                ;;
             *)
-                echo "[ERROR] FRIGATE_ROOT_SERVICES contains unknown service '${entry}'; valid names are frigate, go2rtc, nginx" >&2
+                echo "[ERROR] FRIGATE_ROOT_SERVICES contains unknown service '${entry}'; valid names are frigate, nginx" >&2
                 exit 1
                 ;;
         esac
@@ -50,15 +54,6 @@ fi
 if [[ "$puid" -eq 0 || "$pgid" -eq 0 ]]; then
     echo "[ERROR] PUID/PGID 0 would run the services as root and defeat the privilege separation." >&2
     echo "[ERROR] Set FRIGATE_RUN_AS_ROOT=true if you want to keep running as root." >&2
-    exit 1
-fi
-
-# Colliding with the go2rtc ids would merge the two users and collapse the
-# separation between the main process and the network-facing restreamer.
-go2rtc_uid="$(id -u go2rtc)"
-go2rtc_gid="$(id -g go2rtc)"
-if [[ "$puid" -eq "$go2rtc_uid" || "$pgid" -eq "$go2rtc_gid" ]]; then
-    echo "[ERROR] PUID/PGID must not equal the go2rtc service ids (${go2rtc_uid}:${go2rtc_gid})." >&2
     exit 1
 fi
 
@@ -98,7 +93,6 @@ if [[ -n "${EXTRA_GROUPS:-}" ]]; then
         fi
         group_name="$(getent group "$gid" | cut -d: -f1)"
         usermod -aG "$group_name" frigate
-        usermod -aG "$group_name" go2rtc
-        echo "[INFO] Added frigate and go2rtc to supplementary group ${group_name} (gid ${gid})"
+        echo "[INFO] Added frigate to supplementary group ${group_name} (gid ${gid})"
     done
 fi

@@ -52,11 +52,6 @@ RUN --mount=type=tmpfs,target=/tmp --mount=type=tmpfs,target=/var/cache/apt \
     --mount=type=cache,target=/root/.ccache \
     /deps/build_sqlite_vec.sh
 
-FROM wget AS go2rtc
-ARG TARGETARCH
-RUN --mount=type=bind,source=docker/main/install_go2rtc.sh,target=/deps/install_go2rtc.sh \
-    /deps/install_go2rtc.sh
-
 FROM wget AS tempio
 ARG TARGETARCH
 RUN --mount=type=bind,source=docker/main/install_tempio.sh,target=/deps/install_tempio.sh \
@@ -64,20 +59,41 @@ RUN --mount=type=bind,source=docker/main/install_tempio.sh,target=/deps/install_
 
 ####
 #
-# Object detection
+# Rust processes
 #
-# frigate-detector, the Rust process that runs the detection model with ONNX
-# Runtime. Every image loads its own ONNX Runtime build at runtime, so one
-# binary serves them all.
+# frigate-detector runs the detection model with ONNX Runtime. Every image
+# loads its own ONNX Runtime build at runtime, so one binary serves them all.
+#
+# frigate-stream reads every camera once and serves detection, recording,
+# audio detection and the live view. It links the same shared FFmpeg the image
+# ships, found at runtime through its rpath.
 #
 ####
-FROM rust:1-trixie AS detector
+FROM rust:1-trixie AS rust
+ARG TARGETARCH
+ARG DEBIAN_FRONTEND
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+# bindgen generates the FFmpeg bindings with libclang
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libclang-dev \
+    && rm -rf /var/lib/apt/lists/*
+RUN --mount=type=bind,source=docker/main/fetch_ffmpeg.sh,target=/deps/fetch_ffmpeg.sh \
+    source /deps/fetch_ffmpeg.sh \
+    && fetch_ffmpeg /tmp/ffmpeg.tar.xz \
+    && mkdir -p /opt/ffmpeg \
+    && tar -xf /tmp/ffmpeg.tar.xz -C /opt/ffmpeg --strip-components 1 \
+        "${ffmpeg_name}/include" "${ffmpeg_name}/lib" \
+    && rm /tmp/ffmpeg.tar.xz \
+    && echo "/usr/lib/ffmpeg/${ffmpeg_version}/lib" > /opt/ffmpeg/runtime-lib-dir
 WORKDIR /build
 COPY rust/ ./
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/build/target \
+    FFMPEG_DIR=/opt/ffmpeg \
+    FRIGATE_STREAM_FFMPEG_RPATH="$(cat /opt/ffmpeg/runtime-lib-dir)" \
     cargo build --release --locked \
-    && install -D -m 755 target/release/frigate-detector /rootfs/usr/local/bin/frigate-detector
+    && install -D -m 755 target/release/frigate-detector /rootfs/usr/local/bin/frigate-detector \
+    && install -D -m 755 target/release/frigate-stream /rootfs/usr/local/bin/frigate-stream
 
 # ONNX Runtime with the OpenVINO execution provider, which runs detection on
 # x86 CPUs faster than ONNX Runtime's own CPU provider. Intel only publishes it
@@ -181,15 +197,14 @@ RUN pip3 wheel --wheel-dir=/wheels -r /requirements-wheels.txt && \
 FROM scratch AS deps-rootfs
 COPY --from=nginx /usr/local/nginx/ /usr/local/nginx/
 COPY --from=sqlite-vec /usr/local/lib/ /usr/local/lib/
-COPY --from=go2rtc /rootfs/ /
 COPY --from=tempio /rootfs/ /
 COPY --from=s6-overlay /rootfs/ /
 COPY --from=models /rootfs/ /
-COPY --from=detector /rootfs/ /
+COPY --from=rust /rootfs/ /
 COPY docker/main/rootfs/ /
 
 
-# Frigate deps (ffmpeg, python, nginx, go2rtc, s6-overlay, etc)
+# Frigate deps (ffmpeg, python, nginx, s6-overlay, etc)
 FROM slim-base AS deps
 LABEL org.opencontainers.image.source="https://github.com/blakeblackshear/frigate"
 
@@ -231,10 +246,11 @@ ENV GLOG_minloglevel=3
 ENV GLOG_logtostderr=0
 
 # Console scripts of pip installed packages land in the Python install's bin
-ENV PATH="/usr/local/python/current/bin:/usr/local/go2rtc/bin:/usr/local/tempio/bin:/usr/local/nginx/sbin:${PATH}"
+ENV PATH="/usr/local/python/current/bin:/usr/local/tempio/bin:/usr/local/nginx/sbin:${PATH}"
 
 # Install dependencies
 RUN --mount=type=bind,source=docker/main/install_deps.sh,target=/deps/install_deps.sh \
+    --mount=type=bind,source=docker/main/fetch_ffmpeg.sh,target=/deps/fetch_ffmpeg.sh \
     /deps/install_deps.sh
 
 RUN --mount=type=bind,from=uv,source=/uv,target=/deps/uv \
@@ -242,19 +258,14 @@ RUN --mount=type=bind,from=uv,source=/uv,target=/deps/uv \
     /deps/install_python.sh
 
 # Runtime users. frigate may be remapped at start via PUID/PGID (init-usermod)
-# or replaced entirely with docker's --user. go2rtc is intentionally separate
-# and more restricted. frigate-data is the shared group for /config access.
+# or replaced entirely with docker's --user. The stream server runs as a
+# child of frigate, as the same user.
 # -o tolerates variant base images that already contain uid/gid 1000.
 RUN groupadd -o --gid 1000 frigate \
     && useradd -o --uid 1000 --gid frigate --no-create-home --shell /usr/sbin/nologin frigate \
-    && groupadd --system go2rtc \
-    && useradd --system --gid go2rtc --no-create-home --shell /usr/sbin/nologin go2rtc \
-    && groupadd --system frigate-data \
-    && usermod -aG frigate-data frigate \
-    && usermod -aG frigate-data go2rtc \
     && for grp in video render plugdev audio; do \
          if getent group "$grp" >/dev/null; then \
-           usermod -aG "$grp" frigate && usermod -aG "$grp" go2rtc; \
+           usermod -aG "$grp" frigate; \
          fi; \
        done
 
@@ -303,7 +314,7 @@ ENV FRIGATE_RUN_AS_ROOT=true
 # But start a fake service for simulating the logs
 COPY docker/main/fake_frigate_run /etc/s6-overlay/s6-rc.d/frigate/run
 
-# Create symbolic link to the frigate source code, as go2rtc's create_config.sh uses it
+# Create symbolic link to the frigate source code
 RUN mkdir -p /opt/frigate \
     && ln -svf /workspace/frigate/frigate /opt/frigate/frigate
 

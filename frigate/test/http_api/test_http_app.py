@@ -1,5 +1,5 @@
 import copy
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, mock_open, patch
 
 import frigate.genai
 from frigate.config import GenAIProviderEnum
@@ -545,3 +545,30 @@ class TestHttpApp(BaseTestHttp):
             payload = response.json()
             assert payload["success"] is False
             assert "message" in payload
+
+
+class TestHttpServiceLogs(BaseTestHttp):
+    """The go2rtc tab shows the stream server's lines from frigate's log."""
+
+    LOG = (
+        "2026-12-06 06:20:56.1  [2026-12-06 06:20:56] frigate.app"
+        "                    INFO    : Starting Frigate\n"
+        "2026-12-06 06:20:57.2  [2026-12-06 06:20:57] frigate.stream"
+        "                 INFO    : RTSP restream on :8554\n"
+    )
+
+    def setUp(self):
+        super().setUp([Event, Recordings, ReviewSegment])
+        self.app = super().create_app()
+
+    def test_go2rtc_logs_are_the_stream_server_lines(self):
+        with (
+            patch("builtins.open", mock_open(read_data=self.LOG)),
+            AuthTestClient(self.app) as client,
+        ):
+            go2rtc = client.get("/logs/go2rtc", params={"download": True}).json()
+            frigate_log = client.get("/logs/frigate", params={"download": True}).json()
+
+        assert "RTSP restream on :8554" in go2rtc
+        assert "Starting Frigate" not in go2rtc
+        assert "Starting Frigate" in frigate_log
