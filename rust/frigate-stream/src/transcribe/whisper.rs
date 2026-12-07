@@ -55,8 +55,8 @@ const TOKENIZER_URL: &str =
     "Systran/faster-whisper-tiny/resolve/d90ca5fe260221311c53c58e660288d3deb8d356/tokenizer.json";
 const TOKENIZER: &str = "fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab";
 
-/// The Silero VAD v6 faster-whisper 1.2.1 ships.
-const VAD_URL: &str = "https://raw.githubusercontent.com/SYSTRAN/faster-whisper/v1.2.1/faster_whisper/assets/silero_vad_v6.onnx";
+/// The Silero VAD v6 faster-whisper 1.2.1 ships, under GITHUB_RAW_ENDPOINT.
+const VAD_PATH: &str = "SYSTRAN/faster-whisper/v1.2.1/faster_whisper/assets/silero_vad_v6.onnx";
 const VAD: &str = "4cbf549b8326f60f80f2536d9eefeb450a9abe83365a098031c89719f1be17d2";
 
 /// A committed sentence ends an utterance once this much text came before.
@@ -113,7 +113,7 @@ pub fn backend(
         },
         Remote {
             path: vad.clone(),
-            url: VAD_URL.into(),
+            url: format!("{}/{VAD_PATH}", github_raw_endpoint()),
             sha256: Some(VAD),
         },
     ])?;
@@ -151,6 +151,16 @@ pub fn backend(
         asr: Arc::new(asr),
         language,
     }))
+}
+
+/// GitHub's raw content, or the mirror Frigate's GITHUB_RAW_ENDPOINT names.
+fn github_raw_endpoint() -> String {
+    std::env::var("GITHUB_RAW_ENDPOINT")
+        .ok()
+        .filter(|endpoint| !endpoint.is_empty())
+        .unwrap_or_else(|| "https://raw.githubusercontent.com".into())
+        .trim_end_matches('/')
+        .to_string()
 }
 
 struct Whisper {
