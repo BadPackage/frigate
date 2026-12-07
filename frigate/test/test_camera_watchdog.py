@@ -225,6 +225,24 @@ class TestCameraWatchdogAudio(unittest.TestCase):
         assert server.applied == [True, True]
         restart.assert_not_called()
 
+    def test_the_live_transcription_switch_is_applied_without_a_restart(self):
+        watchdog = build_watchdog()
+        server: FakeServer = watchdog.server  # type: ignore[assignment]
+        watchdog.stop_event.wait.side_effect = [False, True]  # type: ignore[attr-defined]
+        watchdog.config_subscriber.check_for_updates.return_value = {  # type: ignore[attr-defined]
+            "audio_transcription": ["front_door"]
+        }
+
+        with (
+            patch.object(watchdog, "_restart") as restart,
+            patch.object(watchdog, "_check_health", return_value=0),
+            patch.object(watchdog, "_read_segment_updates"),
+        ):
+            watchdog.run()
+
+        assert server.applied == [True, True]
+        restart.assert_not_called()
+
     def test_audio_levels_come_from_the_server(self):
         watchdog = build_watchdog()
         server: FakeServer = watchdog.server  # type: ignore[assignment]

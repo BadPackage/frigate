@@ -208,11 +208,11 @@ Frequently-heard labels like `speech` can generate a lot of events, and each eve
 
 ### Audio Transcription
 
-Frigate supports fully local audio transcription using either `sherpa-onnx` or OpenAI's open-source Whisper models via `faster-whisper`, and can alternatively offload transcription to a [GenAI provider](#genai-provider). The goal of this feature is to support Semantic Search for `speech` audio events. Frigate is not intended to act as a continuous, fully-automatic speech transcription service. Automatically transcribing all speech (or queuing many audio events for transcription) requires substantial CPU (or GPU) resources and is impractical on most systems. For this reason, transcriptions for events are initiated manually from the UI or the API rather than being run continuously in the background.
+Frigate supports fully local audio transcription using a streaming zipformer model or OpenAI's open-source Whisper models, and can alternatively offload transcription to a [GenAI provider](#genai-provider). The goal of this feature is to support Semantic Search for `speech` audio events. Frigate is not intended to act as a continuous, fully-automatic speech transcription service. Automatically transcribing all speech (or queuing many audio events for transcription) requires substantial CPU (or GPU) resources and is impractical on most systems. For this reason, transcriptions for events are initiated manually from the UI or the API rather than being run continuously in the background.
 
 :::info
 
-Audio transcription requires a one-time internet connection to download the Whisper or Sherpa-ONNX model on first use. Once cached, transcription runs fully offline. See [Network Requirements](/frigate/network_requirements#one-time-model-downloads) for details.
+Audio transcription requires a one-time internet connection to download the Whisper or zipformer model on first use. Once cached, transcription runs fully offline. See [Network Requirements](/frigate/network_requirements#one-time-model-downloads) for details.
 
 :::
 
@@ -222,7 +222,7 @@ Transcription accuracy also depends heavily on the quality of your camera's micr
 
 To enable transcription, configure it globally and optionally disable for specific cameras. Audio detection must also be enabled as described above.
 
-Transcription runs in its own process, `frigate.audio_transcription`, which Frigate starts only when at least one camera has audio transcription enabled in the config. Enabling transcription for the first camera therefore takes effect after a restart.
+Live transcription runs in the stream server, next to audio detection, and follows each camera's live transcription switch without a restart. The transcription settings are read when Frigate starts, so enabling transcription for the first camera in the config takes effect after a restart. Transcribing recorded `speech` events runs in the embeddings process.
 
 <ConfigTabs>
 <TabItem value="ui">
@@ -277,11 +277,11 @@ The optional config parameters that can be set at the global level include:
   - Any other value must name a key in your `genai` config whose entry has `transcribe` in its `roles`. See [GenAI Provider](#genai-provider).
 - **`device`**: Device to use to run transcription and translation models.
   - Default: `CPU`
-  - This can be `CPU` or `GPU`. The `sherpa-onnx` models are lightweight and run on the CPU only. The `whisper` models can run on GPU but are only supported on CUDA hardware.
+  - This can be `CPU` or `GPU`. The `small` live model is lightweight and runs on the CPU only. The `whisper` models can run on GPU but are only supported on CUDA hardware: live transcription with the `large` model runs Whisper small on a CUDA GPU and Whisper tiny on the CPU.
   - Ignored when `model` names a GenAI provider.
 - **`model_size`**: The size of the model used for live transcription.
   - Default: `small`
-  - This can be `small` or `large`. The `small` setting uses `sherpa-onnx` models that are fast, lightweight, and always run on the CPU but are not as accurate as the `whisper` model.
+  - This can be `small` or `large`. The `small` setting uses a streaming zipformer model that is fast, lightweight, and always runs on the CPU but is not as accurate as the `whisper` model.
   - This config option applies to **live transcription only**. With `model: whisper`, recorded `speech` events always use a different `whisper` model (and can be accelerated for CUDA hardware if available with `device: GPU`).
   - Ignored when `model` names a GenAI provider.
 - **`language`**: Defines the language used to transcribe and translate `speech` audio events (and live audio only if using the `large` model or a GenAI provider).
@@ -289,7 +289,7 @@ The optional config parameters that can be set at the global level include:
   - `auto` lets the model detect the language itself, which most models do well. Set an explicit language only if detection is picking the wrong one.
   - Otherwise you must use a valid [language code](https://github.com/openai/whisper/blob/main/whisper/tokenizer.py#L10).
   - Transcriptions for `speech` events are translated.
-  - Live audio is translated only if you are using the `large` model. The `small` `sherpa-onnx` model is English-only.
+  - Live audio is translated only if you are using the `large` model. The `small` model is English-only.
 
 The only field that is valid at the camera level is `enabled`. In particular `model` is global only: the transcription backend is a process-wide resource shared by every camera.
 
@@ -370,7 +370,7 @@ For speech sources close to the camera with minimal background noise, use the `s
 
 A [GenAI provider](#genai-provider) is generally the most accurate option for live transcription, at the cost of a network round trip per window. That round trip has to stay under about a second to keep up with the audio; if it does not, Frigate drops the oldest buffered audio rather than letting the backlog grow.
 
-If you have CUDA hardware, you can experiment with the `large` `whisper` model on GPU. Performance is not quite as fast as the `sherpa-onnx` `small` model, but live transcription is far more accurate. Using the `large` model with CPU will likely be too slow for real-time transcription.
+If you have CUDA hardware, you can experiment with the `large` `whisper` model on GPU. Performance is not quite as fast as the `small` model, but live transcription is far more accurate. Using the `large` model with CPU will likely be too slow for real-time transcription.
 
 #### Transcription and translation of `speech` audio events
 

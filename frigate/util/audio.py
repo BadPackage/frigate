@@ -82,14 +82,14 @@ def get_audio_from_recording(
     end_ts: float,
     sample_rate: int = 16000,
 ) -> bytes | None:
-    """Extract audio from recording files between start_ts and end_ts in WAV format suitable for sherpa-onnx.
+    """Extract audio from recording files between start_ts and end_ts in WAV format suitable for Whisper.
 
     Args:
         ffmpeg: FFmpeg configuration object
         camera_name: Name of the camera
         start_ts: Start timestamp in seconds
         end_ts: End timestamp in seconds
-        sample_rate: Sample rate for output audio (default 16kHz for sherpa-onnx)
+        sample_rate: Sample rate for output audio (default 16kHz for Whisper)
 
     Returns:
         Bytes of WAV audio data or None if extraction failed
