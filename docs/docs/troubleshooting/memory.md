@@ -40,7 +40,7 @@ Frigate processes are named using a module-based naming scheme. Common module na
 - `frigate.capture` - Camera capture processes (all cameras with this module name)
 - `frigate.process` - Camera processing/tracking (all cameras with this module name)
 - `frigate.output` - Output processing
-- `frigate.audio_manager` - Audio processing
+- `frigate.audio_transcription` - Live audio transcription (only runs when a camera has audio transcription enabled; audio detection itself runs in the stream server)
 - `frigate.embeddings` - Embeddings processing
 
 You can also specify the full process name (including camera-specific identifiers) if you want to profile a specific camera:
