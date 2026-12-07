@@ -24,6 +24,8 @@ from typing import IO, Any
 
 import requests
 
+from frigate.comms.inter_process import SOCKET_REP_REQ
+from frigate.comms.zmq_proxy import SOCKET_PUB
 from frigate.config import CameraConfig, FrigateConfig
 from frigate.const import (
     BIRDSEYE_PIPE,
@@ -33,6 +35,7 @@ from frigate.const import (
     STREAM_TYPE_SUB,
 )
 from frigate.ffmpeg_presets import parse_preset_hardware_acceleration_encode
+from frigate.object_detection.base import onnxruntime_library
 from frigate.util.builtin import get_ffmpeg_arg_list, get_record_segment_time
 from frigate.util.env import substitute_frigate_vars
 from frigate.util.live_streams import generated_transcode_streams
@@ -41,6 +44,9 @@ from frigate.util.services import is_restricted_restream_source
 logger = logging.getLogger(__name__)
 
 SHM_DIR = "/dev/shm"
+# the audio classifier, which the image converts from YAMNet's TFLite model
+AUDIO_MODEL = "/cpu_audio_model.onnx"
+AUDIO_LABELMAP = "/audio-labelmap.txt"
 STREAM_BINARY = os.environ.get("FRIGATE_STREAM", "/usr/local/bin/frigate-stream")
 STATS_PATH = os.path.join(SHM_DIR, "frigate_stream.json")
 
@@ -260,6 +266,24 @@ def camera_streams(
     return inputs, internal
 
 
+def audio_server_config(camera: CameraConfig) -> dict[str, Any]:
+    """What the stream server's audio detection needs from a camera's audio
+    config. A change to it alone doesn't restart the camera."""
+    audio = camera.audio
+
+    return {
+        "enabled": audio.enabled,
+        "min_volume": audio.min_volume,
+        "listen": list(audio.listen),
+        "thresholds": {
+            label: audio_filter.threshold
+            for label, audio_filter in (audio.filters or {}).items()
+        },
+        "labelmap": {str(index): label for index, label in audio.labelmap.items()},
+        "threads": audio.num_threads,
+    }
+
+
 def camera_server_config(
     camera: CameraConfig, streams: dict[str, list[str]], slots: int, enabled: bool
 ) -> tuple[dict[str, Any], dict[str, list[str]]]:
@@ -298,6 +322,7 @@ def camera_server_config(
             "device": hwaccel_device(hwaccel_args),
         },
         "record": record,
+        "audio": audio_server_config(camera),
     }, internal
 
 
@@ -419,6 +444,14 @@ def server_config(config: FrigateConfig) -> dict[str, Any]:
         "debug": logging.getLogger("frigate.stream").isEnabledFor(logging.DEBUG),
         "retry_interval": float(config.ffmpeg.retry_interval),
         "streams": configured_streams(config),
+        # audio detection reports to the main process as the Python audio
+        # process did
+        "ipc": {"requests": SOCKET_REP_REQ, "detections": SOCKET_PUB},
+        "audio": {
+            "model": AUDIO_MODEL,
+            "labelmap": AUDIO_LABELMAP,
+            "onnxruntime": onnxruntime_library(),
+        },
     }
 
 

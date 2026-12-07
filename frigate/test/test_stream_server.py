@@ -138,6 +138,60 @@ SUPERVISOR_REPLIES = {
 }
 
 
+class TestAudioDetectionConfig(unittest.TestCase):
+    camera = {
+        "ffmpeg": {
+            "inputs": [{"path": "rtsp://10.0.0.1/a", "roles": ["detect", "audio"]}]
+        },
+        "detect": {"width": 640, "height": 360, "fps": 5},
+        "audio": {
+            "enabled": True,
+            "min_volume": 200,
+            "listen": ["bark", "dogs"],
+            "filters": {"bark": {"threshold": 0.6}},
+            "labelmap": {69: "dogs", 70: "dogs"},
+            "num_threads": 3,
+        },
+    }
+
+    def test_the_camera_carries_its_audio_settings(self):
+        config = frigate_config(self.camera)
+        camera, _ = camera_server_config(config.cameras["front"], {}, 2, True)
+
+        assert camera["audio"] == {
+            "enabled": True,
+            "min_volume": 200,
+            "listen": ["bark", "dogs"],
+            # listened labels without a filter get the default threshold
+            "thresholds": {"bark": 0.6, "dogs": 0.8},
+            # JSON object keys, which the server reads back as indices
+            "labelmap": {"69": "dogs", "70": "dogs"},
+            "threads": 3,
+        }
+
+    def test_a_runtime_toggle_reaches_the_audio_settings(self):
+        config = frigate_config(self.camera)
+        config.cameras["front"].audio.enabled = False
+        camera, _ = camera_server_config(config.cameras["front"], {}, 2, True)
+
+        assert camera["audio"]["enabled"] is False
+
+    @patch("frigate.video.stream_server.onnxruntime_library")
+    def test_the_server_reports_to_frigates_sockets(self, library):
+        library.return_value = "/usr/lib/libonnxruntime.so"
+        startup = server_config(frigate_config(self.camera))
+
+        assert startup["ipc"] == {
+            "requests": "ipc:///tmp/cache/comms",
+            "detections": "ipc:///tmp/cache/proxy_pub",
+        }
+        assert startup["audio"] == {
+            "model": "/cpu_audio_model.onnx",
+            "labelmap": "/audio-labelmap.txt",
+            "onnxruntime": "/usr/lib/libonnxruntime.so",
+        }
+
+
 class TestNoInternetByDefault(unittest.TestCase):
     camera = {
         "ffmpeg": {"inputs": [{"path": "rtsp://10.0.0.1/a", "roles": ["detect"]}]},
