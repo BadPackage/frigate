@@ -14,6 +14,8 @@
 //! transcription thread the first time a camera needs it and shared by every
 //! camera; each camera has its own transcriber.
 
+pub mod download;
+pub mod fbank;
 pub mod genai;
 pub mod whisper;
 pub mod zipformer;

@@ -31,33 +31,10 @@ pub struct Model {
 }
 
 impl Model {
-    /// Loads the model on the CPU with the given number of threads.
+    /// Loads the model on the CPU with the given number of threads, with
+    /// graph optimizations off so the scores keep TFLite's rounding.
     pub fn load(env: &Environment, path: &Path, threads: usize) -> Result<Self, String> {
-        let fail = |e: ort::Error| e.to_string();
-        let cpu: Vec<_> = env
-            .devices()
-            .filter(|device| device.ep().is_ok_and(|ep| ep == CPU_PROVIDER))
-            .collect();
-        let mut builder = Session::builder(env)
-            .map_err(fail)?
-            .with_optimization_level(GraphOptimizationLevel::Disable)
-            .map_err(|e| e.to_string())?
-            .with_intra_threads(threads.max(1))
-            .map_err(|e| e.to_string())?
-            .with_inter_threads(1)
-            .map_err(|e| e.to_string())?
-            // a chunk a second leaves the threads idle; spinning would burn
-            // a core per thread after every chunk
-            .with_intra_op_spinning(false)
-            .map_err(|e| e.to_string())?;
-
-        // without a device, ONNX Runtime picks one by policy, which may be an
-        // NPU or OpenVINO's CPU device
-        if !cpu.is_empty() {
-            builder = builder.with_devices(cpu, None).map_err(|e| e.to_string())?;
-        }
-
-        let session = builder.commit_from_file(path).map_err(fail)?;
+        let session = cpu_session(env, path, threads, GraphOptimizationLevel::Disable)?;
         Ok(Self { session })
     }
 
@@ -87,6 +64,40 @@ impl Model {
 
         Ok(scores.to_vec())
     }
+}
+
+/// A session on ONNX Runtime's own CPU provider with `threads` threads.
+pub fn cpu_session(
+    env: &Environment,
+    path: &Path,
+    threads: usize,
+    optimization: GraphOptimizationLevel,
+) -> Result<Session, String> {
+    let fail = |e: ort::Error| format!("failed to load {}: {e}", path.display());
+    let cpu: Vec<_> = env
+        .devices()
+        .filter(|device| device.ep().is_ok_and(|ep| ep == CPU_PROVIDER))
+        .collect();
+    let mut builder = Session::builder(env)
+        .map_err(fail)?
+        .with_optimization_level(optimization)
+        .map_err(|e| e.to_string())?
+        .with_intra_threads(threads.max(1))
+        .map_err(|e| e.to_string())?
+        .with_inter_threads(1)
+        .map_err(|e| e.to_string())?
+        // a chunk a second leaves the threads idle; spinning would burn a
+        // core per thread after every chunk
+        .with_intra_op_spinning(false)
+        .map_err(|e| e.to_string())?;
+
+    // without a device, ONNX Runtime picks one by policy, which may be an
+    // NPU or OpenVINO's CPU device
+    if !cpu.is_empty() {
+        builder = builder.with_devices(cpu, None).map_err(|e| e.to_string())?;
+    }
+
+    builder.commit_from_file(path).map_err(fail)
 }
 
 /// Loads ONNX Runtime from a library.
@@ -167,8 +178,7 @@ impl Models {
             return Ok(model.clone());
         }
 
-        let model = Model::load(env, &self.path, threads)
-            .map_err(|e| format!("failed to load {}: {e}", self.path.display()))?;
+        let model = Model::load(env, &self.path, threads)?;
         let model = Arc::new(Mutex::new(model));
         sessions.insert(threads, model.clone());
         Ok(model)
