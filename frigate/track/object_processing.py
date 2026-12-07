@@ -6,7 +6,6 @@ import queue
 import threading
 from collections import defaultdict
 from enum import Enum
-from multiprocessing import Queue as MpQueue
 from multiprocessing.synchronize import Event as MpEvent
 from typing import Any
 
@@ -43,6 +42,7 @@ from frigate.events.types import EventStateEnum, EventTypeEnum
 from frigate.models import Event, ReviewSegment, Timeline
 from frigate.output.birdseye import get_canvas_shape
 from frigate.ptz.autotrack import PtzAutoTracker
+from frigate.track.receiver import TrackedObjectReceiver
 from frigate.track.tracked_object import TrackedObject
 from frigate.util.image import SharedMemoryFrameManager
 
@@ -60,7 +60,7 @@ class TrackedObjectProcessor(threading.Thread):
         self,
         config: FrigateConfig,
         dispatcher: Dispatcher,
-        tracked_objects_queue: MpQueue,
+        tracked_objects_queue: TrackedObjectReceiver,
         ptz_autotracker_thread: PtzAutoTracker,
         stop_event: MpEvent,
     ) -> None:

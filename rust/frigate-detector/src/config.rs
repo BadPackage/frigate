@@ -1,4 +1,5 @@
-//! What the Python supervisor tells the detector, as one line of JSON on stdin.
+//! What the Python supervisor tells the detector, as the first line of JSON
+//! on stdin. The camera commands follow it (see `host`).
 
 use std::path::PathBuf;
 
@@ -48,9 +49,13 @@ pub struct Config {
     /// AUTO, CPU, OpenVINO, Tensorrt or a GPU index.
     #[serde(default = "default_device")]
     pub device: String,
-    /// ZeroMQ endpoint the detector answers requests on.
+    /// ZeroMQ endpoint of Frigate's tracked object processor, which the
+    /// cameras' trackers push their results to.
     #[serde(default)]
-    pub endpoint: String,
+    pub output_endpoint: String,
+    /// File the detector publishes its cameras' stats in, as JSON.
+    #[serde(default)]
+    pub camera_stats_path: Option<PathBuf>,
     /// Directory holding the shared memory segments, /dev/shm on Linux.
     #[serde(default = "default_shm_dir")]
     pub shm_dir: PathBuf,

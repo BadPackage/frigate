@@ -145,15 +145,22 @@ class CustomCollector:
                 "Camera",
                 cpu_usages,
             )
+            # the camera is tracked by a thread of its detector, whose own cpu
+            # and memory are reported with the detectors
             self.add_metric_process(
                 cpu_usages_metric,
-                camera_stats,
+                {"pid": camera_stats.get("pid")},
                 camera_name,
                 "pid",
                 "detect",
                 "cpu",
                 "Camera",
-                cpu_usages,
+                {
+                    str(camera_stats.get("pid")): {
+                        **cpu_usages.get(str(camera_stats.get("pid")), {}),
+                        "cpu": camera_stats.get("detect_cpu"),
+                    }
+                },
             )
 
             self.add_metric_process(
@@ -172,16 +179,6 @@ class CustomCollector:
                 camera_name,
                 "capture_pid",
                 "capture",
-                "mem",
-                "Camera",
-                cpu_usages,
-            )
-            self.add_metric_process(
-                mem_usages,
-                camera_stats,
-                camera_name,
-                "pid",
-                "detect",
                 "mem",
                 "Camera",
                 cpu_usages,

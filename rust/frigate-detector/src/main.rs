@@ -1,16 +1,24 @@
-//! `frigate-detector` reads its config as one line of JSON on stdin and serves
-//! detection requests until stdin closes.
+//! `frigate-detector` reads its config as one line of JSON on stdin, then
+//! tracks the cameras the commands after it give it, until stdin closes.
 //!
 //! `frigate-detector bench [runs] [key=value ...]` times inference instead,
 //! with the same config keys given on the command line (see `usage`).
 
-use std::io::{BufRead, Read};
+use std::io::BufRead;
 use std::process::ExitCode;
-use std::time::Instant;
+use std::sync::mpsc::channel;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use frigate_detector::config::Config;
 use frigate_detector::engine::{Engine, init_runtime};
-use frigate_detector::{error, info, server};
+use frigate_detector::host::{Command, EngineDetector, Host, write_stats};
+use frigate_detector::shm::Stats;
+use frigate_detector::{error, info};
+
+/// How often the camera stats file is written. Frigate's camera watchdog
+/// counts a stall when a camera's tracked frame time lags 2 seconds.
+const STATS_INTERVAL: Duration = Duration::from_millis(250);
 
 const USAGE: &str = "usage: frigate-detector < config.json
        frigate-detector bench [runs] [key=value ...]
@@ -55,9 +63,19 @@ fn run() -> Result<(), String> {
     drop(stdin);
 
     // the supervisor holds stdin open while it wants the detector, so EOF
-    // means it closed it or is gone
-    std::thread::spawn(|| {
-        let _ = std::io::copy(&mut std::io::stdin().lock().by_ref(), &mut std::io::sink());
+    // means it closed it or is gone; the commands wait while the model loads
+    let (tx, rx) = channel::<String>();
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lock().lines() {
+            let Ok(line) = line else {
+                break;
+            };
+
+            if tx.send(line).is_err() {
+                break;
+            }
+        }
+
         std::process::exit(0);
     });
 
@@ -65,7 +83,53 @@ fn run() -> Result<(), String> {
     let env = init_runtime()?;
     let mut engine = Engine::load(&env, &config)?;
     engine.warm_up()?;
-    server::serve(&config, &mut engine)
+    info!(
+        "Detecting objects with {} on {}",
+        config.path.display(),
+        engine.provider
+    );
+
+    let stats = Stats::open(config.stats_path.as_deref())?;
+    let shared = Arc::new(Mutex::new((engine, stats)));
+    let factory: frigate_detector::host::DetectorFactory =
+        Arc::new(move |setup| Box::new(EngineDetector::new(shared.clone(), setup)));
+    let mut host = Host::new(factory, &config.output_endpoint, &config.shm_dir);
+
+    if let Some(path) = config.camera_stats_path.clone() {
+        let stats = host.stats.clone();
+        std::thread::spawn(move || {
+            loop {
+                let snapshot = stats.lock().unwrap_or_else(|p| p.into_inner()).clone();
+
+                if let Err(e) = write_stats(&path, &snapshot) {
+                    error!("Failed to write the camera stats {}: {e}", path.display());
+                }
+
+                std::thread::sleep(STATS_INTERVAL);
+            }
+        });
+    }
+
+    for line in rx {
+        if line.trim().is_empty() {
+            continue;
+        }
+
+        let command: Command = match serde_json::from_str(&line) {
+            Ok(c) => c,
+            Err(e) => {
+                error!("Invalid command: {e}");
+                continue;
+            }
+        };
+
+        if let Err(e) = host.handle(command) {
+            error!("{e}");
+        }
+    }
+
+    host.shutdown();
+    Ok(())
 }
 
 /// The detector config `bench` runs, from its key=value arguments.
