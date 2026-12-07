@@ -6,7 +6,8 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use serde::Deserialize;
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer};
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -238,7 +239,7 @@ pub struct AudioConfig {
     #[serde(default)]
     pub thresholds: BTreeMap<String, f64>,
     /// Class index to label overrides, merged over the model's labelmap.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "index_keys")]
     pub labelmap: BTreeMap<usize, String>,
     /// Threads the classifier uses.
     #[serde(default = "default_audio_threads")]
@@ -423,6 +424,20 @@ fn default_min_volume() -> f64 {
     500.0
 }
 
+/// JSON object keys are strings, and serde can't read them as numbers inside
+/// the buffered, tagged [`Command`], so the indices are parsed here.
+fn index_keys<'de, D: Deserializer<'de>>(d: D) -> Result<BTreeMap<usize, String>, D::Error> {
+    BTreeMap::<String, String>::deserialize(d)?
+        .into_iter()
+        .map(|(index, label)| match index.parse() {
+            Ok(index) => Ok((index, label)),
+            Err(_) => Err(D::Error::custom(format!(
+                "labelmap index {index:?} isn't a number"
+            ))),
+        })
+        .collect()
+}
+
 fn default_audio_threads() -> usize {
     2
 }
@@ -468,6 +483,27 @@ mod tests {
         let mut disabled = on.clone();
         disabled.enabled = false;
         assert!(!disabled.same_except_audio(&on));
+    }
+
+    #[test]
+    fn a_camera_command_carries_labelmap_indices_as_keys() {
+        let command: Command = serde_json::from_str(
+            r#"{"command": "camera", "name": "front", "config": {
+                "inputs": [{"stream": "s", "roles": ["audio"]}],
+                "detect": {"width": 640, "height": 360, "fps": 5, "slots": 2},
+                "audio": {"enabled": true, "labelmap": {"69": "dogs"}}}}"#,
+        )
+        .unwrap();
+        let Command::Camera { config, .. } = command else {
+            panic!("not a camera command");
+        };
+
+        let labelmap = &config.audio.unwrap().labelmap;
+        assert_eq!(labelmap, &BTreeMap::from([(69, "dogs".to_string())]));
+
+        let bad = r#"{"inputs": [], "detect": {"width": 1, "height": 1, "fps": 1, "slots": 1},
+            "audio": {"labelmap": {"dog": "dogs"}}}"#;
+        assert!(serde_json::from_str::<CameraConfig>(bad).is_err());
     }
 
     #[test]
