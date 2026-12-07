@@ -2,11 +2,16 @@
 //! detection and object tracking, ported from frigate/video/detect.py and the
 //! modules it used, so it runs next to the model with no round trip.
 
+pub mod camera;
 pub mod contours;
+pub mod estimator;
 pub mod histogram;
 pub mod image;
 pub mod motion;
+pub mod norfair;
 pub mod numeric;
+pub mod objects;
+pub mod ptz;
 pub mod regions;
 pub mod stationary;
 pub mod tensor;
