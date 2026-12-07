@@ -9,4 +9,5 @@ pub mod decode;
 pub mod engine;
 pub mod server;
 pub mod shm;
+pub mod track;
 pub mod transform;
