@@ -200,9 +200,7 @@ COPY docker/main/build_pysqlite3.sh /build_pysqlite3.sh
 RUN /build_pysqlite3.sh
 
 COPY docker/main/requirements-wheels.txt /requirements-wheels.txt
-COPY docker/main/requirements-wheels-nodeps.txt /requirements-wheels-nodeps.txt
 RUN pip3 wheel --wheel-dir=/wheels -r /requirements-wheels.txt && \
-    pip3 wheel --no-deps --wheel-dir=/wheels/nodeps -r /requirements-wheels-nodeps.txt && \
     if [ "$DEBUG" = "true" ]; then \
         pip3 wheel --wheel-dir=/wheels -r /requirements-dev.txt; \
     fi
@@ -292,8 +290,7 @@ RUN wget -q https://bootstrap.pypa.io/get-pip.py -O get-pip.py \
     && python3 get-pip.py "pip"
 
 RUN --mount=type=bind,from=wheels,source=/wheels,target=/deps/wheels \
-    pip3 install -U /deps/wheels/*.whl \
-    && pip3 install -U --no-deps /deps/wheels/nodeps/*.whl
+    pip3 install -U /deps/wheels/*.whl
 
 COPY --from=deps-rootfs / /
 

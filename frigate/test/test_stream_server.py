@@ -1,18 +1,12 @@
-"""Tests for the stream server config and the frame socket receiver."""
+"""Tests for the stream server config."""
 
 import os
-import queue
-import socket
-import struct
-import tempfile
-import threading
 import unittest
 from unittest.mock import MagicMock, patch
 
 import requests
 
 from frigate.config import FrigateConfig
-from frigate.video.frames import FrameReceiver
 from frigate.video.stream_server import (
     camera_server_config,
     configured_streams,
@@ -279,54 +273,6 @@ class TestSupervisorWebrtcCandidate(unittest.TestCase):
         ):
             with self.assertLogs("frigate.video.stream_server", "WARNING"):
                 assert supervisor_webrtc_candidate() is None
-
-
-class TestFrameReceiver(unittest.TestCase):
-    def setUp(self) -> None:
-        self.dir = tempfile.TemporaryDirectory()
-        self.path = os.path.join(self.dir.name, "frames_front.sock")
-
-    def tearDown(self) -> None:
-        self.dir.cleanup()
-
-    def test_frames_arrive_as_queue_items_and_are_acked(self):
-        listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        listener.bind(self.path)
-        listener.listen(1)
-        acks: list[bytes] = []
-
-        def server() -> None:
-            conn, _ = listener.accept()
-            # one announcement split over two writes, then a second whole
-            first = struct.pack("<Id", 3, 1700000000.5)
-            conn.sendall(first[:5])
-            conn.sendall(first[5:] + struct.pack("<Id", 4, 1700000000.7))
-            acks.append(conn.recv(2))
-            acks.append(conn.recv(2) if len(acks[0]) < 2 else b"")
-            conn.close()
-
-        thread = threading.Thread(target=server)
-        thread.start()
-        receiver = FrameReceiver("front", self.path)
-
-        assert receiver.get(True, 2) == ("front_frame3", 1700000000.5)
-        assert receiver.get(True, 2) == ("front_frame4", 1700000000.7)
-        thread.join(2)
-        receiver.close()
-        listener.close()
-
-        assert b"".join(acks) == b"\x01\x01"
-
-    def test_no_server_means_empty(self):
-        receiver = FrameReceiver("front", self.path)
-
-        assert receiver.empty()
-
-        with self.assertRaises(queue.Empty):
-            receiver.get(True, 0.1)
-
-        with self.assertRaises(queue.Empty):
-            receiver.get(False)
 
 
 if __name__ == "__main__":

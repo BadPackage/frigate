@@ -1,4 +1,0 @@
-# Built and installed without their declared dependencies. norfair 2.3.0, its
-# last release, caps numpy below 2 but works with numpy 2; its other
-# requirements are listed in requirements-wheels.txt.
-norfair == 2.3.*

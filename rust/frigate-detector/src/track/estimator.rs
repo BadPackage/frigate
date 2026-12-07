@@ -9,7 +9,7 @@
 use super::ptz::Transform;
 
 /// Most corners the estimator follows, and how far apart they are
-/// (Frigate's AUTOTRACKING_MOTION_MAX_POINTS and _MIN_DISTANCE).
+/// (the AUTOTRACKING_MOTION_MAX_POINTS and _MIN_DISTANCE Python used).
 const MAX_POINTS: usize = 500;
 const MIN_DISTANCE: f64 = 20.0;
 const QUALITY_LEVEL: f32 = 0.01;

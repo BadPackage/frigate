@@ -28,13 +28,6 @@ LOG_HANDLER.setFormatter(
     )
 )
 
-# filter out norfair warning
-LOG_HANDLER.addFilter(
-    lambda record: (
-        not record.getMessage().startswith("You are using a scalar distance function")
-    )
-)
-
 # filter out tflite logging
 LOG_HANDLER.addFilter(
     lambda record: (

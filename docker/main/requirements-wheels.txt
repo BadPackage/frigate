@@ -28,9 +28,6 @@ tzlocal == 5.4.5
 httpx == 0.29.*
 requests == 2.34.*
 types-requests == 2.33.*
-# norfair (requirements-wheels-nodeps.txt) minus its numpy<2 cap
-filterpy == 1.4.*
-rich == 14.*
 setproctitle == 1.3.*
 ws4py == 0.6.*
 unidecode == 1.4.*
