@@ -213,8 +213,7 @@
         "stream_server": "stream server",
         "recording": "recording",
         "review_segment": "review segment",
-        "embeddings": "embeddings",
-        "audio_transcription": "audio transcription"
+        "embeddings": "embeddings"
       }
     }
   },

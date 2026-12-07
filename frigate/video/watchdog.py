@@ -94,6 +94,7 @@ class CameraWatchdog(threading.Thread):
             {self.config.name: self.config},
             [
                 CameraConfigUpdateEnum.audio,
+                CameraConfigUpdateEnum.audio_transcription,
                 CameraConfigUpdateEnum.enabled,
                 CameraConfigUpdateEnum.ffmpeg,
                 CameraConfigUpdateEnum.record,
@@ -385,8 +386,9 @@ class CameraWatchdog(threading.Thread):
                 last_restart_time = time.monotonic()
                 continue
 
-            if "audio" in updates:
-                # the server applies audio settings without a restart
+            if "audio" in updates or "audio_transcription" in updates:
+                # the server applies audio detection and live transcription
+                # without a restart
                 self._apply()
 
             enabled = self.config.enabled

@@ -439,7 +439,6 @@ class TestStartupAppliesConfigLayersBeforeWorkersStart(unittest.TestCase):
         "start_ptz_autotracker",
         "start_detected_frames_processor",
         "start_camera_processor",
-        "start_audio_transcription",
     )
 
     def _start_call_order(self) -> list[str]:
@@ -506,9 +505,7 @@ class TestStartupAppliesConfigLayersBeforeWorkersStart(unittest.TestCase):
             "profile_manager.restore_persisted_profile",
             "dispatcher.restore_runtime_state",
         ):
-            self.assertLess(
-                order.index("start_audio_transcription"), order.index(replay)
-            )
+            self.assertLess(order.index("start_camera_processor"), order.index(replay))
 
 
 if __name__ == "__main__":

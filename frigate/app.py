@@ -50,10 +50,6 @@ from frigate.debug_replay import (
 )
 from frigate.detectors.device import build_detector_config
 from frigate.embeddings import EmbeddingProcess, EmbeddingsContext
-from frigate.events.audio_transcription import (
-    AudioTranscriptionProcess,
-    transcription_enabled,
-)
 from frigate.events.cleanup import EventCleanup
 from frigate.events.maintainer import EventProcessor
 from frigate.jobs.export import reap_stale_exports
@@ -109,7 +105,6 @@ class FrigateApp:
         self, config: FrigateConfig, manager: SyncManager, stop_event: MpEvent
     ) -> None:
         self.metrics_manager = manager
-        self.audio_process: mp.Process | None = None
         self.stop_event = stop_event
         self.detectors: dict[str, ObjectDetectProcess] = {}
         self.log_queue: Queue = mp.Queue()
@@ -420,18 +415,6 @@ class FrigateApp:
         )
         self.camera_maintainer.start()
 
-    def start_audio_transcription(self) -> None:
-        # audio detection runs in the stream server; only live transcription
-        # still needs a Python process
-        if not transcription_enabled(self.config):
-            return
-
-        self.audio_process = AudioTranscriptionProcess(
-            self.config, self.embeddings_metrics, self.stop_event
-        )
-        self.audio_process.start()
-        self.processes["audio_transcription"] = self.audio_process.pid or 0
-
     def start_timeline_processor(self) -> None:
         self.timeline_processor = TimelineProcessor(
             self.config, self.timeline_queue, self.stop_event
@@ -499,15 +482,6 @@ class FrigateApp:
                 "output_processor",
                 "output",
                 lambda: OutputProcess(self.config, self.stop_event),
-            ),
-            (
-                "audio_process",
-                "audio_transcription",
-                lambda: AudioTranscriptionProcess(
-                    self.config,
-                    self.embeddings_metrics,
-                    self.stop_event,
-                ),
             ),
         ]
 
@@ -641,7 +615,6 @@ class FrigateApp:
         self.start_ptz_autotracker()
         self.start_detected_frames_processor()
         self.start_camera_processor()
-        self.start_audio_transcription()
         self.start_storage_maintainer()
         self.start_stats_emitter()
         self.start_timeline_processor()
@@ -702,11 +675,6 @@ class FrigateApp:
         ReviewSegment.update(end_time=datetime.datetime.now().timestamp()).where(
             ReviewSegment.end_time == None
         ).execute()
-
-        # stop the audio transcription process
-        if self.audio_process:
-            self.audio_process.terminate()
-            self.audio_process.join()
 
         # stop the onvif controller
         if self.onvif_controller:

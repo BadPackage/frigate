@@ -27,11 +27,13 @@ import requests
 from frigate.comms.inter_process import SOCKET_REP_REQ
 from frigate.comms.zmq_proxy import SOCKET_PUB
 from frigate.config import CameraConfig, FrigateConfig
+from frigate.config.classification import AudioTranscriptionModelEnum, ModelSizeEnum
 from frigate.const import (
     BIRDSEYE_PIPE,
     CACHE_DIR,
     FFMPEG_HWACCEL_NVIDIA,
     FFMPEG_HWACCEL_VAAPI,
+    MODEL_CACHE_DIR,
     STREAM_TYPE_SUB,
 )
 from frigate.ffmpeg_presets import parse_preset_hardware_acceleration_encode
@@ -49,6 +51,8 @@ AUDIO_MODEL = "/cpu_audio_model.onnx"
 AUDIO_LABELMAP = "/audio-labelmap.txt"
 STREAM_BINARY = os.environ.get("FRIGATE_STREAM", "/usr/local/bin/frigate-stream")
 STATS_PATH = os.path.join(SHM_DIR, "frigate_stream.json")
+# seconds per GenAI transcription request
+GENAI_TIMEOUT = 120.0
 
 # streams made for camera inputs that aren't restreams; the server neither
 # lists nor serves them, since their sources hold the camera's credentials
@@ -284,6 +288,64 @@ def audio_server_config(camera: CameraConfig) -> dict[str, Any]:
     }
 
 
+def transcribes_live(camera: CameraConfig) -> bool:
+    """Whether a camera's live transcription is on: set in its config and not
+    turned off at runtime. The server runs it while audio detection is on."""
+    transcription = camera.audio_transcription
+    return bool(
+        camera.enabled_in_config
+        and transcription.enabled
+        and transcription.live_enabled
+    )
+
+
+def transcription_server_config(config: FrigateConfig) -> dict[str, Any] | None:
+    """The stream server's live transcription settings, or None when no camera
+    has audio transcription in its config.
+
+    The built-in model runs the streaming zipformer for model_size small and
+    Whisper for large; any other model is the name of the GenAI provider with
+    the transcribe role (the config validates that it is).
+    """
+    if not any(
+        camera.enabled_in_config and camera.audio_transcription.enabled
+        for camera in config.cameras.values()
+    ):
+        return None
+
+    transcription = config.audio_transcription
+    settings: dict[str, Any] = {
+        "language": transcription.language,
+        "device": transcription.device.value,
+        "model_dir": MODEL_CACHE_DIR,
+    }
+
+    if isinstance(transcription.model, AudioTranscriptionModelEnum):
+        settings["backend"] = (
+            "whisper"
+            if transcription.model_size == ModelSizeEnum.large
+            else "zipformer"
+        )
+        return settings
+
+    provider = config.genai.get(str(transcription.model))
+
+    if provider is None:
+        return None
+
+    settings["backend"] = "genai"
+    settings["genai"] = {
+        "provider": provider.provider.value,
+        "base_url": provider.base_url,
+        "api_key": provider.api_key,
+        "model": provider.model,
+        # GenAIClient's default, which the manager doesn't change
+        "timeout": GENAI_TIMEOUT,
+        "provider_options": provider.provider_options,
+    }
+    return settings
+
+
 def camera_server_config(
     camera: CameraConfig, streams: dict[str, list[str]], slots: int, enabled: bool
 ) -> tuple[dict[str, Any], dict[str, list[str]]]:
@@ -323,6 +385,7 @@ def camera_server_config(
         },
         "record": record,
         "audio": audio_server_config(camera),
+        "transcription": transcribes_live(camera),
     }, internal
 
 
@@ -452,6 +515,8 @@ def server_config(config: FrigateConfig) -> dict[str, Any]:
             "labelmap": AUDIO_LABELMAP,
             "onnxruntime": onnxruntime_library(),
         },
+        # live transcription runs next to audio detection
+        "transcription": transcription_server_config(config),
     }
 
 

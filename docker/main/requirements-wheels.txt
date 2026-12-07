@@ -62,7 +62,5 @@ rapidfuzz==3.14.*
 prometheus-client == 0.26.*
 # TFLite (LiteRT is the renamed tflite_runtime, which stopped at Python 3.12)
 ai-edge-litert == 2.4.*
-# audio transcription
-sherpa-onnx==2.0.*
+# audio event transcription (live transcription runs in the stream server)
 faster-whisper==1.2.*
-soundfile==0.14.*

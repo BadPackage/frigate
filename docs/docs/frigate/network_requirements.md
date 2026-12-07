@@ -32,7 +32,7 @@ The following models are downloaded automatically the first time their associate
 | [License plate recognition](/configuration/license_plate_recognition)                         | PaddleOCR (detection, classification, recognition) + YOLOv9 plate detector | GitHub               |
 | [Bird classification](/configuration/bird_classification)                                     | MobileNetV2 bird model + label map                                         | GitHub               |
 | [Custom classification](/configuration/custom_classification/state_classification) (training) | MobileNetV2 ImageNet base weights (via Keras)                              | Google storage       |
-| [Audio transcription](/configuration/advanced/system)                                         | Whisper or Sherpa-ONNX streaming model                                     | HuggingFace / OpenAI |
+| [Audio transcription](/configuration/advanced/system)                                         | Whisper (with Silero VAD) or streaming zipformer model                     | HuggingFace, GitHub  |
 
 :::note
 
@@ -65,9 +65,9 @@ If your Frigate instance has restricted internet access, you can point model dow
 
 | Environment Variable                | Default                             | Used By                                       |
 | ----------------------------------- | ----------------------------------- | --------------------------------------------- |
-| `HF_ENDPOINT`                       | `https://huggingface.co`            | Semantic search, Sherpa-ONNX                  |
+| `HF_ENDPOINT`                       | `https://huggingface.co`            | Semantic search, audio transcription          |
 | `GITHUB_ENDPOINT`                   | `https://github.com`                | Face recognition, LPR                         |
-| `GITHUB_RAW_ENDPOINT`               | `https://raw.githubusercontent.com` | Bird classification                           |
+| `GITHUB_RAW_ENDPOINT`               | `https://raw.githubusercontent.com` | Bird classification, live Whisper (VAD)       |
 | `TF_KERAS_MOBILENET_V2_WEIGHTS_URL` | Unset (Keras uses its own default)  | Custom classification training                |
 
 ## Optional Cloud Services

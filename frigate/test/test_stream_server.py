@@ -17,6 +17,7 @@ from frigate.video.stream_server import (
     server_config,
     stun_server,
     supervisor_webrtc_candidate,
+    transcription_server_config,
 )
 
 
@@ -184,6 +185,98 @@ class TestAudioDetectionConfig(unittest.TestCase):
             "labelmap": "/audio-labelmap.txt",
             "onnxruntime": "/usr/lib/libonnxruntime.so",
         }
+
+
+class TestLiveTranscriptionConfig(unittest.TestCase):
+    camera = {
+        "ffmpeg": {
+            "inputs": [{"path": "rtsp://10.0.0.1/a", "roles": ["detect", "audio"]}]
+        },
+        "detect": {"width": 640, "height": 360, "fps": 5},
+        "audio": {"enabled": True},
+    }
+
+    def config(self, transcription: dict, camera: dict | None = None, **extra):
+        return frigate_config(
+            self.camera | (camera or {}),
+            audio_transcription=transcription,
+            **extra,
+        )
+
+    def test_nothing_is_sent_without_a_transcribing_camera(self):
+        assert transcription_server_config(self.config({})) is None
+        assert (
+            transcription_server_config(
+                self.config(
+                    {"enabled": True},
+                    {"audio_transcription": {"enabled": False}},
+                )
+            )
+            is None
+        )
+
+    def test_the_model_size_picks_the_local_backend(self):
+        small = transcription_server_config(
+            self.config({"enabled": True, "language": "de"})
+        )
+        large = transcription_server_config(
+            self.config({"enabled": True, "model_size": "large", "device": "GPU"})
+        )
+
+        assert small == {
+            "backend": "zipformer",
+            "language": "de",
+            "device": "CPU",
+            "model_dir": "/config/model_cache",
+        }
+        assert large is not None
+        assert large["backend"] == "whisper"
+        assert large["device"] == "GPU"
+
+    def test_a_genai_provider_is_sent_with_its_settings(self):
+        settings = transcription_server_config(
+            self.config(
+                {"enabled": True, "model": "cloud"},
+                genai={
+                    "cloud": {
+                        "provider": "openai",
+                        "api_key": "sk-test",
+                        "base_url": "https://example.com/v1",
+                        "model": "whisper-1",
+                        "roles": ["transcribe"],
+                        "provider_options": {"organization": "org"},
+                    }
+                },
+            )
+        )
+
+        assert settings is not None
+        assert settings["backend"] == "genai"
+        assert settings["genai"] == {
+            "provider": "openai",
+            "base_url": "https://example.com/v1",
+            "api_key": "sk-test",
+            "model": "whisper-1",
+            "timeout": 120.0,
+            "provider_options": {"organization": "org"},
+        }
+
+    def test_the_camera_flag_follows_the_live_switch(self):
+        config = self.config({"enabled": True, "live_enabled": True})
+        front = config.cameras["front"]
+        camera, _ = camera_server_config(front, {}, 2, True)
+        assert camera["transcription"] is True
+
+        front.audio_transcription.live_enabled = False
+        camera, _ = camera_server_config(front, {}, 2, True)
+        assert camera["transcription"] is False
+
+    @patch("frigate.video.stream_server.onnxruntime_library")
+    def test_the_server_starts_with_the_settings(self, library):
+        library.return_value = None
+        startup = server_config(self.config({"enabled": True}))
+
+        assert startup["transcription"]["backend"] == "zipformer"
 
 
 class TestNoInternetByDefault(unittest.TestCase):
