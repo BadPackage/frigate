@@ -78,10 +78,8 @@ from frigate.notices.registry import NoticeRegistry
 from frigate.object_detection.base import (
     SHM_DIR,
     ObjectDetectProcess,
-    detection_endpoints,
     detector_runners,
 )
-from frigate.object_detection.util import create_detection_input_shm
 from frigate.output.output import OutputProcess
 from frigate.ptz.autotrack import PtzAutoTracker
 from frigate.ptz.onvif import OnvifController
@@ -94,6 +92,7 @@ from frigate.stats.util import stats_init
 from frigate.storage import StorageMaintainer
 from frigate.timeline import TimelineProcessor
 from frigate.track.object_processing import TrackedObjectProcessor
+from frigate.track.receiver import TrackedObjectReceiver
 from frigate.util.builtin import empty_and_close_queue
 from frigate.util.ownership import chown_to_runtime, find_unwritable_database_path
 from frigate.util.process import FrigateProcess
@@ -113,7 +112,6 @@ class FrigateApp:
         self.audio_process: mp.Process | None = None
         self.stop_event = stop_event
         self.detectors: dict[str, ObjectDetectProcess] = {}
-        self.detection_shms: list[mp.shared_memory.SharedMemory] = []
         self.log_queue: Queue = mp.Queue()
         self.camera_metrics: DictProxy = self.metrics_manager.dict()
 
@@ -166,21 +164,11 @@ class FrigateApp:
         # create camera_metrics
         for camera_name in self.config.cameras.keys():
             self.camera_metrics[camera_name] = CameraMetrics(self.metrics_manager)
-            self.ptz_metrics[camera_name] = PTZMetrics()
+            self.ptz_metrics[camera_name] = PTZMetrics(camera_name)
 
     def init_queues(self) -> None:
-        # Queue for cameras to push tracked objects to
-        # leaving room for 2 extra cameras to be added
-        self.detected_frames_queue: Queue = mp.Queue(
-            maxsize=(
-                sum(
-                    camera.enabled_in_config == True
-                    for camera in self.config.cameras.values()
-                )
-                + 2
-            )
-            * 2
-        )
+        # the cameras' trackers in the detectors push tracked objects here
+        self.detected_frames_queue = TrackedObjectReceiver()
 
         # Queue for timeline events
         self.timeline_queue: Queue = mp.Queue()
@@ -385,18 +373,12 @@ class FrigateApp:
         self.dispatcher.profile_manager = self.profile_manager
 
     def start_detectors(self) -> None:
-        for name in self.config.cameras.keys():
-            self.detection_shms.append(
-                create_detection_input_shm(name, self.config.models)
-            )
-
         for runner in detector_runners(self.config):
             self.detectors[runner.name] = ObjectDetectProcess(
                 runner.name,
                 runner.model,
                 build_detector_config(runner.device, runner.model),
                 self.stop_event,
-                endpoint=runner.endpoint,
                 stats_path=os.path.join(SHM_DIR, f"frigate_detector_{runner.index}"),
             )
 
@@ -429,8 +411,7 @@ class FrigateApp:
     def start_camera_processor(self) -> None:
         self.camera_maintainer = CameraMaintainer(
             self.config,
-            detection_endpoints(self.config),
-            self.detected_frames_queue,
+            self.detectors,
             self.camera_metrics,
             self.ptz_metrics,
             self.stop_event,
@@ -736,7 +717,7 @@ class FrigateApp:
             detector.stop()
 
         self.detected_frames_processor.join()
-        empty_and_close_queue(self.detected_frames_queue)
+        self.detected_frames_queue.close()
         logger.info("Detected frames queue closed")
 
         self.timeline_processor.join()
@@ -761,6 +742,10 @@ class FrigateApp:
         self.stats_emitter.join()
         self.frigate_watchdog.join()
         self.camera_maintainer.join()
+
+        for ptz_metrics in self.ptz_metrics.values():
+            ptz_metrics.close()
+
         # after the cameras, so the segments being written get finished
         self.stream_server.stop()
         self.db.stop()
@@ -774,11 +759,6 @@ class FrigateApp:
         self.inter_config_updater.stop()
         self.event_metadata_updater.stop()
         self.inter_zmq_proxy.stop()
-
-        while len(self.detection_shms) > 0:
-            shm = self.detection_shms.pop()
-            shm.close()
-            shm.unlink()
 
         _stop_logging()
         self.metrics_manager.shutdown()

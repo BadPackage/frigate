@@ -1,4 +1,5 @@
-//! Shared memory the detector reads frames from and writes its stats to.
+//! Shared memory the trackers read frames from and the detector writes its
+//! stats to.
 //!
 //! Python's SharedMemory segments are files in /dev/shm on Linux, so they are
 //! mapped as files. Tests point the directory somewhere else.
@@ -11,7 +12,7 @@ use std::ptr;
 
 use memmap2::{Mmap, MmapMut};
 
-/// The cameras' detection input segments, mapped on first use.
+/// Frame segments by name, mapped on first use.
 pub struct Frames {
     dir: PathBuf,
     maps: HashMap<String, (u64, Mmap)>,
@@ -25,7 +26,8 @@ impl Frames {
         }
     }
 
-    /// The segment of `camera`, holding at least `len` bytes.
+    /// The segment `camera` (a frame slot's name), holding at least `len`
+    /// bytes.
     ///
     /// A camera removed and added again may get a new, larger segment under
     /// the same name, so the mapping is redone when the file changes.
@@ -47,8 +49,8 @@ impl Frames {
         if stale {
             let file = File::open(&path)
                 .map_err(|e| format!("can't open the frame segment {}: {e}", path.display()))?;
-            // SAFETY: the camera process writes the segment only while it
-            // waits for this detector's reply, so it doesn't change under us
+            // SAFETY: the stream server writes a slot again only after it went
+            // round all the camera's slots, long after its frame was tracked
             let map = unsafe { Mmap::map(&file) }
                 .map_err(|e| format!("can't map {}: {e}", path.display()))?;
             self.maps.insert(camera.to_string(), (inode, map));

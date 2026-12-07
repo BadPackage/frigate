@@ -1,9 +1,8 @@
-"""Create and maintain camera processes / management."""
+"""Start and stop each camera's capture and tracking."""
 
 import logging
 import multiprocessing as mp
 import threading
-from multiprocessing import Queue
 from multiprocessing.managers import DictProxy, SyncManager
 from multiprocessing.synchronize import Event as MpEvent
 
@@ -16,7 +15,7 @@ from frigate.config.camera.updater import (
 )
 from frigate.const import REPLAY_CAMERA_PREFIX
 from frigate.models import Regions
-from frigate.object_detection.util import create_detection_input_shm
+from frigate.object_detection.base import ObjectDetectProcess, assign_detector
 from frigate.util.image import SharedMemoryFrameManager
 from frigate.util.object import get_camera_regions_grid
 from frigate.util.services import calculate_shm_requirements
@@ -31,8 +30,7 @@ class CameraMaintainer(threading.Thread):
     def __init__(
         self,
         config: FrigateConfig,
-        detection_endpoints: dict[str, list[str]],
-        detected_frames_queue: Queue,
+        detectors: dict[str, ObjectDetectProcess],
         camera_metrics: DictProxy,
         ptz_metrics: dict[str, PTZMetrics],
         stop_event: MpEvent,
@@ -42,8 +40,7 @@ class CameraMaintainer(threading.Thread):
         super().__init__(name="camera_processor")
         self.config = config
         self.stream_server = stream_server
-        self.detection_endpoints = detection_endpoints
-        self.detected_frames_queue = detected_frames_queue
+        self.detectors = detectors
         self.stop_event = stop_event
         self.camera_metrics = camera_metrics
         self.ptz_metrics = ptz_metrics
@@ -59,7 +56,7 @@ class CameraMaintainer(threading.Thread):
             ],
         )
         self.shm_count = self.__calculate_shm_frame_count()
-        self.camera_processes: dict[str, mp.Process] = {}
+        self.camera_processes: dict[str, CameraTracker] = {}
         self.capture_processes: dict[str, CameraWatchdog] = {}
         self.camera_stop_events: dict[str, MpEvent] = {}
         self.metrics_manager = metrics_manager
@@ -118,36 +115,36 @@ class CameraMaintainer(threading.Thread):
             logger.info(f"Camera processor not started for disabled camera {name}")
             return
 
-        camera_stop_event = self.__ensure_camera_stop_event(name)
         model = self.config.model_for_camera(name)
+        detector = assign_detector(self.detectors, model)
+
+        if detector is None:
+            logger.error("No detector runs the model of %s, so it is not tracked", name)
+            return
+
+        camera_stop_event = self.__ensure_camera_stop_event(name)
 
         if runtime:
             self.camera_metrics[name] = CameraMetrics(self.metrics_manager)
-            self.ptz_metrics[name] = PTZMetrics()
+            self.ptz_metrics[name] = PTZMetrics(name)
             self.region_grids[name] = get_camera_regions_grid(
                 name,
                 config.detect,
                 max(model.width, model.height),
             )
 
-            create_detection_input_shm(name, self.config.models)
-
-        camera_process = CameraTracker(
+        tracker = CameraTracker(
             config,
             model,
-            model.merged_labelmap,
-            self.detection_endpoints[model.scene],
-            self.detected_frames_queue,
+            detector,
             self.camera_metrics[name],
             self.ptz_metrics[name],
             self.region_grids[name],
             camera_stop_event,
-            self.config.logger,
         )
-        self.camera_processes[name] = camera_process
-        camera_process.start()
-        self.camera_metrics[name].process_pid.value = camera_process.pid
-        logger.info(f"Camera processor started for {name}: {camera_process.pid}")
+        self.camera_processes[name] = tracker
+        tracker.start()
+        logger.info(f"Camera processor started for {name} in detector {detector.name}")
 
     def __start_camera_capture(
         self, name: str, config: CameraConfig, runtime: bool = False
@@ -227,9 +224,7 @@ class CameraMaintainer(threading.Thread):
 
             camera_process.join(timeout=10)
             if camera_process.is_alive():
-                logger.warning(f"Process for {camera} didn't exit, forcing termination")
-                camera_process.terminate()
-                camera_process.join()
+                logger.warning(f"Tracker of {camera} didn't stop")
 
     def run(self) -> None:
         self.__init_historical_regions()
@@ -271,7 +266,10 @@ class CameraMaintainer(threading.Thread):
                         self.camera_stop_events.pop(camera, None)
                         self.region_grids.pop(camera, None)
                         self.camera_metrics.pop(camera, None)
-                        self.ptz_metrics.pop(camera, None)
+                        ptz_metrics = self.ptz_metrics.pop(camera, None)
+
+                        if ptz_metrics is not None:
+                            ptz_metrics.close()
                 elif update_type == CameraConfigUpdateEnum.refresh.name:
                     # Recycle replay cameras so detect width/height/fps
                     # propagate through ffmpeg args, SHM sizing, and the

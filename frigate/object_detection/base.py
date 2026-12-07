@@ -1,10 +1,10 @@
-"""Object detection: the camera side client and the detector supervisor.
+"""Object detection: the detector supervisor.
 
 Inference runs in frigate-detector, a Rust binary built on ONNX Runtime. Each
-configured device gets one detector process, which answers requests on its own
-ZeroMQ REP socket. A camera copies its frame into its shared memory segment,
-sends its name to one of its model's detectors and gets the detections back in
-the reply.
+configured device gets one detector process. Each camera is tracked by one of
+its model's detectors: motion detection, regions, inference and object
+tracking run in a thread of that process, which pushes each frame's tracked
+objects to the tracked object processor.
 """
 
 import glob
@@ -22,14 +22,9 @@ from dataclasses import dataclass
 from multiprocessing.synchronize import Event as MpEvent
 from typing import IO, TYPE_CHECKING, Any
 
-import numpy as np
-import zmq
-
 from frigate.const import CACHE_DIR, MODEL_CACHE_DIR
 from frigate.detectors.detector_config import DetectorConfig, ModelConfig
 from frigate.detectors.device import DeviceSpec, runner_names
-from frigate.util.builtin import EventsPerSecond
-from frigate.util.image import UntrackedSharedMemory
 
 if TYPE_CHECKING:
     from frigate.config import FrigateConfig
@@ -41,11 +36,8 @@ DETECTOR_BINARY = os.environ.get("FRIGATE_DETECTOR", "/usr/local/bin/frigate-det
 # where Python's SharedMemory segments live, which the detector maps as files
 SHM_DIR = "/dev/shm"
 
-# a detection that takes longer than this is given up on by the camera
-DETECT_TIMEOUT_MS = 5000
-
-# rows of [class_id, score, y_min, x_min, y_max, x_max] in every reply
-MAX_DETECTIONS = 20
+# where the cameras' trackers push their tracked objects
+TRACKED_OBJECTS_ENDPOINT = f"ipc://{CACHE_DIR}/tracked_objects"
 
 # the detector's stats block: when the running detection started on the
 # monotonic clock (0 when idle) and the average inference time in seconds
@@ -69,7 +61,6 @@ class DetectorRunner:
     name: str
     model: ModelConfig
     device: DeviceSpec
-    endpoint: str
     index: int
 
 
@@ -80,7 +71,7 @@ def detector_runners(config: FrigateConfig) -> list[DetectorRunner]:
         config: The Frigate config
 
     Returns:
-        A runner per device of every model, each with its own endpoint
+        A runner per device of every model
     """
     pairs = [
         (model, device)
@@ -92,120 +83,32 @@ def detector_runners(config: FrigateConfig) -> list[DetectorRunner]:
     names = runner_names([device for _, device in pairs])
 
     return [
-        DetectorRunner(
-            name=name,
-            model=model,
-            device=device,
-            endpoint=f"ipc://{CACHE_DIR}/detector_{index}",
-            index=index,
-        )
+        DetectorRunner(name=name, model=model, device=device, index=index)
         for index, (name, (model, device)) in enumerate(zip(names, pairs))
     ]
 
 
-def detection_endpoints(config: FrigateConfig) -> dict[str, list[str]]:
-    """The endpoints of each model's detectors, by scene."""
-    endpoints: dict[str, list[str]] = {model.scene: [] for model in config.models}
+def assign_detector(
+    detectors: dict[str, ObjectDetectProcess], model: ModelConfig
+) -> ObjectDetectProcess | None:
+    """The detector of a model that tracks the fewest cameras.
 
-    for runner in detector_runners(config):
-        endpoints[runner.model.scene].append(runner.endpoint)
+    Cameras assigned one at a time in config order take the model's detectors
+    in turn, and a camera added later goes to the least loaded one.
 
-    return endpoints
+    Args:
+        detectors: Every detector, by name
+        model: The camera's model
 
+    Returns:
+        The detector to track the camera with, or None if the model has none
+    """
+    candidates = [d for d in detectors.values() if d.model.scene == model.scene]
 
-class RemoteObjectDetector:
-    """Sends a camera's frames to its model's detectors."""
+    if not candidates:
+        return None
 
-    def __init__(
-        self,
-        name: str,
-        labels: dict[int, str],
-        endpoints: list[str],
-        model_config: ModelConfig,
-        stop_event: MpEvent,
-    ):
-        self.labels = labels
-        self.name = name
-        self.fps = EventsPerSecond()
-        # class ids already warned about, so an incomplete labelmap logs once
-        # per id instead of once per frame
-        self.unnamed_class_ids: set[int] = set()
-        self.stop_event = stop_event
-        self.shm = UntrackedSharedMemory(name=self.name, create=False)
-        self.np_shm: np.ndarray = np.ndarray(
-            (1, model_config.height, model_config.width, 3),
-            dtype=np.uint8,
-            buffer=self.shm.buf,
-        )
-        self.context = zmq.Context()
-        self.socket = self.context.socket(zmq.REQ)
-        # a request that times out must not block the next one, and a late
-        # reply to it must not be taken for the next one's
-        self.socket.setsockopt(zmq.REQ_RELAXED, 1)
-        self.socket.setsockopt(zmq.REQ_CORRELATE, 1)
-        # only hand requests to detectors that are running, so a restarting
-        # one doesn't queue them; with several, requests take turns
-        self.socket.setsockopt(zmq.IMMEDIATE, 1)
-        self.socket.setsockopt(zmq.LINGER, 0)
-
-        for endpoint in endpoints:
-            self.socket.connect(endpoint)
-
-    def _request(self) -> bytes | None:
-        """Ask a detector for the detections of the frame in shared memory."""
-        if not self.socket.poll(DETECT_TIMEOUT_MS, zmq.POLLOUT):
-            return None
-
-        self.socket.send_string(self.name)
-
-        if not self.socket.poll(DETECT_TIMEOUT_MS, zmq.POLLIN):
-            return None
-
-        return self.socket.recv()
-
-    def detect(self, tensor_input: np.ndarray, threshold: float = 0.4) -> list:
-        detections: list = []
-
-        if self.stop_event.is_set():
-            return detections
-
-        # copy input to shared memory
-        self.np_shm[:] = tensor_input[:]
-
-        try:
-            reply = self._request()
-        except zmq.ZMQError:
-            logger.debug("Detection request for %s failed", self.name, exc_info=True)
-            return detections
-
-        if reply is None or len(reply) != MAX_DETECTIONS * 6 * 4:
-            return detections
-
-        for d in np.frombuffer(reply, dtype="<f4").reshape(MAX_DETECTIONS, 6):
-            if d[1] < threshold:
-                break
-
-            class_id = int(d[0])
-            label = self.labels.get(class_id)
-
-            if label is None:
-                if class_id not in self.unnamed_class_ids:
-                    self.unnamed_class_ids.add(class_id)
-                    logger.warning(
-                        "Detector returned class id %d for %s, which the labelmap does not name. Check that labelmap_path matches the model",
-                        class_id,
-                        self.name,
-                    )
-                continue
-
-            detections.append((label, float(d[1]), (d[2], d[3], d[4], d[5])))
-        self.fps.update()
-        return detections
-
-    def cleanup(self) -> None:
-        self.socket.close()
-        self.context.destroy()
-        self.shm.unlink()
+    return min(candidates, key=lambda d: len(d.cameras))
 
 
 def onnxruntime_library() -> str | None:
@@ -250,7 +153,9 @@ class ObjectDetectProcess:
     """Runs one frigate-detector process and restarts it when it exits.
 
     The detector's log lines are forwarded to the frigate.detector.<name>
-    logger, and its stats are read from a small file it keeps up to date.
+    logger, and its stats are read from small files it keeps up to date. The
+    cameras it tracks are sent to it as commands on stdin, and sent again to
+    a restarted detector.
     """
 
     def __init__(
@@ -259,8 +164,9 @@ class ObjectDetectProcess:
         model: ModelConfig,
         detector_config: DetectorConfig,
         stop_event: MpEvent,
-        endpoint: str,
         stats_path: str,
+        camera_stats_path: str | None = None,
+        output_endpoint: str = TRACKED_OBJECTS_ENDPOINT,
         shm_dir: str = SHM_DIR,
         binary: str = DETECTOR_BINARY,
     ):
@@ -268,8 +174,9 @@ class ObjectDetectProcess:
         self.model = model
         self.detector_config = detector_config
         self.stop_event = stop_event
-        self.endpoint = endpoint
         self.stats_path = stats_path
+        self.camera_stats_path = camera_stats_path or f"{stats_path}_cameras.json"
+        self.output_endpoint = output_endpoint
         self.shm_dir = shm_dir
         self.binary = binary
         self.detect_process: subprocess.Popen[str] | None = None
@@ -278,6 +185,9 @@ class ObjectDetectProcess:
         self._restart_requested = False
         self._exits: deque[float] = deque(maxlen=MAX_RESTARTS)
         self._lock = threading.Lock()
+        # the cameras' latest commands, sent again to a restarted detector
+        self._cameras: dict[str, dict[str, Any]] = {}
+        self._stdin_lock = threading.Lock()
 
         # the file lives as long as the supervisor, so the average speed
         # carries over detector restarts as it did before
@@ -316,13 +226,79 @@ class ObjectDetectProcess:
             "input_tensor": self.model.input_tensor.value,
             "input_dtype": self.model.input_dtype.value,
             "device": self.detector_config.device,
-            "endpoint": self.endpoint,
+            "output_endpoint": self.output_endpoint,
             "shm_dir": self.shm_dir,
             "stats_path": self.stats_path,
+            "camera_stats_path": self.camera_stats_path,
             "cache_dir": MODEL_CACHE_DIR,
             "tensorrt_fp16": os.environ.get("USE_FP16", "False").lower() == "true",
             "migraphx_library": migraphx_library(),
         }
+
+    @property
+    def cameras(self) -> list[str]:
+        """The cameras this detector tracks."""
+        with self._stdin_lock:
+            return list(self._cameras)
+
+    def _send(self, command: dict[str, Any]) -> None:
+        """Send a command to the running detector. Call with _stdin_lock."""
+        process = self.detect_process
+
+        if process is None or process.stdin is None or process.poll() is not None:
+            # a restarted detector gets the cameras when it starts
+            return
+
+        try:
+            process.stdin.write(json.dumps(command) + "\n")
+            process.stdin.flush()
+        except OSError, ValueError:
+            # it is exiting, which the supervisor finds out when it waits
+            pass
+
+    def track_camera(self, setup: dict[str, Any]) -> None:
+        """Track a camera, or update how it is tracked.
+
+        Args:
+            setup: The camera's name and tracking settings (see host.rs)
+        """
+        command = {"command": "camera", **setup}
+
+        with self._stdin_lock:
+            self._cameras[setup["name"]] = command
+            self._send(command)
+
+    def set_region_grid(self, camera: str, grid: list[list[dict[str, Any]]]) -> None:
+        """Replace the region grid of a camera this detector tracks."""
+        with self._stdin_lock:
+            command = self._cameras.get(camera)
+
+            if command is None:
+                return
+
+            command["region_grid"] = grid
+            self._send({"command": "region_grid", "name": camera, "grid": grid})
+
+    def untrack_camera(self, camera: str) -> None:
+        """Stop tracking a camera."""
+        with self._stdin_lock:
+            if self._cameras.pop(camera, None) is not None:
+                self._send({"command": "remove_camera", "name": camera})
+
+    def camera_stats(self) -> dict[str, Any]:
+        """The detector's pid and the stats of each camera it tracks.
+
+        Returns:
+            `{"pid": ..., "cameras": {name: {...}}}`, empty before the
+            detector first wrote them
+        """
+        try:
+            with open(self.camera_stats_path) as f:
+                stats: dict[str, Any] = json.load(f)
+        except OSError, ValueError:
+            return {}
+
+        return stats
 
     def _start_supervisor(self) -> None:
         self._supervisor = threading.Thread(
@@ -391,7 +367,11 @@ class ObjectDetectProcess:
                     logger.exception("Failed to start detector %s", self.name)
                     return
 
-                self.detect_process = process
+                with self._stdin_lock:
+                    self.detect_process = process
+
+                    for command in self._cameras.values():
+                        self._send(command)
 
             self._forward_logs(process)
             code = process.wait()
@@ -476,7 +456,8 @@ class ObjectDetectProcess:
 
         logger.info("Detection process has exited...")
 
-        try:
-            os.unlink(self.stats_path)
-        except OSError:
-            pass
+        for path in (self.stats_path, self.camera_stats_path):
+            try:
+                os.unlink(path)
+            except OSError:
+                pass

@@ -4,6 +4,7 @@ A shell script stands in for frigate-detector, so these run without it. It
 execs into cat so that, like the real detector, it is a single process.
 """
 
+import json
 import os
 import stat
 import struct
@@ -71,7 +72,7 @@ class TestDetectorSupervisor(unittest.TestCase):
                 model,
                 DetectorConfig(device="CPU", model=model),
                 self.stop_event,
-                endpoint=f"ipc://{self.tmp.name}/detector",
+                output_endpoint=f"ipc://{self.tmp.name}/objects",
                 stats_path=os.path.join(self.tmp.name, "stats"),
                 shm_dir=self.tmp.name,
                 binary=self._script(body),
@@ -169,6 +170,61 @@ class TestDetectorSupervisor(unittest.TestCase):
 
         self.assertTrue(_wait_for(lambda: self._starts() == base.MAX_RESTARTS + 1))
         self.assertTrue(detector.is_alive())
+
+    def _commands(self, path: str) -> list[dict]:
+        try:
+            with open(path) as f:
+                return [json.loads(line) for line in f if line.strip()]
+        except FileNotFoundError:
+            return []
+
+    def test_cameras_are_sent_again_to_a_restarted_detector(self):
+        commands = os.path.join(self.tmp.name, "commands")
+        # exits after its first camera, keeps running after that
+        detector = self._detector(
+            f'if [ "$(wc -l < {self.starts})" -gt 1 ]; then exec cat >> {commands}; fi\n'
+            f"head -n 1 >> {commands}\nexit 3"
+        )
+        detector.track_camera({"name": "front", "config": {}})
+        detector.track_camera({"name": "back", "config": {}})
+        detector.set_region_grid("back", [[{"sizes": [0.5]}]])
+
+        self.assertTrue(_wait_for(lambda: len(self._commands(commands)) >= 3))
+        received = self._commands(commands)
+        self.assertEqual(
+            received[0], {"command": "camera", "name": "front", "config": {}}
+        )
+        # the restarted detector gets both cameras, with the latest grid
+        self.assertEqual(sorted(c["name"] for c in received[1:3]), ["back", "front"])
+        back = next(c for c in received[1:3] if c["name"] == "back")
+        self.assertEqual(back["region_grid"], [[{"sizes": [0.5]}]])
+        self.assertEqual(sorted(detector.cameras), ["back", "front"])
+
+    def test_an_untracked_camera_is_removed_and_not_sent_again(self):
+        commands = os.path.join(self.tmp.name, "commands")
+        detector = self._detector(f"exec cat >> {commands}")
+        self.assertTrue(_wait_for(lambda: self._starts() == 1))
+        detector.track_camera({"name": "front", "config": {}})
+        detector.untrack_camera("front")
+        detector.untrack_camera("front")
+
+        self.assertTrue(_wait_for(lambda: len(self._commands(commands)) >= 2))
+        self.assertEqual(
+            self._commands(commands)[1], {"command": "remove_camera", "name": "front"}
+        )
+        self.assertEqual(detector.cameras, [])
+
+    def test_camera_stats_are_read_from_the_camera_stats_file(self):
+        detector = self._detector("exec cat > /dev/null")
+        self.assertEqual(detector.camera_stats(), {})
+        stats = {"pid": 7, "cameras": {"front": {"process_fps": 5.0}}}
+
+        with open(detector.camera_stats_path, "w") as f:
+            json.dump(stats, f)
+
+        self.assertEqual(detector.camera_stats(), stats)
+        detector.stop()
+        self.assertFalse(os.path.exists(detector.camera_stats_path))
 
 
 if __name__ == "__main__":

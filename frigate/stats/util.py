@@ -303,7 +303,10 @@ def stats_snapshot(
             ),
             "detection_fps": round(camera_stats.detection_fps.value, 2),
             "detection_enabled": camera_config.detect.enabled,
+            # the detector process that tracks the camera
             "pid": pid,
+            # the camera's tracker thread in it, as cpu_usages formats cpu
+            "detect_cpu": str(round(camera_stats.detect_cpu.value, 1)),
             "capture_pid": capture_pid,
             "ffmpeg_pid": ffmpeg_pid,
             "audio_rms": round(camera_stats.audio_rms.value, 4),
@@ -386,7 +389,6 @@ def stats_snapshot(
         for pid_key, field in [
             ("ffmpeg_pid", "ffmpeg_cpu"),
             ("capture_pid", "capture_cpu"),
-            ("pid", "detect_cpu"),
         ]:
             pid_str = str(cam_stats.get(pid_key, ""))
             usage = cpu_usages.get(pid_str, {})
