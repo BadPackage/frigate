@@ -145,7 +145,7 @@ jobs:
           docker exec frigate rm /tmp/cache/.write-probe
           # models are baked in as root and archive members can carry root-only modes
           docker exec frigate /command/s6-setuidgid frigate sh -c '
-            for f in /yolox_nano.onnx /cpu_audio_model.tflite \
+            for f in /yolox_nano.onnx /cpu_audio_model.onnx \
                      /labelmap.txt /audio-labelmap.txt; do
               [ -e "$f" ] || continue
               test -r "$f" || { echo "$f is not readable by the runtime user"; exit 1; }

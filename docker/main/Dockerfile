@@ -146,8 +146,7 @@ RUN wget -qO yolox_nano.onnx https://github.com/Megvii-BaseDetection/YOLOX/relea
     && echo "c789161ed43c8269fcd4e67c67eeeb4e80c622da2eb296a20bc6007bd18a0b7d  yolox_nano.onnx" | sha256sum -c -
 
 COPY labelmap.txt .
-# Get Audio Model and labels
-RUN wget -qO - https://www.kaggle.com/api/v1/models/google/yamnet/tfLite/classification-tflite/1/download | tar xvz && mv 1.tflite cpu_audio_model.tflite
+# Audio labels; the audio-model stage converts the model itself to ONNX
 COPY audio-labelmap.txt .
 
 RUN chmod -R a+rX /rootfs

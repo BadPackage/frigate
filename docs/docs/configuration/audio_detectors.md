@@ -9,6 +9,10 @@ import NavPath from "@site/src/components/NavPath";
 
 Frigate provides a builtin audio detector which runs on the CPU. Compared to object detection in images, audio detection is a relatively lightweight operation so the only option is to run the detection on a CPU.
 
+Audio detection runs inside Frigate's [stream server](/configuration/stream_server), which already receives each camera's audio, so it needs no separate process or connection to the camera. It classifies audio with the bundled YAMNet model through ONNX Runtime. The image converts Google's YAMNet TFLite model to ONNX when it is built, and the converted model reproduces the TFLite scores closely, so existing `listen`, `filters` and `labelmap` settings keep working unchanged.
+
+`num_threads` sets how many CPU threads the audio model uses. Cameras with the same `num_threads` share one copy of the model and take turns using it, which keeps memory use low; give a camera its own value if many cameras are detecting audio and it needs a separate copy.
+
 ## Configuration
 
 Audio events work by detecting a type of audio and creating an event, the event will end once the type of audio has not been heard for the configured amount of time. Audio events save a snapshot at the beginning of the event as well as recordings throughout the event. The recordings are retained using the configured recording retention.
@@ -217,6 +221,8 @@ Transcription accuracy also depends heavily on the quality of your camera's micr
 #### Configuration
 
 To enable transcription, configure it globally and optionally disable for specific cameras. Audio detection must also be enabled as described above.
+
+Transcription runs in its own process, `frigate.audio_transcription`, which Frigate starts only when at least one camera has audio transcription enabled in the config. Enabling transcription for the first camera therefore takes effect after a restart.
 
 <ConfigTabs>
 <TabItem value="ui">

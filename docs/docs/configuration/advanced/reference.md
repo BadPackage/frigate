@@ -215,6 +215,7 @@ audio:
   #  - 1000 - low sensitivity
   min_volume: 500
   # Optional: Number of threads to use for audio detection (default: shown below)
+  # Cameras with the same value share one copy of the audio model.
   num_threads: 2
   # Optional: Types of audio to listen for (default: shown below)
   listen:
