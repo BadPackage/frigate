@@ -199,30 +199,31 @@ impl FrameResult {
     }
 }
 
-/// `TrackedObjectAttribute.find_best_object`: the smallest object of a
-/// label the attribute sits inside, unless two of one label share it.
+/// `TrackedObjectAttribute.find_best_object`: of the objects (id, label and
+/// box) an attribute's box sits inside, the smallest, unless two of one label
+/// share it.
 fn best_object<'a>(
-    attribute: &Detection,
-    objects: impl Iterator<Item = &'a TrackedObject>,
-) -> Option<String> {
-    let mut best: Option<(i64, &TrackedObject)> = None;
+    attribute: BoxI,
+    objects: impl Iterator<Item = (&'a str, &'a str, BoxI)>,
+) -> Option<&'a str> {
+    let mut best: Option<(i64, &str, &str)> = None;
 
-    for obj in objects {
-        if !box_inside(obj.bbox(), attribute.bbox) {
+    for (id, label, bbox) in objects {
+        if !box_inside(bbox, attribute) {
             continue;
         }
 
-        let area = super::regions::area_i(obj.bbox());
+        let area = super::regions::area_i(bbox);
 
         match best {
-            None => best = Some((area, obj)),
-            Some((_, b)) if b.label() == obj.label() => return None,
-            Some((best_area, _)) if area < best_area => best = Some((area, obj)),
+            None => best = Some((area, id, label)),
+            Some((_, _, best_label)) if best_label == label => return None,
+            Some((best_area, _, _)) if area < best_area => best = Some((area, id, label)),
             _ => {}
         }
     }
 
-    best.map(|(_, o)| o.id.clone())
+    best.map(|(_, id, _)| id)
 }
 
 pub struct Camera {
@@ -532,7 +533,9 @@ impl Camera {
                     .is_some_and(|attrs| attrs.contains(&d.label))
             });
 
-            if let Some(id) = best_object(d, candidates)
+            let candidates = candidates.map(|o| (o.id.as_str(), o.label(), o.bbox()));
+
+            if let Some(id) = best_object(d.bbox, candidates)
                 && let Some(i) = self.tracker.objects.iter().position(|o| o.id == id)
             {
                 attributes[i].push(Attribute {
@@ -561,4 +564,34 @@ impl Camera {
 /// The frame name Frigate's frame manager knows a slot by.
 pub fn frame_name(camera: &str, slot: u32) -> String {
     format!("{camera}_frame{slot}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::best_object;
+
+    #[test]
+    fn an_attribute_goes_to_the_smaller_overlapping_object() {
+        let objects = [
+            ("1727785349.150633-408hal", "car", [728, 223, 1266, 719]),
+            ("1727785390.499768-9fbhem", "person", [826, 172, 939, 417]),
+        ];
+        let best = best_object([847, 242, 883, 255], objects.into_iter());
+        assert_eq!(best, Some("1727785390.499768-9fbhem"));
+    }
+
+    #[test]
+    fn an_attribute_shared_by_two_objects_of_a_label_goes_to_neither() {
+        let objects = [
+            ("a", "car", [0, 0, 100, 100]),
+            ("b", "car", [10, 10, 90, 90]),
+        ];
+        assert_eq!(best_object([20, 20, 30, 30], objects.into_iter()), None);
+    }
+
+    #[test]
+    fn an_attribute_outside_every_object_goes_to_none() {
+        let objects = [("a", "car", [0, 0, 10, 10])];
+        assert_eq!(best_object([20, 20, 30, 30], objects.into_iter()), None);
+    }
 }

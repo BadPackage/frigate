@@ -1,7 +1,8 @@
 """Record the Python tracker's results for the Rust tracker's parity tests.
 
 Run it from the repository root, in the Frigate image, against the last commit
-that had the Python tracker (frigate/video/detect.py with process_frames):
+that had the Python tracker (78c6f8e47, "Port the object tracker and camera
+pipeline to Rust"):
 
     python3 rust/frigate-detector/tests/gen_tracker_fixtures.py
 
