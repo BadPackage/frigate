@@ -1,0 +1,2311 @@
+{
+ "clean": [
+  [
+   null,
+   ""
+  ],
+  [
+   "",
+   ""
+  ],
+  [
+   "   ",
+   ""
+  ],
+  [
+   "hello",
+   "hello"
+  ],
+  [
+   "  hello   there \n friend  ",
+   "hello there friend"
+  ],
+  [
+   "language English<asr_text>Yeah, that works.",
+   "Yeah, that works."
+  ],
+  [
+   "language English<asr_text>",
+   ""
+  ],
+  [
+   "<asr_text>",
+   ""
+  ],
+  [
+   "a<b>c<d>e",
+   "e"
+  ],
+  [
+   "text before</asr_text> after",
+   "text before after"
+  ],
+  [
+   "keep this<|endoftext|>",
+   "keep this"
+  ],
+  [
+   "<|startoftranscript|>hello<|endoftext|>",
+   "hello"
+  ],
+  [
+   "<>empty tag",
+   "empty tag"
+  ],
+  [
+   "unclosed <tag and text",
+   "unclosed <tag and text"
+  ],
+  [
+   "x < y > z",
+   "z"
+  ],
+  [
+   "x <y <z> w",
+   "w"
+  ],
+  [
+   "a </b> <c> d",
+   "d"
+  ],
+  [
+   "lone > bracket",
+   "lone > bracket"
+  ],
+  [
+   "nested <<a>> tags",
+   "> tags"
+  ],
+  [
+   "tail <",
+   "tail <"
+  ],
+  [
+   "<|x|> <y> z </w>",
+   "z"
+  ],
+  [
+   "tab\tsep\u000bvt\fff\u001cfs\u001dgs\u001ers\u001fusnel nbsp　ideo",
+   "tab sep vt ff fs gs rs us nel nbsp ideo"
+  ],
+  [
+   "unicode <tag>Straße Σίσυφος ﬁne",
+   "Straße Σίσυφος ﬁne"
+  ]
+ ],
+ "stitch": [
+  [
+   "the quick brown",
+   "brown fox jumps",
+   "the quick brown fox jumps"
+  ],
+  [
+   "and then the quick brown",
+   "the quick brown fox",
+   "and then the quick brown fox"
+  ],
+  [
+   "hello there",
+   "general kenobi",
+   "hello there general kenobi"
+  ],
+  [
+   "the quick brown fox",
+   "brown fox",
+   "the quick brown fox"
+  ],
+  [
+   "",
+   "first words",
+   "first words"
+  ],
+  [
+   "already here",
+   "",
+   "already here"
+  ],
+  [
+   "  spaced   out  ",
+   "out again",
+   "spaced out again"
+  ],
+  [
+   "this is just gonna be a fun time",
+   "It's gonna be a fun time.",
+   "this is just gonna be a fun time"
+  ],
+  [
+   "well anyway one two three four five six",
+   "one two three four five six seven",
+   "well anyway one two three four five six seven"
+  ],
+  [
+   "a b c fun time",
+   "fun time fun time",
+   "a b c fun time fun time"
+  ],
+  [
+   "go go go",
+   "go go go",
+   "go go go"
+  ],
+  [
+   "Yeah. this is Jessica.",
+   "This is just gonna be fun.",
+   "Yeah. this is just gonna be fun."
+  ],
+  [
+   "the cat sat on a mat",
+   "a dog barked",
+   "the cat sat on a mat a dog barked"
+  ],
+  [
+   "Work.",
+   "work hard",
+   "Work. hard"
+  ],
+  [
+   "... ok",
+   "!!! ok then",
+   "... ok then"
+  ],
+  [
+   "he said ...",
+   "... and left",
+   "he said ... and left"
+  ],
+  [
+   "die Straße",
+   "STRASSE ist lang",
+   "die Straße ist lang"
+  ],
+  [
+   "ΣΊΣΥΦΟΣ",
+   "σίσυφος rolls",
+   "ΣΊΣΥΦΟΣ rolls"
+  ],
+  [
+   "the ﬁle",
+   "FILE saved",
+   "the ﬁle saved"
+  ],
+  [
+   "one\u001ctwo",
+   "two three",
+   "one two three"
+  ],
+  [
+   "a",
+   "a",
+   "a"
+  ],
+  [
+   "a b",
+   "b",
+   "a b"
+  ],
+  [
+   "x y z",
+   "q x y",
+   "x y"
+  ],
+  [
+   "cat on - the The mat The sat mat! the",
+   "cat. the The on on The cat. The mat on the mat! The cat. - -",
+   "cat on - the The mat The sat mat! the cat. - -"
+  ],
+  [
+   "the mat! mat! on the cat. the mat cat Cat, on cat mat The mat! Cat, mat -",
+   "The mat! mat! - cat.",
+   "the mat! mat! on the cat. the mat cat Cat, on cat mat The mat! Cat, mat - cat."
+  ],
+  [
+   "The mat ... The mat! the mat! cat. a - mat",
+   "sat a mat! a sat Cat, cat. cat ... cat. The mat! Cat,",
+   "The mat ... The mat! the mat! cat. a - mat a sat Cat, cat. cat ... cat. The mat! Cat,"
+  ],
+  [
+   "a sat ... a Cat, mat! The The mat on cat sat cat a on the",
+   "The mat mat! sat sat ... sat mat! a mat! a The The Cat, a ... - The the ... ...",
+   "a sat ... a Cat, mat! The The mat on cat sat cat a on the mat mat! sat sat ... sat mat! a mat! a The The Cat, a ... - The the ... ..."
+  ],
+  [
+   "- mat! - a Cat, ... on - sat",
+   "",
+   "- mat! - a Cat, ... on - sat"
+  ],
+  [
+   "sat cat mat! The a the cat. Cat, cat ... cat. on on a",
+   "cat a",
+   "sat cat mat! The a the cat. Cat, cat ... cat. on on a"
+  ],
+  [
+   "mat Cat, cat on mat Cat, ... on sat - on cat.",
+   "The cat cat cat.",
+   "mat Cat, cat on mat Cat, ... on sat - on cat. cat cat."
+  ],
+  [
+   "cat. the a mat! cat Cat, Cat, the cat on mat sat mat! mat! sat cat ... mat mat! - -",
+   "a",
+   "cat. the a mat! cat Cat, Cat, the cat on mat sat mat! mat! sat cat ... mat mat! - - a"
+  ],
+  [
+   "mat on on on on The a - on the cat. The cat. a cat The sat mat! the The the",
+   "cat mat The sat mat! the The cat. mat! on cat - Cat, sat mat! sat a The",
+   "mat on on on on The a - on the cat. The cat. a cat The sat mat! the The the cat. mat! on cat - Cat, sat mat! sat a The"
+  ],
+  [
+   "a a a",
+   "Cat, The cat The ... sat ... Cat, a ... cat mat the cat. mat",
+   "a a a ... cat mat the cat. mat"
+  ],
+  [
+   "cat ... mat the mat Cat, - The ... Cat, mat",
+   "cat sat cat. mat mat mat sat - cat. mat! cat.",
+   "cat ... mat the mat Cat, - The ... Cat, mat mat mat sat - cat. mat! cat."
+  ],
+  [
+   "on ... cat. cat. mat a sat",
+   "",
+   "on ... cat. cat. mat a sat"
+  ],
+  [
+   "",
+   "a Cat, cat. ... mat! sat a ...",
+   "a Cat, cat. ... mat! sat a ..."
+  ],
+  [
+   "sat The cat. The cat. a cat. sat cat. a mat!",
+   "the a - sat - The - The on ... cat. a cat on - sat The ... on",
+   "sat The cat. The cat. a cat. sat cat. a cat on - sat The ... on"
+  ],
+  [
+   "on ... The ... cat cat cat the cat mat! a - cat mat!",
+   "a - sat cat mat mat cat the the ... - The mat ... cat on cat. cat. the",
+   "on ... The ... cat cat cat the cat mat! a - cat mat! mat cat the the ... - The mat ... cat on cat. cat. the"
+  ],
+  [
+   "cat. Cat, mat cat. mat! sat Cat, mat",
+   "cat the ... sat a - mat! mat on mat cat mat cat",
+   "cat. Cat, mat cat. mat! sat Cat, mat cat"
+  ],
+  [
+   "mat the a cat mat! the cat cat cat a mat! ... The mat the sat",
+   "mat mat mat a The mat the cat. cat. Cat, the The mat a mat the The a sat mat! mat",
+   "mat the a cat mat! the cat cat cat a mat! ... The mat the sat mat! mat"
+  ],
+  [
+   "mat cat. ... Cat, a mat mat a mat cat. ... mat Cat, mat cat. a cat on The",
+   "a sat The - cat. on The cat. - Cat, The cat",
+   "mat cat. ... Cat, a mat mat a mat cat. ... mat Cat, mat cat. a cat on The cat. - Cat, The cat"
+  ],
+  [
+   "- - sat cat Cat, cat a cat. ... The on a cat - cat. cat ... on mat on sat on",
+   "sat sat The ... sat the",
+   "- - sat cat Cat, cat a cat. ... The on a cat - cat. cat ... on mat on sat on sat sat The ... sat the"
+  ],
+  [
+   "mat a a ... the on sat mat mat! Cat,",
+   "The The cat. The The Cat, Cat, the cat Cat, cat on - Cat, on cat",
+   "mat a a ... the on sat mat mat! Cat, The The Cat, Cat, the cat Cat, cat on - Cat, on cat"
+  ],
+  [
+   "mat mat! a ... sat The Cat, the ... cat on The Cat, the - The Cat,",
+   "mat! cat.",
+   "mat mat! a ... sat The Cat, the ... cat on The Cat, the - The Cat,"
+  ],
+  [
+   "Cat, The",
+   "the sat mat on Cat, mat! cat the mat ... cat. The cat Cat,",
+   "Cat, The mat ... cat. The cat Cat,"
+  ],
+  [
+   "cat",
+   "Cat, - Cat, mat cat. Cat,",
+   "cat - Cat, mat cat. Cat,"
+  ],
+  [
+   "mat - cat Cat, sat the Cat, the the the ... mat mat cat.",
+   "a cat. a The - - on - a mat on mat Cat, ... cat. cat.",
+   "mat - cat Cat, sat the Cat, the the the ... mat mat cat. ... cat. cat."
+  ],
+  [
+   "cat. ... ... - cat on sat the cat the",
+   "- ...",
+   "cat. ... ... - cat on sat the cat the - ..."
+  ],
+  [
+   "on cat the The - on mat -",
+   "mat! cat. ... Cat, the a cat cat Cat,",
+   "on cat the The - on mat - mat! cat. ... Cat, the a cat cat Cat,"
+  ],
+  [
+   "the Cat, sat sat mat sat cat. the Cat, cat. sat cat the sat",
+   "The a Cat, mat - cat. cat. mat the The Cat, The",
+   "the Cat, sat sat mat sat cat. the Cat, cat. sat cat the"
+  ],
+  [
+   "on mat! the on",
+   "",
+   "on mat! the on"
+  ],
+  [
+   "Cat, - cat. The mat! mat cat - ...",
+   "on sat ... a cat Cat, ... mat! - cat the ... mat - on ... ... mat cat",
+   "Cat, - cat. The mat! mat cat - ... a cat Cat, ... mat! - cat the ... mat - on ... ... mat cat"
+  ],
+  [
+   "mat mat! the - mat! ... - ... - cat. The the the cat - sat",
+   "on a mat",
+   "mat mat! the - mat! ... - ... - cat. The the the cat - sat on a mat"
+  ],
+  [
+   "-",
+   "",
+   "-"
+  ],
+  [
+   "mat - cat. a Cat, the a The ... mat mat The - mat The ... ... a Cat, The",
+   "cat. ... cat. cat. ... - a a",
+   "mat - cat. a Cat, the a The ... mat mat The - mat The ... ... a Cat, The cat. ... cat. cat. ... - a a"
+  ],
+  [
+   "The a - Cat, the mat! - - cat. The mat! cat",
+   "Cat, - ... ... Cat, mat! mat! cat the a",
+   "The a - Cat, the mat! - - cat. The mat! cat the a"
+  ],
+  [
+   "a",
+   "- The ... cat. - a Cat, ...",
+   "a Cat, ..."
+  ],
+  [
+   "Cat, a a a The mat cat. Cat, The a the Cat, a The mat a",
+   "on cat. cat. The mat! The cat ...",
+   "Cat, a a a The mat cat. Cat, The a the Cat, a The mat The cat ..."
+  ],
+  [
+   "Cat, sat cat mat! - mat Cat, The ... sat cat. a a on the cat",
+   "",
+   "Cat, sat cat mat! - mat Cat, The ... sat cat. a a on the cat"
+  ],
+  [
+   "- a on Cat, ... cat on sat on sat The sat the sat sat",
+   "The cat. ... the ... Cat, Cat, sat The on on mat!",
+   "- a on Cat, ... cat on sat on sat The sat the sat sat The on on mat!"
+  ],
+  [
+   "sat on",
+   "the Cat, The the - Cat, - cat",
+   "sat on the Cat, The the - Cat, - cat"
+  ],
+  [
+   "Cat, on mat sat cat. sat on",
+   "",
+   "Cat, on mat sat cat. sat on"
+  ],
+  [
+   "on mat mat cat. ... The the ... on a mat! cat - Cat, a the mat cat cat a",
+   "sat Cat, Cat, Cat, ... ... - Cat, on - cat. Cat, a",
+   "on mat mat cat. ... The the ... on a mat! cat - Cat, a the mat cat cat a"
+  ],
+  [
+   "- on The cat - cat The cat. mat a mat cat. a sat a on cat",
+   "cat. cat. The cat sat mat The sat cat. sat Cat, mat! cat. the ... on on",
+   "- on The cat - cat The cat. mat a mat cat. a sat a on cat cat. The cat sat mat The sat cat. sat Cat, mat! cat. the ... on on"
+  ],
+  [
+   "... mat cat. on Cat, sat the a Cat, mat! sat cat -",
+   "mat - cat. The Cat, cat. on on - a on Cat, the cat the on",
+   "... mat cat. on Cat, sat the a Cat, mat! sat cat - cat. The Cat, cat. on on - a on Cat, the cat the on"
+  ],
+  [
+   "a mat! a the The on mat a a cat. The cat. cat cat mat - The ... ... - a The",
+   "the the cat cat. mat! the - ... Cat, cat - Cat, mat - on ... The",
+   "a mat! a the The on mat a a cat. The cat. cat cat mat - The ... ... - a The the cat cat. mat! the - ... Cat, cat - Cat, mat - on ... The"
+  ],
+  [
+   "The Cat, mat",
+   "cat. on Cat, cat. mat! the the mat Cat, a Cat, sat - cat. a mat cat. mat",
+   "The Cat, mat the the mat Cat, a Cat, sat - cat. a mat cat. mat"
+  ],
+  [
+   "the on ... - Cat, the the",
+   "a - - on The Cat,",
+   "the on ... - Cat, the the Cat,"
+  ],
+  [
+   "- on sat cat. a the ...",
+   "... on sat - on cat. the Cat, ... mat",
+   "- on sat cat. a the ... on sat - on cat. the Cat, ... mat"
+  ],
+  [
+   "cat. a",
+   "Cat, cat. cat. a cat. Cat,",
+   "cat. a cat. Cat,"
+  ],
+  [
+   "The mat! a mat! cat cat. a on -",
+   "mat!",
+   "The mat! a mat! cat cat. a on - mat!"
+  ],
+  [
+   "on the cat. the",
+   "cat on the ... the cat on a ... sat ... The The cat sat cat. cat - mat",
+   "on the cat. the ... the cat on a ... sat ... The The cat sat cat. cat - mat"
+  ],
+  [
+   "the Cat, - ... on sat sat a cat The the The Cat, The",
+   "on The mat cat. on sat Cat, on The the ...",
+   "the Cat, - ... on sat sat a cat The the The Cat, The mat cat. on sat Cat, on The the ..."
+  ],
+  [
+   "cat. sat mat a cat. sat sat ... a the - on cat. - on",
+   "on",
+   "cat. sat mat a cat. sat sat ... a the - on cat. - on"
+  ],
+  [
+   "a",
+   "the Cat,",
+   "a the Cat,"
+  ],
+  [
+   "... The mat! sat sat Cat,",
+   "mat! the Cat, ... ... ... sat Cat, Cat, the",
+   "... The mat! sat sat Cat, Cat, the"
+  ],
+  [
+   "- The the cat. The a ... a on Cat, on a cat a cat the ... Cat, ...",
+   "mat! cat. sat sat",
+   "- The the cat. The a ... a on Cat, on a cat a cat the ... Cat, ... mat! cat. sat sat"
+  ],
+  [
+   "sat mat! The mat cat. on cat cat. on The - the a mat",
+   "sat cat on The The Cat, mat! The cat. The on a ... a cat cat. cat",
+   "sat mat! The mat cat. on cat cat. on The - the a mat The cat. The on a ... a cat cat. cat"
+  ],
+  [
+   "a mat! - cat. ... mat - The Cat, Cat, Cat, mat! Cat,",
+   "Cat, ... Cat, cat. a cat. cat cat. cat. cat Cat,",
+   "a mat! - cat. ... mat - The Cat, Cat, Cat, mat! Cat, ... Cat, cat. a cat. cat cat. cat. cat Cat,"
+  ],
+  [
+   "cat. sat The on Cat, cat. mat mat cat. - The - a the The the a cat.",
+   "sat the Cat, cat. The the cat. mat! mat! cat. The sat mat cat",
+   "cat. sat The on Cat, cat. mat mat cat. - The - a the The the a cat. cat. The the cat. mat! mat! cat. The sat mat cat"
+  ],
+  [
+   "mat! Cat, - the The - mat! ... mat! sat cat. the sat sat",
+   "the cat. Cat, the",
+   "mat! Cat, - the The - mat! ... mat! sat cat. the"
+  ],
+  [
+   "... - cat. the sat on - sat cat mat! Cat, The cat. the a mat a The on",
+   "on - mat",
+   "... - cat. the sat on - sat cat mat! Cat, The cat. the a mat a The on - mat"
+  ],
+  [
+   "- mat The -",
+   "on ... Cat, on Cat,",
+   "- mat The - on ... Cat, on Cat,"
+  ],
+  [
+   "Cat, on the Cat, ... mat! sat on on the sat - cat. on ... on cat. the on cat on",
+   "The on mat!",
+   "Cat, on the Cat, ... mat! sat on on the sat - cat. on ... on cat. the on cat on mat!"
+  ],
+  [
+   "a cat cat the the mat cat - on The mat!",
+   "sat ... mat cat cat sat Cat, cat mat cat The The on a cat. Cat, cat the a",
+   "a cat cat the the mat cat - on The mat! cat cat sat Cat, cat mat cat The The on a cat. Cat, cat the a"
+  ],
+  [
+   "the mat! - on The ... mat! ... cat -",
+   "mat! on mat! cat. a cat mat!",
+   "the mat! - on The ... mat! ... cat - mat! on mat! cat. a cat mat!"
+  ],
+  [
+   "the on mat cat on sat",
+   "cat cat. ...",
+   "the on mat cat on sat cat cat. ..."
+  ],
+  [
+   "the mat - the - sat",
+   "on mat! a",
+   "the mat - the - sat on mat! a"
+  ],
+  [
+   "- Cat, - on Cat, mat! cat. on on - sat a mat a cat the the",
+   "a a cat. a mat! a cat a on The The cat sat on sat The a mat mat",
+   "- Cat, - on Cat, mat! cat. on on - sat a mat a cat the the cat sat on sat The a mat mat"
+  ],
+  [
+   "the the - cat The ... sat ... mat The the mat on - cat the The mat! ... ... The",
+   "cat a Cat, cat - ...",
+   "the the - cat The ... sat ... mat The the mat on - cat the The mat! ... ... The cat a Cat, cat - ..."
+  ],
+  [
+   "The sat mat! Cat, cat sat mat!",
+   "a cat Cat, mat a cat. mat! Cat,",
+   "The sat mat! Cat, cat sat mat! a cat. mat! Cat,"
+  ],
+  [
+   "mat cat. sat sat the cat. cat on cat - Cat, - sat on cat Cat, The mat the",
+   "sat a mat mat mat! ... The Cat, mat - on ... sat Cat, on sat mat! cat sat sat",
+   "mat cat. sat sat the cat. cat on cat - Cat, - sat on cat Cat, The mat the Cat, mat - on ... sat Cat, on sat mat! cat sat sat"
+  ],
+  [
+   "a cat.",
+   "mat! ... the Cat, mat",
+   "a cat. mat"
+  ],
+  [
+   "Cat, - mat! - sat ... the ...",
+   "cat.",
+   "Cat, - mat! - sat ... the ... cat."
+  ],
+  [
+   "Cat, mat! - on",
+   "mat sat the cat a cat. mat! - the the the the mat!",
+   "Cat, mat! - the the the the mat!"
+  ],
+  [
+   "Cat, The mat sat mat cat. on mat! Cat, mat! cat",
+   "sat mat! a cat cat the",
+   "Cat, The mat sat mat cat. on mat! Cat, mat! cat cat the"
+  ],
+  [
+   "... cat a The The - cat",
+   "Cat, on Cat, the the - mat sat mat! - mat! a mat! mat ... a cat. cat the the the",
+   "... cat a The The - cat on Cat, the the - mat sat mat! - mat! a mat! mat ... a cat. cat the the the"
+  ],
+  [
+   "the on cat cat. cat the The the mat! mat - cat. cat on cat. mat mat!",
+   "mat - - on mat! cat mat Cat, The Cat, - the ... a ... mat the on on ...",
+   "the on cat cat. cat the The the mat! mat - cat. cat on cat. mat mat! - - on mat! cat mat Cat, The Cat, - the ... a ... mat the on on ..."
+  ],
+  [
+   "The ... - a cat cat. The Cat, cat. - the The sat ...",
+   "Cat, ... the Cat, - mat - on - mat Cat, Cat, - cat. The mat the cat Cat, cat. ... cat.",
+   "The ... - a cat cat. The Cat, cat. - the The sat ... the Cat, - mat - on - mat Cat, Cat, - cat. The mat the cat Cat, cat. ... cat."
+  ],
+  [
+   "... sat cat. on sat",
+   "cat. on - ... - mat a a mat ... the the on ... cat. mat! Cat, cat. on",
+   "... sat cat. on - ... - mat a a mat ... the the on ... cat. mat! Cat, cat. on"
+  ],
+  [
+   "mat! The mat! cat cat the the The The mat! cat sat cat ... the the the cat ...",
+   "- the ... The ... the The mat! sat cat. mat - The ... on The cat. cat. cat. The",
+   "mat! The mat! cat cat the the The The mat! cat sat cat ... the the the cat ... The ... the The mat! sat cat. mat - The ... on The cat. cat. cat. The"
+  ],
+  [
+   "the",
+   "The - - Cat, a The cat The - cat. Cat, sat sat on Cat, the sat Cat, Cat, the",
+   "the - - Cat, a The cat The - cat. Cat, sat sat on Cat, the sat Cat, Cat, the"
+  ],
+  [
+   "sat sat mat! mat a Cat, mat! ... the on the on mat The sat a ... the mat mat! cat. ...",
+   "mat! Cat,",
+   "sat sat mat! mat a Cat, mat! ... the on the on mat The sat a ... the mat mat! cat."
+  ],
+  [
+   "on the mat cat. Cat,",
+   "the",
+   "on the mat cat. Cat, the"
+  ],
+  [
+   "a The a ... cat a mat! sat mat Cat, mat!",
+   "Cat, cat. ... cat. a",
+   "a The a ... cat a mat! sat mat Cat, mat! Cat, cat. ... cat. a"
+  ],
+  [
+   "The - The a ...",
+   "The - sat sat The on on ... The on - the sat cat. Cat, Cat, on",
+   "The - The a ... The on - the sat cat. Cat, Cat, on"
+  ],
+  [
+   "mat cat on - cat. a cat mat mat! ... mat! - the sat mat! sat mat",
+   "a - mat ...",
+   "mat cat on - cat. a cat mat mat! ... mat! - the sat mat! sat mat ..."
+  ],
+  [
+   "cat a a ... Cat, mat! cat. cat sat a",
+   "... cat. mat cat. Cat, Cat, ... mat! cat ... cat cat. ... sat mat! mat sat cat cat. sat",
+   "cat a a ... Cat, mat! cat. cat Cat, ... mat! cat ... cat cat. ... sat mat! mat sat cat cat. sat"
+  ],
+  [
+   "Cat, ... The cat - The",
+   "on cat cat Cat, ... Cat,",
+   "Cat, ... The cat - The on cat cat Cat, ... Cat,"
+  ],
+  [
+   "Cat, cat. The - The Cat, cat. on a the the on on",
+   "cat. mat - Cat, a the cat Cat, mat! ... on the ... cat. on ... mat! mat! ... - on cat.",
+   "Cat, cat. The - The Cat, cat. on a the the on on the ... cat. on ... mat! mat! ... - on cat."
+  ],
+  [
+   "... - - ... mat! cat. - cat - The a on sat Cat, - ... The on cat. on ...",
+   "- cat Cat, on a a the mat! on mat - - cat - sat the on a The the Cat, mat",
+   "... - - ... mat! cat. - cat - The a on sat Cat, - ... The on cat. on a a the mat! on mat - - cat - sat the on a The the Cat, mat"
+  ],
+  [
+   "cat ... cat. mat sat The",
+   "a mat cat. ... a mat the - sat mat sat on ... a cat. - cat on",
+   "cat ... cat. mat sat The - sat mat sat on ... a cat. - cat on"
+  ],
+  [
+   "The ... mat! sat - the Cat, Cat, on on the the The on on -",
+   "- sat mat! Cat, The cat. Cat, ... on mat cat. on a cat. cat cat The - cat. a - mat",
+   "The ... mat! sat - the Cat, Cat, on on the the The on on - sat mat! Cat, The cat. Cat, ... on mat cat. on a cat. cat cat The - cat. a - mat"
+  ],
+  [
+   "cat sat - - on a Cat,",
+   "- cat a sat cat. Cat, ... on - Cat, on - cat a the ... Cat,",
+   "cat sat - - on a Cat, a sat cat. Cat, ... on - Cat, on - cat a the ... Cat,"
+  ],
+  [
+   "cat. - Cat, sat a a on mat! - The -",
+   "cat Cat, on the The mat! sat cat mat sat -",
+   "cat. - Cat, sat a a on mat! - The -"
+  ],
+  [
+   "the - the cat. The - Cat, Cat, mat! The mat! cat cat. cat a sat cat cat.",
+   "mat cat mat! ... mat! The - mat - Cat, cat. a",
+   "the - the cat. The - Cat, Cat, mat! The mat! cat cat. cat a sat cat cat. a"
+  ],
+  [
+   "cat. mat The ... a - The mat The Cat, on cat. cat a a mat the a a cat ... a",
+   "a cat mat mat! ... the cat",
+   "cat. mat The ... a - The mat The Cat, on cat. cat a a mat the a a cat ... a cat mat mat! ... the cat"
+  ],
+  [
+   "a ... mat! a - Cat, a sat on on",
+   "The cat - sat - - the the mat! the - ... sat The mat a a cat the cat. ...",
+   "a ... mat! a - Cat, a sat on on The cat - sat - - the the mat! the - ... sat The mat a a cat the cat. ..."
+  ],
+  [
+   "- cat sat The - sat sat a mat mat cat. Cat, on",
+   "on Cat, mat the Cat, Cat, sat a on sat",
+   "- cat sat The - sat sat a mat mat cat. Cat, on Cat, mat the Cat, Cat, sat a on sat"
+  ],
+  [
+   "Cat, mat sat cat. - a The sat cat. sat ... Cat, cat mat! - The",
+   "on",
+   "Cat, mat sat cat. - a The sat cat. sat ... Cat, cat mat! - The on"
+  ],
+  [
+   "on mat mat! the on Cat, The the the cat. a mat! - the mat mat mat!",
+   "mat! cat - - ... ... mat! - The cat. the -",
+   "on mat mat! the on Cat, The the the cat. a mat! - the mat mat mat! cat - - ... ... mat! - The cat. the -"
+  ],
+  [
+   "a - cat The - cat the on The - the sat cat Cat, mat ... Cat, Cat, cat on",
+   "sat",
+   "a - cat The - cat the on The - the sat cat Cat, mat ... Cat, Cat, cat on sat"
+  ],
+  [
+   "",
+   "mat! - mat! the a mat! mat the The on mat! ... on",
+   "mat! - mat! the a mat! mat the The on mat! ... on"
+  ],
+  [
+   "The the - on mat! mat! - cat a on mat The The -",
+   "cat. cat - the on the the - - The The cat. The cat a",
+   "The the - on mat! mat! - cat a on mat The The - - The The cat. The cat a"
+  ],
+  [
+   "",
+   "... mat! cat. a ... ... cat the",
+   "... mat! cat. a ... ... cat the"
+  ],
+  [
+   "... ... ... cat ... The Cat, - mat ... a",
+   "- Cat, the ... the the the the - - mat! The on Cat,",
+   "... ... ... cat ... The Cat, - mat The on Cat,"
+  ],
+  [
+   "... mat! cat a mat! the sat sat mat!",
+   "a - cat cat The sat - cat - on a on a Cat,",
+   "... mat! cat a mat! the sat - cat - on a on a Cat,"
+  ],
+  [
+   "sat Cat, Cat, the mat! - ... mat! sat mat! ... the cat mat! Cat, mat! on cat.",
+   "on - on mat! cat. a Cat, ... the sat Cat, Cat,",
+   "sat Cat, Cat, the mat! - ... mat! sat mat! ... the cat mat! Cat, mat! on cat. a Cat, ... the sat Cat, Cat,"
+  ],
+  [
+   "cat mat! the Cat, cat mat! cat Cat, mat - a sat mat",
+   "mat mat",
+   "cat mat! the Cat, cat mat! cat Cat, mat - a sat mat mat"
+  ],
+  [
+   "on cat. ... cat. Cat, mat! the - on a ... cat. Cat, mat! the",
+   "a mat The mat sat The cat. on mat! mat Cat, mat",
+   "on cat. ... cat. Cat, mat! the - on a ... cat. Cat, mat! the mat sat The cat. on mat! mat Cat, mat"
+  ],
+  [
+   "a mat mat! cat. cat. cat. cat. The cat ...",
+   "sat mat! mat! sat on mat cat cat. the",
+   "a mat mat! cat. cat. cat. cat. The"
+  ],
+  [
+   "sat The sat - a The cat sat mat! the sat Cat, mat mat! the",
+   "the cat. mat!",
+   "sat The sat - a The cat sat mat! the sat Cat, mat mat! the cat. mat!"
+  ],
+  [
+   "mat! mat! cat. Cat, Cat, on The a mat! mat! cat Cat, the sat cat.",
+   "on The the the the",
+   "mat! mat! cat. Cat, Cat, on The a mat! mat! cat Cat, the sat cat. on The the the the"
+  ],
+  [
+   "sat ... a a The mat! - on The ... The Cat, sat mat! cat. - The",
+   "mat on cat a cat sat cat. ... cat. cat the Cat, sat the mat the the Cat, mat ... ...",
+   "sat ... a a The mat! - on The ... The Cat, sat mat! cat. - The Cat, sat the mat the the Cat, mat ... ..."
+  ],
+  [
+   "a the The cat sat the cat. - ... Cat, mat! mat! a - The a sat sat Cat, on",
+   "sat a on",
+   "a the The cat sat the cat. - ... Cat, mat! mat! a - The a sat sat Cat, on"
+  ],
+  [
+   "a cat. cat - the",
+   "... cat. the cat cat. The mat! sat ... cat a The on the",
+   "a cat. cat - the cat cat. The mat! sat ... cat a The on the"
+  ],
+  [
+   "The a sat sat cat. a The - sat cat sat cat. ... the cat ... a mat cat a",
+   "Cat, on on cat.",
+   "The a sat sat cat. a The - sat cat sat cat. ... the cat ... a mat cat a Cat, on on cat."
+  ],
+  [
+   "the Cat, mat! Cat,",
+   "cat Cat, a The sat a a The cat mat",
+   "the Cat, mat! Cat, Cat, a The sat a a The cat mat"
+  ],
+  [
+   "-",
+   "cat. mat a Cat, The Cat, cat. sat on Cat, cat. cat. The on Cat, on cat the ... Cat, cat",
+   "- cat. mat a Cat, The Cat, cat. sat on Cat, cat. cat. The on Cat, on cat the ... Cat, cat"
+  ],
+  [
+   "the a mat sat mat cat a the mat Cat, cat sat on the on cat. Cat, mat! cat cat",
+   "mat cat. ... cat cat.",
+   "the a mat sat mat cat a the mat Cat, cat sat on the on cat. Cat, mat! cat cat"
+  ],
+  [
+   "The The mat! ... a Cat, cat cat. cat mat! - ... - cat. mat! Cat, cat. the The",
+   "... mat on ... the mat sat sat Cat, - a The the on a cat - Cat, cat. cat mat! sat",
+   "The The mat! ... a Cat, cat cat. cat mat! - ... - cat. mat! Cat, cat. the The on a cat - Cat, cat. cat mat! sat"
+  ],
+  [
+   "cat",
+   "sat mat! mat! the sat mat a mat The The sat ... cat. sat ... on mat! the Cat, The ... a",
+   "cat sat ... on mat! the Cat, The ... a"
+  ],
+  [
+   "mat the mat mat cat the cat. The cat. mat! cat cat The Cat,",
+   "mat the the The ... ... cat. Cat,",
+   "mat the mat mat cat the cat. The cat. mat! cat cat The Cat, Cat,"
+  ],
+  [
+   "",
+   "- mat! a mat cat. ... a The sat The ... cat the Cat, The a a mat! mat",
+   "- mat! a mat cat. ... a The sat The ... cat the Cat, The a a mat! mat"
+  ],
+  [
+   "The The The on cat mat mat! cat.",
+   "cat - mat! a ... on cat",
+   "The The The on cat mat mat! cat. - mat! a ... on cat"
+  ],
+  [
+   "",
+   "on ... on mat! mat! mat the on the sat sat on cat. sat ... on mat! sat on mat",
+   "on ... on mat! mat! mat the on the sat sat on cat. sat ... on mat! sat on mat"
+  ],
+  [
+   "sat",
+   "cat - sat cat. on - - the sat The mat cat The sat on cat.",
+   "sat cat. on - - the sat The mat cat The sat on cat."
+  ],
+  [
+   "- the cat. cat on on a - the the the - mat! Cat, - mat!",
+   "- mat the mat! The Cat, The mat",
+   "- the cat. cat on on a - the the the - mat! Cat, - mat! the mat! The Cat, The mat"
+  ],
+  [
+   "",
+   "cat. the Cat, The Cat, sat - cat The the mat! mat Cat,",
+   "cat. the Cat, The Cat, sat - cat The the mat! mat Cat,"
+  ],
+  [
+   "a mat!",
+   "cat a The mat cat Cat, on mat! Cat, Cat, cat. ... The ... mat Cat, a",
+   "a mat! cat Cat, on mat! Cat, Cat, cat. ... The ... mat Cat, a"
+  ],
+  [
+   "... mat! cat. - on cat. mat ... sat a mat Cat, mat! a a Cat, the cat. sat",
+   "cat. mat mat on mat! on the",
+   "... mat! cat. - on cat. mat ... sat a mat Cat, mat! a a Cat, the cat. sat cat. mat mat on mat! on the"
+  ],
+  [
+   "cat cat. sat mat sat a Cat, Cat, cat. Cat, the",
+   "",
+   "cat cat. sat mat sat a Cat, Cat, cat. Cat, the"
+  ],
+  [
+   "mat The mat! sat a",
+   "the mat on a sat ... The mat cat. - ... cat on sat - sat cat - cat. mat! mat!",
+   "mat The mat! sat a sat ... The mat cat. - ... cat on sat - sat cat - cat. mat! mat!"
+  ],
+  [
+   "mat The ... ... a Cat, - ...",
+   "... cat on The the on mat mat! The a on mat! cat on Cat, mat! mat! The on a",
+   "mat The ... ... a Cat, - ... cat on The the on mat mat! The a on mat! cat on Cat, mat! mat! The on a"
+  ],
+  [
+   "a Cat, ... sat Cat, sat on mat mat mat! on - sat the ... a on a Cat, cat mat Cat,",
+   "on mat! on mat!",
+   "a Cat, ... sat Cat, sat on mat mat mat! on - sat the ... a on a Cat, cat mat Cat, on mat! on mat!"
+  ],
+  [
+   "The sat sat mat! cat. sat cat.",
+   "the the the Cat, mat! a Cat, mat Cat, mat mat! on mat",
+   "The sat sat mat! cat. sat cat. mat! a Cat, mat Cat, mat mat! on mat"
+  ],
+  [
+   "... - on on a sat the mat! - sat a the - The mat cat.",
+   "on sat mat",
+   "... - on on a sat the mat! - sat a the - The mat cat. on sat mat"
+  ],
+  [
+   "- mat mat! cat cat. on a on a mat! mat! sat",
+   "mat ... The cat sat sat sat The Cat, mat cat The - Cat, ... sat mat on - cat mat Cat,",
+   "- mat mat! cat cat. on a on a mat! mat! sat sat sat The Cat, mat cat The - Cat, ... sat mat on - cat mat Cat,"
+  ],
+  [
+   "cat. mat cat. on cat the - mat! mat! The sat mat! - - ... the",
+   "on the the Cat, ... ... mat the Cat, on The mat! the - the cat. cat a mat mat! Cat, -",
+   "cat. mat cat. on cat the - mat! mat! The sat mat! - - ... the the Cat, ... ... mat the Cat, on The mat! the - the cat. cat a mat mat! Cat, -"
+  ],
+  [
+   "mat cat mat! cat. on mat! The cat cat mat mat The the The The cat mat",
+   "a mat! on the - the - mat! sat cat ... cat. sat Cat, cat",
+   "mat cat mat! cat. on mat! The cat cat mat mat The the The The cat mat on the - the - mat! sat cat ... cat. sat Cat, cat"
+  ],
+  [
+   "Cat,",
+   "The mat! The sat cat. a mat! on the the cat. on mat! the a the mat! cat. cat. cat.",
+   "Cat, a mat! on the the cat. on mat! the a the mat! cat. cat. cat."
+  ],
+  [
+   "cat",
+   "cat sat the a Cat, on mat! Cat, a The cat. - on - ... mat! cat. on",
+   "cat sat the a Cat, on mat! Cat, a The cat. - on - ... mat! cat. on"
+  ],
+  [
+   "on ... a the cat. The cat cat sat",
+   "cat the Cat, on mat sat The sat mat on sat on",
+   "on ... a the cat. The cat cat sat The sat mat on sat on"
+  ],
+  [
+   "The The on sat mat cat. on cat. a Cat, sat cat. on the Cat, - the sat cat cat.",
+   "cat The cat. Cat, mat cat mat a a cat. cat sat sat cat. ... on on - mat! cat. Cat, a",
+   "The The on sat mat cat. on cat. a Cat, sat cat. on the Cat, - the sat cat cat. mat cat mat a a cat. cat sat sat cat. ... on on - mat! cat. Cat, a"
+  ],
+  [
+   "cat. cat. a - cat ... Cat, mat! a mat! sat mat cat. on mat! mat",
+   "cat The - mat The mat",
+   "cat. cat. a - cat ... Cat, mat! a mat! sat mat cat. on mat! mat The mat"
+  ],
+  [
+   "... on the - ... mat! cat Cat,",
+   "",
+   "... on the - ... mat! cat Cat,"
+  ],
+  [
+   "... The ... cat cat. sat cat. - The The mat sat",
+   "Cat, cat. The ... Cat, The cat. Cat, cat ... on Cat, sat on a -",
+   "... The ... cat cat. sat cat. - The The mat sat on a -"
+  ],
+  [
+   "cat Cat, cat the sat - - ... sat on the - ... ... a cat. on sat - The",
+   "Cat, The Cat, mat! ...",
+   "cat Cat, cat the sat - - ... sat on the - ... ... a cat. on sat - The Cat, mat! ..."
+  ],
+  [
+   "... - the on the mat! cat",
+   "cat. Cat, cat on ... the mat Cat, - - cat mat! cat.",
+   "... - the on the mat! cat - - cat mat! cat."
+  ],
+  [
+   "a ... mat Cat, on - - mat! sat the The - Cat, the mat! mat! ... the",
+   "- The the sat cat. sat ...",
+   "a ... mat Cat, on - - mat! sat the The - Cat, the mat! mat! ... the the sat cat. sat ..."
+  ],
+  [
+   "on ...",
+   "... mat! cat. Cat, mat The sat on a sat ... mat",
+   "on ... mat! cat. Cat, mat The sat on a sat ... mat"
+  ],
+  [
+   "- - a mat the - ... cat. on - mat cat a cat. the ... mat Cat, cat mat cat -",
+   "mat Cat, cat. the cat sat sat",
+   "- - a mat the - ... cat. on - mat cat a cat. the ... mat Cat, cat the cat sat sat"
+  ],
+  [
+   "The cat. - Cat, cat cat - ... a - a cat. ...",
+   "the mat ... a cat - sat",
+   "The cat. - Cat, cat cat - ... a - a cat. ... a cat - sat"
+  ],
+  [
+   "Cat, cat ... cat mat! mat! cat. sat - The mat on cat - - cat mat! a on cat. The ...",
+   "the sat a cat. the the Cat, Cat, cat.",
+   "Cat, cat ... cat mat! mat! cat. sat - The mat on cat - - cat mat! a on cat. The the Cat, Cat, cat."
+  ],
+  [
+   "... Cat, a",
+   "cat sat a",
+   "... Cat, a"
+  ],
+  [
+   "mat! sat Cat, cat mat The the the a a The ... ... sat",
+   "Cat, The - a on a cat. mat sat the sat The - Cat, - mat! ... -",
+   "mat! sat Cat, cat mat The the the a a The ... ... sat the sat The - Cat, - mat! ... -"
+  ],
+  [
+   "Cat, - cat. The cat ... the the on cat Cat, sat cat - mat - cat The ... Cat, ... mat!",
+   "on cat - sat sat cat. sat cat mat sat",
+   "Cat, - cat. The cat ... the the on cat Cat, sat cat - mat - cat The ... Cat, ... mat! sat"
+  ],
+  [
+   "cat. the the The mat! - ... on",
+   "cat.",
+   "cat. the the The mat! - ... on cat."
+  ],
+  [
+   "on a ... cat Cat, mat! mat! - The cat ... cat. cat cat a",
+   "on The the a a cat. cat. ... sat the the mat! mat on cat Cat, The - the mat",
+   "on a ... cat Cat, mat! mat! - The cat ... cat. cat cat a a cat. cat. ... sat the the mat! mat on cat Cat, The - the mat"
+  ],
+  [
+   "on sat The a the - cat ... cat on Cat, the a mat! - sat mat! cat. a The mat sat",
+   "a on mat - cat on mat! mat! The the ... - sat mat! - Cat,",
+   "on sat The a the - cat ... cat on Cat, the a mat! - sat mat! cat. a The mat sat mat! - Cat,"
+  ],
+  [
+   "mat! on sat a - - cat Cat, sat mat - the cat. cat. - ... a ...",
+   "cat -",
+   "mat! on sat a - - cat Cat, sat mat - the cat. cat. -"
+  ],
+  [
+   "sat mat mat! on sat mat cat. mat! a on Cat, The cat. cat cat. mat ... The",
+   "Cat, - The cat. mat - Cat,",
+   "sat mat mat! on sat mat cat. mat! a on Cat, The cat. cat cat. mat ... The cat. mat - Cat,"
+  ],
+  [
+   "a cat. mat a cat. mat mat! ... The ... mat mat! mat! The on - The a cat mat mat mat",
+   "The - ... mat The a - on mat cat cat. mat! a The cat sat mat! the on cat. the sat",
+   "a cat. mat a cat. mat mat! ... The ... mat mat! mat! The on - The a cat mat mat mat The a - on mat cat cat. mat! a The cat sat mat! the on cat. the sat"
+  ],
+  [
+   "the",
+   "mat! cat. a Cat, The ... cat on The mat! cat. mat! The ... sat cat sat ... sat ... - the",
+   "the ... cat on The mat! cat. mat! The ... sat cat sat ... sat ... - the"
+  ],
+  [
+   "The cat. sat mat ... mat sat ...",
+   "the mat! sat The sat mat sat mat! The the - cat. Cat, sat cat.",
+   "The cat. sat mat ... mat sat The sat mat sat mat! The the - cat. Cat, sat cat."
+  ],
+  [
+   "a the mat! a The the a The The Cat, cat cat mat Cat, - - on cat mat! Cat, mat ...",
+   "a the the sat cat a mat a",
+   "a the mat! a The the a The The Cat, cat cat mat Cat, - - on cat mat! Cat, mat ... a the the sat cat a mat a"
+  ],
+  [
+   "the",
+   "cat mat!",
+   "the cat mat!"
+  ],
+  [
+   "- mat! on a cat ... a on cat. mat! mat The sat sat mat cat. Cat, cat mat! mat!",
+   "cat.",
+   "- mat! on a cat ... a on cat. mat! mat The sat sat mat cat. Cat, cat mat! mat! cat."
+  ],
+  [
+   "sat ... a sat mat!",
+   "on sat sat the sat mat! a sat cat. the cat. a mat! the",
+   "sat ... a sat mat! a sat cat. the cat. a mat! the"
+  ],
+  [
+   "cat ... - cat Cat, on Cat, The mat Cat, sat mat! mat! mat mat! cat ... the mat The",
+   "on - mat! - The sat",
+   "cat ... - cat Cat, on Cat, The mat Cat, sat mat! mat! mat mat! cat ... the mat The sat"
+  ],
+  [
+   "cat. cat - The Cat, sat ... sat mat",
+   "cat. sat mat ... on sat the ... sat - sat a mat sat cat. cat. sat cat cat cat.",
+   "cat. cat - The Cat, sat ... sat mat ... on sat the ... sat - sat a mat sat cat. cat. sat cat cat cat."
+  ],
+  [
+   "",
+   "a on a on mat! Cat, cat mat! The cat Cat, ... Cat, Cat, ... mat! mat - sat The cat.",
+   "a on a on mat! Cat, cat mat! The cat Cat, ... Cat, Cat, ... mat! mat - sat The cat."
+  ],
+  [
+   "The mat! cat Cat, mat! sat a sat ... on ... The a sat cat Cat, Cat, mat",
+   "",
+   "The mat! cat Cat, mat! sat a sat ... on ... The a sat cat Cat, Cat, mat"
+  ],
+  [
+   "- Cat, cat. ... the",
+   "the on a cat. mat! Cat,",
+   "- Cat, cat. ... the on a cat. mat! Cat,"
+  ],
+  [
+   "- The cat. cat. ... the cat mat! the The The mat! sat ... cat the",
+   "Cat, mat - the - sat",
+   "- The cat. cat. ... the cat mat! the The The mat! sat ... cat the - sat"
+  ],
+  [
+   "",
+   "sat sat ... the - a",
+   "sat sat ... the - a"
+  ],
+  [
+   "mat! - sat cat the on the The - mat! sat a",
+   "on Cat, a the the sat mat! - sat the on mat! ... ... sat cat The the cat",
+   "mat! - sat cat the on the The - mat! sat a the the sat mat! - sat the on mat! ... ... sat cat The the cat"
+  ],
+  [
+   "cat mat The sat sat on",
+   "mat - mat! mat cat - mat! mat! sat cat. ...",
+   "cat mat The sat sat on mat - mat! mat cat - mat! mat! sat cat. ..."
+  ],
+  [
+   "Cat, ... a the - Cat, - mat ... a mat Cat, sat mat mat Cat, cat Cat, the",
+   "a The - sat cat - cat. on The the mat! cat The the mat mat cat.",
+   "Cat, ... a the - Cat, - mat ... a mat Cat, sat mat mat Cat, cat Cat, the the mat mat cat."
+  ],
+  [
+   "cat Cat, mat! sat ... cat cat ... cat mat the sat ... cat. a a cat.",
+   "sat on a cat. sat the The - ... the The - on - sat the cat. mat! on on",
+   "cat Cat, mat! sat ... cat cat ... cat mat the sat ... cat. a a cat. sat the The - ... the The - on - sat the cat. mat! on on"
+  ],
+  [
+   "- - cat. the Cat, the Cat, ... on cat. cat. sat",
+   "sat on - Cat, Cat, a",
+   "- - cat. the Cat, the Cat, ... on cat. cat. sat on - Cat, Cat, a"
+  ],
+  [
+   "mat! cat a Cat, cat Cat,",
+   "The sat the a cat. cat sat - mat!",
+   "mat! cat a Cat, cat Cat, sat - mat!"
+  ],
+  [
+   "a cat. mat! the cat. ... sat the a cat on cat Cat, - the The cat the cat",
+   "cat mat ... sat The cat a - on",
+   "a cat. mat! the cat. ... sat the a cat on cat Cat, - the The cat the cat a - on"
+  ],
+  [
+   "on sat",
+   "- ... on sat the mat! cat. cat. - ... the the cat mat mat! cat. mat! on ... The",
+   "on sat the mat! cat. cat. - ... the the cat mat mat! cat. mat! on ... The"
+  ],
+  [
+   "",
+   "sat",
+   "sat"
+  ],
+  [
+   "The The",
+   "cat mat on the cat cat. - mat cat - ... mat mat The mat",
+   "The The cat cat. - mat cat - ... mat mat The mat"
+  ],
+  [
+   "a The sat cat. cat. ... The Cat, ... cat the",
+   "Cat, The the cat. mat the on mat",
+   "a The sat cat. cat. ... The Cat, ... cat the the cat. mat the on mat"
+  ],
+  [
+   "Cat, the sat ... the - a mat Cat, mat sat",
+   "on ... ... Cat, on on sat mat on on cat on on on cat - the cat. mat! mat Cat, ...",
+   "Cat, the sat ... the - a mat Cat, mat sat mat on on cat on on on cat - the cat. mat! mat Cat, ..."
+  ],
+  [
+   "... on cat. cat. - The The mat! the ... the on ... mat sat - - a mat",
+   "sat a mat! the a ... - a mat sat mat! mat on cat. - ... on sat ... The on",
+   "... on cat. cat. - The The mat! the ... the on ... mat sat - - a mat sat mat! mat on cat. - ... on sat ... The on"
+  ],
+  [
+   "Cat, mat! - - sat The - mat - cat. mat! Cat, Cat, a ... sat",
+   "mat! a mat! cat. cat The mat sat mat cat. mat cat sat cat. - cat",
+   "Cat, mat! - - sat The - mat - cat. mat! Cat, Cat, a ... sat mat cat. mat cat sat cat. - cat"
+  ],
+  [
+   "- a cat -",
+   "the sat on sat on The on cat ... Cat, on The sat sat - mat mat Cat, a -",
+   "- a cat - mat mat Cat, a -"
+  ],
+  [
+   "Cat, on",
+   "a ... The a - a ... cat mat",
+   "Cat, on a ... The a - a ... cat mat"
+  ],
+  [
+   "the - cat sat",
+   "mat - cat. mat! sat mat sat on Cat, the mat cat. the mat! Cat,",
+   "the - cat sat mat sat on Cat, the mat cat. the mat! Cat,"
+  ],
+  [
+   "mat!",
+   "Cat, ... mat Cat, sat",
+   "mat! Cat, sat"
+  ],
+  [
+   "cat. Cat, a The mat - a The",
+   "cat on Cat, mat! sat the",
+   "cat. Cat, a The mat - a The"
+  ],
+  [
+   "a on sat the ... Cat, on on - mat! Cat, sat cat. on mat! cat mat! cat. ... mat! sat The",
+   "cat. sat The The a on on mat on a - the The mat! mat! a a ... on on a",
+   "a on sat the ... Cat, on on - mat! Cat, sat cat. on mat! cat mat! cat. ... mat! sat The The a on on mat on a - the The mat! mat! a a ... on on a"
+  ],
+  [
+   "The a on a cat",
+   "the - cat. ... cat. on mat the - Cat, mat sat on a The The",
+   "The a on a cat ... cat. on mat the - Cat, mat sat on a The The"
+  ],
+  [
+   "The mat! the The a The cat.",
+   "a the - cat. ... sat a the mat ... ... on mat! cat on the - cat",
+   "The mat! the The a The cat. ... sat a the mat ... ... on mat! cat on the - cat"
+  ],
+  [
+   "sat cat. mat the cat mat Cat, mat Cat, The",
+   "on Cat, - Cat, mat on mat on - the",
+   "sat cat. mat the cat mat Cat, mat Cat, The"
+  ],
+  [
+   "Cat, cat. on on mat Cat, Cat, cat. cat",
+   "cat.",
+   "Cat, cat. on on mat Cat, Cat, cat. cat"
+  ],
+  [
+   "- sat a - a ... mat! cat sat sat cat. a ... mat - the ...",
+   "the mat The on mat! sat the Cat, cat. a",
+   "- sat a - a ... mat! cat sat sat cat. a ... mat - the ... the mat The on mat! sat the Cat, cat. a"
+  ],
+  [
+   "cat. ... cat. mat! mat! a on ... a",
+   "cat. the cat on - The",
+   "cat. ... cat. mat! mat! a on ... a cat. the cat on - The"
+  ],
+  [
+   "cat",
+   "mat! a",
+   "cat mat! a"
+  ],
+  [
+   "the ... mat ... cat",
+   "cat. - ... - ... Cat, cat. mat cat cat ... cat. mat The a",
+   "the ... mat ... cat cat. mat cat cat ... cat. mat The a"
+  ],
+  [
+   "cat. The the",
+   "cat. - Cat, ... a - on cat the ... cat the cat",
+   "cat. The the ... cat the cat"
+  ],
+  [
+   "Cat, cat. mat! sat ... mat ... cat Cat, Cat, sat mat cat. cat",
+   "cat. on the sat on cat - Cat, cat. - mat ... The cat. a cat ... cat on sat -",
+   "Cat, cat. mat! sat ... mat ... cat Cat, Cat, sat mat cat. cat - mat ... The cat. a cat ... cat on sat -"
+  ],
+  [
+   "The the sat The - cat. - mat mat The Cat, a",
+   "the a The cat. a Cat, Cat, mat! mat! mat The",
+   "The the sat The - cat. - mat mat The Cat, a Cat, Cat, mat! mat! mat The"
+  ],
+  [
+   "cat a Cat, cat. mat! Cat,",
+   "mat!",
+   "cat a Cat, cat. mat! Cat, mat!"
+  ],
+  [
+   "The the sat cat. cat - Cat, the cat sat sat a a cat. sat ... sat cat The",
+   "The ... mat a The ... mat The cat",
+   "The the sat cat. cat - Cat, the cat sat sat a a cat. sat ... sat cat The ... mat a The ... mat The cat"
+  ],
+  [
+   "on a the the the mat mat! The on - ... cat on mat! sat The sat ... -",
+   "sat cat - The sat",
+   "on a the the the mat mat! The on - ... cat on mat! sat The sat ... - The sat"
+  ],
+  [
+   "",
+   "a Cat, cat Cat, The The cat. The cat a Cat, mat mat The sat a cat. cat mat! mat",
+   "a Cat, cat Cat, The The cat. The cat a Cat, mat mat The sat a cat. cat mat! mat"
+  ],
+  [
+   "mat",
+   "sat cat. Cat, on mat cat. cat cat.",
+   "mat cat. cat cat."
+  ],
+  [
+   "mat cat. The the The the a ... mat! cat. ... ... cat. The cat cat Cat,",
+   "",
+   "mat cat. The the The the a ... mat! cat. ... ... cat. The cat cat Cat,"
+  ],
+  [
+   "on mat! mat The Cat, mat! The The - mat! cat. cat. cat.",
+   "mat ... the cat. The mat! sat The the cat. mat! ... cat Cat, sat The a mat! cat",
+   "on mat! mat The Cat, mat! The The - mat! cat. cat. cat. sat The a mat! cat"
+  ],
+  [
+   "",
+   "on on the The cat. cat ... mat - cat",
+   "on on the The cat. cat ... mat - cat"
+  ],
+  [
+   "sat cat cat. cat.",
+   "- sat ... The the a the",
+   "sat cat cat. cat. - sat ... The the a the"
+  ],
+  [
+   "mat sat The mat! - The cat. - the sat on The - ... sat",
+   "cat a - ... a cat Cat, ... Cat, the ... a - mat! cat on on -",
+   "mat sat The mat! - The cat. - the sat on The - ... a cat Cat, ... Cat, the ... a - mat! cat on on -"
+  ],
+  [
+   "Cat, ... mat! mat - - The The Cat, cat. cat. cat. mat! a mat cat.",
+   "mat! - ... the on - on - - sat on on The cat. -",
+   "Cat, ... mat! mat - - The The Cat, cat. cat. cat. mat! a mat cat. -"
+  ],
+  [
+   "sat - mat! on Cat, the Cat, a mat! the The a on on mat! Cat, a cat sat mat cat.",
+   "sat on",
+   "sat - mat! on Cat, the Cat, a mat! the The a on on mat! Cat, a cat sat mat cat. sat on"
+  ],
+  [
+   "mat! the Cat, sat The Cat, cat ... a on - mat cat. The",
+   "- - the on cat on",
+   "mat! the Cat, sat The Cat, cat ... a on - mat cat. The on cat on"
+  ],
+  [
+   "sat cat sat cat cat. sat mat! on",
+   "a sat mat mat! cat. cat on mat the",
+   "sat cat sat cat cat. sat mat! on mat the"
+  ],
+  [
+   "",
+   "The cat. a mat! -",
+   "The cat. a mat! -"
+  ],
+  [
+   "... sat - The mat ... mat -",
+   "cat Cat, - on The mat mat! sat a Cat, Cat, sat",
+   "... sat - The mat ... mat - on The mat mat! sat a Cat, Cat, sat"
+  ],
+  [
+   "- ... - - on mat - the -",
+   "a sat ... the the - The mat on a Cat, mat cat ... mat!",
+   "- ... - - on mat - the - The mat on a Cat, mat cat ... mat!"
+  ],
+  [
+   "the sat a cat the Cat, cat cat. mat! mat! mat the on cat",
+   "- Cat, - cat. Cat, mat the on mat on - The - - on a ... sat",
+   "the sat a cat the Cat, cat cat. mat! mat! mat the on cat - cat. Cat, mat the on mat on - The - - on a ... sat"
+  ],
+  [
+   "Cat, sat cat mat! a the mat sat cat cat. mat the cat Cat, ... mat cat - Cat, the mat! Cat,",
+   "sat ... cat Cat, Cat, a cat. mat! sat a on The",
+   "Cat, sat cat mat! a the mat sat cat cat. mat the cat Cat, ... mat cat - Cat, the mat! Cat, Cat, Cat, a cat. mat! sat a on The"
+  ],
+  [
+   "Cat, sat on sat on a Cat, The cat. mat! a mat on - cat sat the cat Cat, mat a",
+   "mat - on The Cat, on sat ... on mat Cat, - The Cat, a the the mat ... mat! Cat,",
+   "Cat, sat on sat on a Cat, The cat. mat! a mat on - cat sat the cat Cat, mat a the the mat ... mat! Cat,"
+  ],
+  [
+   "mat! sat Cat, cat. The mat The mat! - on ...",
+   "Cat, cat -",
+   "mat! sat Cat, cat. The mat The mat! - on ... Cat, cat -"
+  ],
+  [
+   "... - ... ... The",
+   "on ... sat on on a sat sat cat ... cat mat",
+   "... - ... ... The on ... sat on on a sat sat cat ... cat mat"
+  ],
+  [
+   "on - Cat, cat cat. sat - The on The mat the mat! - cat. mat!",
+   "on cat. mat! ... Cat, - cat cat cat. - cat. mat The",
+   "on - Cat, cat cat. sat - The on The mat the mat! - cat. mat! The"
+  ],
+  [
+   "the ... - on Cat, cat - ... ...",
+   "mat! Cat, ... The mat! mat! mat Cat, mat! cat. cat. Cat,",
+   "the ... - on Cat, cat - ... ... The mat! mat! mat Cat, mat! cat. cat. Cat,"
+  ],
+  [
+   "sat - mat!",
+   "sat the",
+   "sat - mat! sat the"
+  ],
+  [
+   "mat The The sat cat. the a - cat a Cat, mat the a mat! mat mat! the the mat a The",
+   "cat. Cat, - sat sat mat mat! cat. cat. mat cat. Cat, mat! mat ...",
+   "mat The The sat cat. the a - cat a Cat, mat the a mat! mat mat! the the mat a The cat. Cat, - sat sat mat mat! cat. cat. mat cat. Cat, mat! mat ..."
+  ],
+  [
+   "",
+   "cat the mat Cat, on sat The",
+   "cat the mat Cat, on sat The"
+  ],
+  [
+   "Cat, ... The mat! The on on mat mat! on cat. - the sat mat sat - Cat, The -",
+   "mat! cat on a - ... mat! a cat. sat mat! cat. The on cat",
+   "Cat, ... The mat! The on on mat mat! on cat. - the sat mat sat - Cat, The - ... mat! a cat. sat mat! cat. The on cat"
+  ],
+  [
+   "cat. The ... mat the a cat. ... ...",
+   "Cat, cat. mat ... Cat, ...",
+   "cat. The ... mat the a cat. ... ... Cat, ..."
+  ],
+  [
+   "",
+   "... the The sat cat. on the - ... ... - mat Cat, mat sat - cat mat! -",
+   "... the The sat cat. on the - ... ... - mat Cat, mat sat - cat mat! -"
+  ],
+  [
+   "sat Cat, The the ... cat ... sat on the",
+   "a The sat The cat sat a a The sat sat a cat The mat mat! Cat, mat on cat. sat Cat,",
+   "sat Cat, The the ... cat ... sat on the sat The cat sat a a The sat sat a cat The mat mat! Cat, mat on cat. sat Cat,"
+  ],
+  [
+   "the cat. ... Cat, mat on ... ... on cat on cat cat the The cat. ... mat! mat on the",
+   "",
+   "the cat. ... Cat, mat on ... ... on cat on cat cat the The cat. ... mat! mat on the"
+  ],
+  [
+   "a the",
+   "mat! mat The sat sat mat!",
+   "a the sat sat mat!"
+  ],
+  [
+   "a a - cat. the cat. cat. sat on The The mat! cat cat. a a mat!",
+   "- - ... a The mat! ... ... the a cat on - - ... cat. ... -",
+   "a a - cat. the cat. cat. sat on The The mat! cat cat. a a mat! ... ... the a cat on - - ... cat. ... -"
+  ],
+  [
+   "... a mat! cat The a mat! on The ... cat. cat. the on mat!",
+   "- ... ... - the cat. The",
+   "... a mat! cat The a mat! on The ... cat. cat. the"
+  ],
+  [
+   "the the a the on cat.",
+   "- the mat - mat! on Cat,",
+   "the the a the on cat."
+  ],
+  [
+   "cat",
+   "the a The ... The cat cat mat cat mat! mat sat The mat",
+   "cat cat mat cat mat! mat sat The mat"
+  ],
+  [
+   "the The the mat - The mat mat mat! mat! mat! mat",
+   "... the",
+   "the The the mat - The mat mat mat! mat! mat! mat ... the"
+  ],
+  [
+   "mat mat! Cat, a on - the mat ... cat. the cat mat a cat. The ... - ... cat. -",
+   "The mat! The mat mat sat - The The ... cat. The The",
+   "mat mat! Cat, a on - the mat ... cat. the cat mat a cat. The ... - ... cat. - The The ... cat. The The"
+  ],
+  [
+   "Cat, Cat, Cat, Cat, cat a mat! mat! sat cat. the",
+   "The the",
+   "Cat, Cat, Cat, Cat, cat a mat! mat! sat cat. the the"
+  ],
+  [
+   "- ... mat!",
+   "mat on a on mat! mat!",
+   "- ... mat! on a on mat! mat!"
+  ],
+  [
+   "cat. ... The the the ... ... the - - cat on the cat mat! Cat, a Cat, ... cat",
+   "Cat, sat the sat on The cat a",
+   "cat. ... The the the ... ... the - - cat on the cat mat! Cat, a Cat, ... cat sat the sat on The cat a"
+  ],
+  [
+   "- - a mat! sat",
+   "cat. the on mat the sat cat. mat",
+   "- - a mat! sat cat. mat"
+  ],
+  [
+   "sat the cat. sat The mat cat The the sat on",
+   "sat sat The mat The a cat cat. mat the - - mat cat. on mat ... - The -",
+   "sat the cat. sat The mat cat The the sat on mat ... - The -"
+  ],
+  [
+   "cat. Cat, the ... Cat, on",
+   "The cat mat! a mat! - cat ... ... Cat, on cat. sat Cat, the The ... cat. - Cat, mat! -",
+   "cat. Cat, the ... Cat, on cat. sat Cat, the The ... cat. - Cat, mat! -"
+  ],
+  [
+   "... mat! cat - The mat! The ... on Cat, The The ... The mat the The sat The cat",
+   "The ... a - mat ... Cat, a cat The Cat, Cat, on on ... ... cat",
+   "... mat! cat - The mat! The ... on Cat, The The ... The mat the The sat The cat Cat, on on ... ... cat"
+  ],
+  [
+   "... The a sat sat cat. the on cat. The cat. sat - sat",
+   "mat! the cat. The The cat - -",
+   "... The a sat sat cat. the on cat. The cat. The The cat - -"
+  ],
+  [
+   "Cat, - Cat, cat the cat a The the on Cat, - The mat! mat! cat. the The",
+   "the Cat, cat sat sat mat ... cat cat",
+   "Cat, - Cat, cat the cat a The the on Cat, - The mat! mat! cat. the The Cat, cat sat sat mat ... cat cat"
+  ],
+  [
+   "... Cat, sat sat cat mat - The cat. cat Cat,",
+   "the cat. - cat. cat. on sat cat. - a Cat, the",
+   "... Cat, sat sat cat mat - The cat. cat Cat, on sat cat. - a Cat, the"
+  ],
+  [
+   "The",
+   "on sat cat. Cat, the a a a The The a mat ... a The on The a a cat cat.",
+   "The a a a The The a mat ... a The on The a a cat cat."
+  ],
+  [
+   "a the The cat. The Cat, sat a a cat. sat mat the",
+   "mat cat.",
+   "a the The cat. The Cat, sat a a cat. sat mat the mat cat."
+  ],
+  [
+   "... cat. mat! mat! on The the on mat the cat. mat cat mat sat",
+   "The The a Cat, a a",
+   "... cat. mat! mat! on The the on mat the cat. mat cat mat sat The The a Cat, a a"
+  ],
+  [
+   "The a - sat",
+   "cat. Cat, -",
+   "The a - sat cat. Cat, -"
+  ],
+  [
+   "The The ... a a Cat, cat mat the - -",
+   "the - a - ... the mat - cat. a - mat! cat - sat cat",
+   "The The ... a a Cat, cat mat the - - a - ... the mat - cat. a - mat! cat - sat cat"
+  ],
+  [
+   "sat ... the sat - - cat ... cat. the mat! a",
+   "a cat.",
+   "sat ... the sat - - cat ... cat. the mat! a cat."
+  ],
+  [
+   "Cat,",
+   "cat cat. Cat, ... sat mat! cat. The on the - cat the sat",
+   "Cat, cat. Cat, ... sat mat! cat. The on the - cat the sat"
+  ],
+  [
+   "cat. The a sat mat ... a - cat. mat! cat. cat. a cat. Cat,",
+   "Cat, cat. sat the on cat sat on - ... the mat! sat cat",
+   "cat. The a sat mat ... a - cat. mat! cat. cat. a cat. Cat, sat the on cat sat on - ... the mat! sat cat"
+  ],
+  [
+   "the cat mat! Cat, mat! a a",
+   "mat ... on cat Cat, cat. mat The Cat, on cat cat mat cat mat! sat the",
+   "the cat mat! Cat, mat! sat the"
+  ],
+  [
+   "cat. on cat The mat!",
+   "on Cat, mat! - cat. cat ... Cat, ... on The the on The",
+   "cat. on cat The mat! - cat. cat ... Cat, ... on The the on The"
+  ],
+  [
+   "",
+   "The Cat, cat cat on The mat on Cat,",
+   "The Cat, cat cat on The mat on Cat,"
+  ],
+  [
+   "- ... mat mat! The a cat. a - mat mat! - sat mat mat cat. on The mat! Cat, mat!",
+   "cat ... Cat, - cat. on sat mat Cat, - The ...",
+   "- ... mat mat! The a cat. a - mat mat! - sat mat mat cat. on The mat! Cat, mat! Cat, - The ..."
+  ],
+  [
+   "mat!",
+   "a cat. - sat the a a sat - ... - cat a sat cat. on The cat. mat on on",
+   "mat! on on"
+  ],
+  [
+   "... cat. sat ...",
+   "sat on - a sat cat cat. - cat. Cat, The the mat cat on mat! on - The a mat! a",
+   "... cat. sat ... sat on - a sat cat cat. - cat. Cat, The the mat cat on mat! on - The a mat! a"
+  ],
+  [
+   "mat! mat sat sat ... on sat cat a ...",
+   "",
+   "mat! mat sat sat ... on sat cat a ..."
+  ],
+  [
+   "- cat on sat The - Cat, mat - cat. - cat. ... mat! cat. sat Cat, - Cat, cat The",
+   "a - mat! the cat. the mat! mat on ... mat Cat, the The the cat The ... cat.",
+   "- cat on sat The - Cat, mat - cat. - cat. ... mat! cat. sat Cat, - Cat, cat The mat! mat on ... mat Cat, the The the cat The ... cat."
+  ],
+  [
+   "",
+   "cat. cat Cat, ... cat.",
+   "cat. cat Cat, ... cat."
+  ],
+  [
+   "",
+   "",
+   ""
+  ],
+  [
+   "The The cat.",
+   "a sat The mat",
+   "The The cat. a sat The mat"
+  ],
+  [
+   "sat Cat, on ... a Cat, sat the The Cat, cat",
+   "The The mat! the ... Cat, cat ...",
+   "sat Cat, on ... a Cat, sat the The Cat, cat ..."
+  ],
+  [
+   "sat mat a cat cat. mat! mat the cat ...",
+   "on Cat, ... the cat. Cat, The a The The mat! cat cat.",
+   "sat mat a cat cat. mat! mat the cat ... the cat. Cat, The a The The mat! cat cat."
+  ],
+  [
+   "a a cat. mat! The - a mat! on cat the cat. mat! cat. The - a cat. Cat, mat on mat",
+   "sat ... the the cat. ... the cat. mat Cat, cat. - ... ... a mat! cat.",
+   "a a cat. mat! The - a mat! on cat the cat. mat! cat. The - a cat. Cat, mat on mat Cat, cat. - ... ... a mat! cat."
+  ],
+  [
+   "cat. Cat, - Cat, cat",
+   "the cat. a sat ...",
+   "cat. Cat, - Cat, cat a sat ..."
+  ],
+  [
+   "- ... Cat, on sat mat ... Cat, the mat! sat The Cat, the sat mat cat. cat cat - cat. a",
+   "",
+   "- ... Cat, on sat mat ... Cat, the mat! sat The Cat, the sat mat cat. cat cat - cat. a"
+  ],
+  [
+   "sat The mat ... mat sat",
+   "... a mat Cat, The The - The mat! on on a The Cat, - mat cat. a sat a ...",
+   "sat The mat ... mat sat a ..."
+  ],
+  [
+   "... sat mat a ... sat mat! the The a The - Cat,",
+   "the mat cat The",
+   "... sat mat a ... sat mat! the The a The - Cat, The"
+  ],
+  [
+   "- mat! the Cat, - The - sat on mat The cat on ...",
+   "... ... the",
+   "- mat! the Cat, - The - sat on mat The cat on ... ... the"
+  ],
+  [
+   "Cat,",
+   "cat mat The ... The sat cat mat mat! on cat cat. cat on on ... sat sat The cat. a",
+   "Cat, mat The ... The sat cat mat mat! on cat cat. cat on on ... sat sat The cat. a"
+  ],
+  [
+   "The The Cat, ... ... on a cat. cat mat! Cat, a on ... cat. ... cat",
+   "a The mat sat cat. the",
+   "The The Cat, ... ... on a cat. cat mat! Cat, a on ... cat. ... cat the"
+  ],
+  [
+   "mat a ... cat mat! sat sat cat",
+   "- cat. - on the the cat. mat! sat the",
+   "mat a ... cat mat! sat sat cat - on the the cat. mat! sat the"
+  ],
+  [
+   "mat! the the sat cat. sat Cat, sat",
+   "sat mat! sat on on Cat, The cat. the",
+   "mat! the the sat cat. sat Cat, sat mat! sat on on Cat, The cat. the"
+  ],
+  [
+   "on - mat! cat. - the ... cat cat Cat, Cat, mat - sat on on Cat, cat cat. mat ...",
+   "- the sat cat sat cat ... - mat -",
+   "on - mat! cat. - the ... cat cat Cat, Cat, mat - sat on on Cat, cat cat. mat ... - mat -"
+  ],
+  [
+   "mat",
+   "sat a a ... cat. ... sat sat cat. The The The sat the",
+   "mat sat a a ... cat. ... sat sat cat. The The The sat the"
+  ],
+  [
+   "",
+   "sat The mat! The a ... the",
+   "sat The mat! The a ... the"
+  ],
+  [
+   "a - on Cat, a on",
+   "- - mat! a sat sat ... Cat, ...",
+   "a - on Cat, a on - - mat! a sat sat ... Cat, ..."
+  ],
+  [
+   "mat! The mat! mat! mat The a a on the -",
+   "cat. cat. sat mat sat - ...",
+   "mat! The mat! mat! mat The a a on the - ..."
+  ],
+  [
+   "- mat! the",
+   "mat! mat! on the ... cat on The cat mat Cat, mat ... sat",
+   "- mat! the ... cat on The cat mat Cat, mat ... sat"
+  ],
+  [
+   "cat. ... mat!",
+   "cat.",
+   "cat. ... mat! cat."
+  ],
+  [
+   "... on cat on - ... The on cat. sat Cat,",
+   "mat ... cat a mat mat the - cat mat!",
+   "... on cat on - ... The on cat. sat Cat, a mat mat the - cat mat!"
+  ],
+  [
+   "mat cat cat the - mat The mat! sat the the cat.",
+   "the mat ... ... cat. mat a cat mat cat. cat cat - a the on",
+   "mat cat cat the - mat The mat! sat the the cat. mat a cat mat cat. cat cat - a the on"
+  ],
+  [
+   "mat! ... Cat, mat!",
+   "cat. on cat. mat - a the The",
+   "mat! ... Cat, mat! - a the The"
+  ],
+  [
+   "",
+   "... cat ... cat. mat Cat, cat. mat cat cat.",
+   "... cat ... cat. mat Cat, cat. mat cat cat."
+  ],
+  [
+   "cat cat. mat! ... ... The ... a ... mat! ... cat. Cat, on mat the a the a",
+   "The mat",
+   "cat cat. mat! ... ... The ... a ... mat! ... cat. Cat, on mat the a the a The mat"
+  ],
+  [
+   "on cat sat a cat - cat. mat sat on ... cat. cat. cat. cat on sat mat! on Cat, Cat,",
+   "- cat. a The cat",
+   "on cat sat a cat - cat. mat sat on ... cat. cat. cat. cat on sat mat! on Cat, Cat, a The cat"
+  ],
+  [
+   "mat! sat The mat Cat, cat",
+   "a a mat! a a Cat, a mat cat. a mat! mat cat",
+   "mat! sat The mat Cat, cat a mat cat. a mat! mat cat"
+  ],
+  [
+   "cat cat. The sat ... on The on The sat ... on sat sat ... ...",
+   "- cat a mat! mat the the ... a sat mat -",
+   "cat cat. The sat ... on The on The sat ... on sat sat ... ... a sat mat -"
+  ],
+  [
+   "- on on mat! Cat, cat mat - - ... ... the - cat - sat - on sat mat! mat! -",
+   "sat cat mat mat on - cat",
+   "- on on mat! Cat, cat mat - - ... ... the - cat - sat - on sat mat! mat! - cat"
+  ],
+  [
+   "The cat the mat! sat a a a Cat,",
+   "mat the sat mat mat sat - a The sat Cat,",
+   "The cat the mat! sat a a a Cat,"
+  ],
+  [
+   "mat! mat! mat! Cat, the sat on The sat - mat the",
+   "sat Cat, a cat ... on the The",
+   "mat! mat! mat! Cat, the sat on The sat - mat the The"
+  ],
+  [
+   "cat. the ... cat cat Cat,",
+   "cat. the on Cat, The ... ...",
+   "cat. the ... cat cat Cat, the on Cat, The ... ..."
+  ],
+  [
+   "cat mat mat",
+   "cat on",
+   "cat mat mat cat on"
+  ],
+  [
+   "the ... a ... on on",
+   "- ...",
+   "the ... a ... on on - ..."
+  ],
+  [
+   "mat! cat Cat, the The",
+   "cat",
+   "mat! cat Cat, the The cat"
+  ],
+  [
+   "the the sat",
+   "... - cat The a cat The cat cat. mat! sat - cat. sat The on sat on on Cat, a cat.",
+   "the the sat - cat. sat The on sat on on Cat, a cat."
+  ],
+  [
+   "the - ... cat cat cat cat sat - ... - the a mat mat!",
+   "the a mat mat! the a a the mat! - sat - on mat cat the mat mat cat a cat",
+   "the - ... cat cat cat cat sat - ... - the a mat mat! the a a the mat! - sat - on mat cat the mat mat cat a cat"
+  ],
+  [
+   "on cat ... - the mat ... mat the sat on ... - cat. mat! on ... - on sat a mat!",
+   "cat sat on cat. Cat, cat. - mat! the mat! ... sat sat - mat Cat, mat! sat cat",
+   "on cat ... - the mat ... mat the sat on ... - cat. mat! on ... - on sat a mat! the mat! ... sat sat - mat Cat, mat! sat cat"
+  ],
+  [
+   "mat a Cat, The a the cat on The mat! on Cat, mat! mat on ... the The",
+   "cat The on Cat, The mat! on a ... Cat, The ... a - sat The the a",
+   "mat a Cat, The a the cat on The mat! on Cat, mat! mat on ... the The a"
+  ],
+  [
+   "cat. The - Cat, Cat, sat cat. mat mat",
+   "on mat! ... - Cat, a - sat on - ... a The the ... cat",
+   "cat. The - Cat, Cat, sat cat. mat mat ... - Cat, a - sat on - ... a The the ... cat"
+  ],
+  [
+   "Cat, the mat! mat ... ... cat sat - on cat. Cat, mat the a a the The The the cat.",
+   "mat! a ... The ... Cat, sat mat! cat cat - The - cat",
+   "Cat, the mat! mat ... ... cat sat - on cat. Cat, mat the a a the The The the cat. sat mat! cat cat - The - cat"
+  ],
+  [
+   "Cat, sat cat cat cat. a cat. Cat, Cat, the cat. cat mat! Cat, The -",
+   "mat mat! a cat. The on a sat - the ... on",
+   "Cat, sat cat cat cat. a cat. Cat, Cat, the cat. cat mat! Cat, The - the ... on"
+  ],
+  [
+   "- a a mat cat. Cat, cat",
+   "- The mat sat on cat cat a a a Cat, mat! sat The mat a",
+   "- a a mat cat. Cat, cat a a a Cat, mat! sat The mat a"
+  ],
+  [
+   "sat cat sat The sat on The cat a mat! Cat, sat on mat! mat cat sat the",
+   "cat. a The Cat, a - sat mat! - ...",
+   "sat cat sat The sat on The cat a mat! Cat, sat on mat! mat cat sat the Cat, a - sat mat! - ..."
+  ],
+  [
+   "a - cat. mat - - cat sat cat. mat! cat.",
+   "Cat, ... cat. ... mat! The on the cat.",
+   "a - cat. mat - - cat sat cat. mat! cat. ... cat. ... mat! The on the cat."
+  ],
+  [
+   "The cat. mat mat - The cat. - The - Cat, The cat. - mat! ... -",
+   "",
+   "The cat. mat mat - The cat. - The - Cat, The cat. - mat! ... -"
+  ],
+  [
+   "the on The Cat, sat mat! ... the",
+   "on sat ... mat! mat cat the mat! cat. cat cat. The cat. The Cat, mat!",
+   "the on The Cat, sat mat! ... the mat! cat. cat cat. The cat. The Cat, mat!"
+  ],
+  [
+   "sat - on on ... the The mat! ... on The ... Cat, mat cat on",
+   "- the the the on mat! mat - on cat sat",
+   "sat - on on ... the The mat! ... on The ... Cat, mat cat on mat! mat - on cat sat"
+  ],
+  [
+   "mat cat sat sat Cat, mat cat cat cat cat cat",
+   "mat! The cat",
+   "mat cat sat sat Cat, mat cat cat cat cat cat"
+  ],
+  [
+   "mat mat! mat! The mat a on a mat",
+   "",
+   "mat mat! mat! The mat a on a mat"
+  ],
+  [
+   "cat.",
+   "cat cat. the cat. sat cat. The a mat! on on sat a",
+   "cat. cat. the cat. sat cat. The a mat! on on sat a"
+  ],
+  [
+   "cat.",
+   "the a mat cat. the mat! cat cat. The Cat, The sat The sat - The on Cat, The mat a",
+   "cat. the mat! cat cat. The Cat, The sat The sat - The on Cat, The mat a"
+  ],
+  [
+   "- cat cat Cat, on sat The",
+   "mat on cat mat! the a The ... - ... cat - the Cat, mat the sat the The mat ... ...",
+   "- cat cat Cat, on sat The The mat ... ..."
+  ],
+  [
+   "cat. mat on cat cat. - cat. on Cat, - a The cat. a the ... cat. - on The cat. on",
+   "mat -",
+   "cat. mat on cat cat. - cat. on Cat, - a The cat. a the ... cat. - on The cat. on mat -"
+  ],
+  [
+   "sat sat cat. Cat, - - sat cat. the",
+   "on ... on The cat The The the mat cat. Cat, -",
+   "sat sat cat. Cat, - - sat cat. the The the mat cat. Cat, -"
+  ],
+  [
+   "on mat -",
+   "Cat, cat. The - a mat! a Cat, The mat! a cat cat The a",
+   "on mat - a mat! a Cat, The mat! a cat cat The a"
+  ],
+  [
+   "cat - - the ... cat mat! ... the ... The The sat",
+   "the cat. mat! ... Cat, sat cat",
+   "cat - - the ... cat mat! ... the ... The The sat cat"
+  ],
+  [
+   "sat on ... Cat, cat a a cat the cat The mat ... on cat. - cat - Cat, ... The The",
+   "The - cat. the cat the sat The Cat, mat! sat ...",
+   "sat on ... Cat, cat a a cat the cat The mat ... on cat. - cat - Cat, ... The The - cat. the cat the sat The Cat, mat! sat ..."
+  ],
+  [
+   "mat! a - mat! mat cat. Cat, mat cat. a ... sat cat sat sat mat mat",
+   "cat. mat! Cat, - mat cat mat the on on - mat! cat the mat Cat, Cat, The",
+   "mat! a - mat! mat cat. Cat, mat cat. a ... sat cat sat sat mat mat Cat, - mat cat mat the on on - mat! cat the mat Cat, Cat, The"
+  ],
+  [
+   "... a sat mat a cat. ... mat mat on mat Cat, Cat, on ... the Cat, a sat ...",
+   "cat. ... a sat ... Cat, a sat The sat ... - cat. cat. on - ... - Cat, - sat",
+   "... a sat mat a cat. ... mat mat on mat Cat, Cat, on ... the Cat, a sat ... Cat, a sat The sat ... - cat. cat. on - ... - Cat, - sat"
+  ],
+  [
+   "the Cat, mat the sat sat on the on mat! mat - Cat, cat. sat sat a The ... ... ... cat",
+   "The sat cat. Cat, a the ... cat sat on a Cat, on cat sat",
+   "the Cat, mat the sat sat on the on mat! mat - Cat, cat. sat sat a The ... ... ... cat sat on a Cat, on cat sat"
+  ],
+  [
+   "- cat ... cat",
+   "Cat, the - cat. sat the cat the on on cat.",
+   "- cat ... cat the - cat. sat the cat the on on cat."
+  ],
+  [
+   "sat mat The The",
+   "a mat on mat! Cat, the on on",
+   "sat mat The The on on"
+  ],
+  [
+   "on the ... sat The",
+   "sat cat - the mat! ... cat. cat. the mat!",
+   "on the ... sat The mat! ... cat. cat. the mat!"
+  ],
+  [
+   "mat! mat! cat. Cat, The cat. ... cat. cat. a mat! mat! sat The the mat! sat mat - mat! The",
+   "a The cat. cat. a Cat, on sat the cat. The sat on cat. - on",
+   "mat! mat! cat. Cat, The cat. ... cat. cat. a mat! mat! sat The the mat! sat mat - mat! The cat. cat. a Cat, on sat the cat. The sat on cat. - on"
+  ],
+  [
+   "sat mat! cat. on - the mat",
+   "Cat, Cat, a ... a a the the - on a cat. mat! mat! cat mat! a",
+   "sat mat! cat. on - the mat mat! cat mat! a"
+  ],
+  [
+   "on cat The Cat, ... a The Cat, a cat. ... the The The The cat sat",
+   "",
+   "on cat The Cat, ... a The Cat, a cat. ... the The The The cat sat"
+  ],
+  [
+   "on mat a Cat, ... sat mat sat ... cat The mat mat",
+   "The sat Cat, mat cat. cat. on sat sat mat! mat! mat mat! Cat, Cat,",
+   "on mat a Cat, ... sat mat sat ... cat The mat mat mat mat! Cat, Cat,"
+  ],
+  [
+   "mat! ...",
+   "The sat - mat - sat cat sat - The sat",
+   "mat! ... The sat - mat - sat cat sat - The sat"
+  ],
+  [
+   "on the sat cat. on",
+   "",
+   "on the sat cat. on"
+  ],
+  [
+   "- cat. - mat a",
+   "on Cat, cat. cat ... a cat sat ... the the",
+   "- cat. - mat a cat sat ... the the"
+  ],
+  [
+   "cat. sat - on - the a mat a cat. mat cat",
+   "- cat",
+   "cat. sat - on - the a mat a cat. mat cat"
+  ],
+  [
+   "cat Cat, - mat cat ... mat! cat - mat sat Cat, mat mat cat ... a ... mat! The cat Cat,",
+   "Cat, - cat. mat mat! mat! cat. - a",
+   "cat Cat, - mat cat ... mat! cat - mat sat Cat, mat mat cat ... a ... mat! The cat Cat, - cat. mat mat! mat! cat. - a"
+  ],
+  [
+   "mat! cat sat a a mat cat the - The",
+   "mat! mat!",
+   "mat! cat sat a a mat cat the - The mat! mat!"
+  ],
+  [
+   "mat!",
+   "mat ... cat Cat, The cat mat the the mat! cat. a The ... a mat cat. cat cat. sat - sat",
+   "mat! ... cat Cat, The cat mat the the mat! cat. a The ... a mat cat. cat cat. sat - sat"
+  ],
+  [
+   "the cat sat sat The The the mat! ... The the cat ... Cat, - Cat, Cat, ... The",
+   "a mat! Cat, mat the the",
+   "the cat sat sat The The the mat! ... The the cat ... Cat, - Cat, Cat, ... The the"
+  ],
+  [
+   "cat. Cat, The - mat a mat! mat! cat",
+   "... mat a on a cat. cat. Cat, Cat, ... mat cat.",
+   "cat. Cat, The - mat a mat! mat! cat"
+  ],
+  [
+   "... Cat, on the",
+   "The cat. a sat a mat sat",
+   "... Cat, on the cat. a sat a mat sat"
+  ],
+  [
+   "a the mat! ... ... sat on cat. cat sat a ... - on cat mat",
+   "on cat a mat",
+   "a the mat! ... ... sat on cat. cat sat a ... - on cat mat"
+  ],
+  [
+   "cat. - ... cat. sat mat!",
+   "Cat, Cat, sat",
+   "cat. - ... cat. sat"
+  ],
+  [
+   "The a Cat, on mat! mat! cat. sat on the Cat, Cat, cat mat mat mat! mat! - cat ...",
+   "Cat, - The - on",
+   "The a Cat, on mat! mat! cat. sat on the Cat, Cat, cat mat mat mat! mat! - cat ... Cat, - The - on"
+  ],
+  [
+   "on - ... on cat. The cat on cat mat cat sat cat. -",
+   "on Cat, cat The cat ... mat! cat. cat a mat! mat cat.",
+   "on - ... on cat. The cat on cat mat cat cat a mat! mat cat."
+  ],
+  [
+   "- mat a The the cat. a the - mat! The mat on cat.",
+   "- ... mat! cat. mat! cat - sat sat",
+   "- mat a The the cat. a the - mat! The mat on cat. mat! cat - sat sat"
+  ],
+  [
+   "a The -",
+   "... Cat, cat Cat, mat",
+   "a The - ... Cat, cat Cat, mat"
+  ],
+  [
+   "the mat! the",
+   "cat. cat. The Cat, Cat, The",
+   "the mat! the Cat, Cat, The"
+  ],
+  [
+   "a cat Cat, the Cat, a cat. sat",
+   "... on The cat. the The sat",
+   "a cat Cat, the Cat, a cat. sat"
+  ],
+  [
+   "a ... a",
+   "",
+   "a ... a"
+  ],
+  [
+   "cat. sat the sat on on -",
+   "on cat. Cat, on The mat! mat ... a - on mat! mat a Cat, cat on",
+   "cat. sat the sat on on - on mat! mat a Cat, cat on"
+  ],
+  [
+   "cat. - the mat cat. a mat! cat. mat mat The The -",
+   "on the the Cat, - a - cat cat. a cat",
+   "cat. - the mat cat. a mat! cat. mat mat The The - a - cat cat. a cat"
+  ],
+  [
+   "on ... - ... cat. cat - on -",
+   "",
+   "on ... - ... cat. cat - on -"
+  ],
+  [
+   "Cat, the on a ... sat mat mat! cat. sat The cat the - The Cat, the Cat, Cat, mat ...",
+   "The The ... - The",
+   "Cat, the on a ... sat mat mat! cat. sat The cat the - The Cat, the Cat, Cat, mat ... - The"
+  ],
+  [
+   "the ... sat ... cat mat! on - mat",
+   "The The mat a Cat, a a on The on cat. on cat.",
+   "the ... sat ... cat mat! on - mat a Cat, a a on The on cat. on cat."
+  ],
+  [
+   "a - ... on on mat mat Cat, The mat!",
+   "-",
+   "a - ... on on mat mat Cat, The mat! -"
+  ],
+  [
+   "Cat, cat. cat a on mat! Cat, sat cat mat! mat cat on cat",
+   "cat. The mat the on The the mat!",
+   "Cat, cat. cat a on mat! Cat, sat cat mat! mat cat on cat The mat the on The the mat!"
+  ],
+  [
+   "- Cat, mat! a ... The The The on Cat, mat ... the on",
+   "cat a The the the cat mat cat. - The The",
+   "- Cat, mat! a ... The The The on Cat, mat cat. - The The"
+  ],
+  [
+   "cat. mat! mat The cat Cat, on a Cat, mat! cat. sat the mat! ... The mat",
+   "on Cat, mat! the The The on The mat! ... cat. mat! ... Cat, - a Cat, cat mat! on the",
+   "cat. mat! mat The cat Cat, on a Cat, mat! cat. sat the mat! ... The mat ... cat. mat! ... Cat, - a Cat, cat mat! on the"
+  ],
+  [
+   "a mat! sat Cat, mat Cat, - - mat",
+   "The mat",
+   "a mat! sat Cat, mat Cat, - - mat"
+  ],
+  [
+   "sat cat. sat The sat mat mat Cat, ... Cat, sat cat. on mat Cat,",
+   "mat! cat. on a Cat, mat! cat. cat mat - cat mat the The Cat, ... cat sat Cat,",
+   "sat cat. sat The sat mat mat Cat, ... Cat, sat cat. on mat Cat, on a Cat, mat! cat. cat mat - cat mat the The Cat, ... cat sat Cat,"
+  ],
+  [
+   "mat! cat. on a cat ... - The Cat, - The cat a - - mat - on the cat. on on",
+   "on cat. sat - ... mat ... - Cat, on - mat! on mat on cat. on cat mat sat mat",
+   "mat! cat. on a cat ... - The Cat, - The cat a - - mat - on the cat. on on cat. sat - ... mat ... - Cat, on - mat! on mat on cat. on cat mat sat mat"
+  ],
+  [
+   "the The cat. - ... The ... mat cat sat Cat, a a sat",
+   "mat! sat cat mat - cat cat The cat",
+   "the The cat. - ... The ... mat cat sat Cat, a a sat cat mat - cat cat The cat"
+  ],
+  [
+   "mat cat. a sat The mat cat cat ... mat cat. sat Cat, Cat, The Cat, cat. on",
+   "",
+   "mat cat. a sat The mat cat cat ... mat cat. sat Cat, Cat, The Cat, cat. on"
+  ],
+  [
+   "cat. on a the a - on the The cat. on Cat, cat.",
+   "",
+   "cat. on a the a - on the The cat. on Cat, cat."
+  ],
+  [
+   "The a ... on mat! - mat The cat. a Cat, cat. the sat mat! the The mat!",
+   "",
+   "The a ... on mat! - mat The cat. a Cat, cat. the sat mat! the The mat!"
+  ],
+  [
+   "... mat! ... a mat cat on cat mat a Cat, sat on cat cat. The ... mat! - -",
+   "mat! on cat. Cat, mat! - sat the mat sat",
+   "... mat! ... a mat cat on cat mat a Cat, sat on cat cat. The ... mat! - - sat the mat sat"
+  ],
+  [
+   "The the sat Cat, ... ... - Cat, - Cat, on mat a a a a",
+   "sat The ... mat! cat The cat. ... - - ... cat cat. cat cat. a - sat",
+   "The the sat Cat, ... ... - Cat, - Cat, on mat a a a a - sat"
+  ],
+  [
+   "sat ... a a the -",
+   "the cat a The The",
+   "sat ... a a the The"
+  ],
+  [
+   "the the a ... on mat The on cat. cat the mat! on cat.",
+   "Cat, - a on on the - mat the sat",
+   "the the a ... on mat The on cat. cat the mat! on cat. - a on on the - mat the sat"
+  ],
+  [
+   "mat!",
+   "cat. cat. sat the the The the on a ... a sat The",
+   "mat! cat. cat. sat the the The the on a ... a sat The"
+  ],
+  [
+   "on mat! sat the on - Cat, on mat! The a mat mat on The a The on",
+   "The a ... on mat mat! the The ... mat! a Cat, the mat! on - mat! Cat, - the a",
+   "on mat! sat the on - Cat, on mat! The a mat mat on The a The on mat mat! the The ... mat! a Cat, the mat! on - mat! Cat, - the a"
+  ],
+  [
+   "sat mat! a on The Cat, -",
+   "mat! the sat Cat, mat cat. mat! on mat! - the on a mat - ... mat! cat mat!",
+   "sat mat! a on The Cat, - the on a mat - ... mat! cat mat!"
+  ],
+  [
+   "Cat, - mat the ... Cat, - the cat sat ... ... the cat. the",
+   "cat Cat, cat. ... on cat. ... ... ... mat mat! sat mat! mat! cat The cat. a mat on",
+   "Cat, - mat the ... Cat, - the cat sat ... ... the cat. the cat. a mat on"
+  ],
+  [
+   "cat a cat mat Cat, sat the mat Cat, a the",
+   "cat the on",
+   "cat a cat mat Cat, sat the mat Cat, a the on"
+  ],
+  [
+   "- ... The sat sat The cat on cat Cat, mat ... the mat! The a mat",
+   "a The cat. cat",
+   "- ... The sat sat The cat on cat Cat, mat ... the mat! The a mat a The cat. cat"
+  ],
+  [
+   "cat. the the Cat, The cat a - mat",
+   "cat cat sat ... - on - cat - mat!",
+   "cat. the the Cat, The cat a - mat"
+  ],
+  [
+   "Cat, Cat, mat! mat cat cat mat! sat cat cat. ... ... the -",
+   "cat. Cat, the",
+   "Cat, Cat, mat! mat cat cat mat! sat cat cat. ... ... the - cat. Cat, the"
+  ],
+  [
+   "sat The ... Cat, - a mat cat a",
+   "The sat on",
+   "sat The ... Cat, - a mat cat a The sat on"
+  ],
+  [
+   "cat cat. The the The",
+   "on The cat cat. a - the on - a The the on sat cat. cat. mat! on ... sat a",
+   "cat cat. The the The on sat cat. cat. mat! on ... sat a"
+  ],
+  [
+   "sat ... cat on The Cat, on Cat, Cat, ... The cat. on sat a Cat, cat.",
+   "a Cat, on mat! The The a The mat! a on Cat, a Cat, on The cat. mat ... -",
+   "sat ... cat on The Cat, on Cat, Cat, ... The cat. on sat a Cat, cat. on mat! The The a The mat! a on Cat, a Cat, on The cat. mat ... -"
+  ],
+  [
+   "mat on cat. the a",
+   "sat on - The mat - ... ... The on - cat",
+   "mat on cat. the a sat on - The mat - ... ... The on - cat"
+  ],
+  [
+   "on mat cat Cat, sat a a Cat, mat!",
+   "mat! mat! cat cat Cat, - mat the on ... the Cat, mat a sat",
+   "on mat cat Cat, sat a a Cat, mat! a sat"
+  ],
+  [
+   "on the a on ... cat.",
+   "- ... The The - cat. Cat, on cat. on sat mat! - - a - on sat on The cat. The",
+   "on the a on ... cat. Cat, on cat. on sat mat! - - a - on sat on The cat. The"
+  ],
+  [
+   "mat The mat! ... a on - sat mat!",
+   "- cat cat. - mat! mat mat on sat Cat, on sat a",
+   "mat The mat! ... a on - sat mat! mat mat on sat Cat, on sat a"
+  ],
+  [
+   "the a mat! mat cat. - the cat the sat Cat, The cat. cat.",
+   "Cat, a mat on mat The the ... The cat - cat. ... The on",
+   "the a mat! mat cat. - the cat the sat Cat, The cat. cat. a mat on mat The the ... The cat - cat. ... The on"
+  ],
+  [
+   "mat ... Cat, sat",
+   "cat mat",
+   "mat ... Cat, sat cat mat"
+  ],
+  [
+   "- on cat. The the The a sat the ...",
+   "- ... Cat, sat a cat. Cat, cat a cat cat a",
+   "- on cat. The the The a sat the ... Cat, sat a cat. Cat, cat a cat cat a"
+  ],
+  [
+   "sat cat mat! ... - on mat The cat. Cat, sat - Cat, mat cat. - The mat sat on cat. mat!",
+   "the the a ... on - ... sat Cat, a",
+   "sat cat mat! ... - on mat The cat. Cat, sat - Cat, mat cat. - The mat sat on cat. mat! the the a ... on - ... sat Cat, a"
+  ],
+  [
+   "mat! ... cat. Cat, cat. ... -",
+   "mat a mat! sat ... on The the mat! the mat!",
+   "mat! ... cat. Cat, cat. ... - mat a mat! sat ... on The the mat! the mat!"
+  ],
+  [
+   "... on - - sat a cat. on - mat mat! cat. a the a cat. sat",
+   "the ... Cat, Cat, - ... cat - a ... mat! - cat. Cat, mat",
+   "... on - - sat a cat. on - mat mat! cat. a the a cat. sat the ... Cat, Cat, - ... cat - a ... mat! - cat. Cat, mat"
+  ],
+  [
+   "mat! cat ... cat. Cat, on sat the The Cat, sat ... cat. mat! cat",
+   "on ... Cat, The sat",
+   "mat! cat ... cat. Cat, on sat the The Cat, sat ... cat. mat! cat The sat"
+  ]
+ ],
+ "language": [
+  [
+   null,
+   null
+  ],
+  [
+   "",
+   null
+  ],
+  [
+   "auto",
+   null
+  ],
+  [
+   "en",
+   "en"
+  ],
+  [
+   "de",
+   "de"
+  ],
+  [
+   "AUTO",
+   "AUTO"
+  ]
+ ],
+ "wav": [
+  {
+   "start": -1000,
+   "step": 1,
+   "count": 2000,
+   "rate": 16000,
+   "wav": "52494646c40f000057415645666d74201000000001000100803e0000007d00000200100064617461a00f000018fc19fc1afc1bfc1cfc1dfc1efc1ffc20fc21fc22fc23fc24fc25fc26fc27fc28fc29fc2afc2bfc2cfc2dfc2efc2ffc30fc31fc32fc33fc34fc35fc36fc37fc38fc39fc3afc3bfc3cfc3dfc3efc3ffc40fc41fc42fc43fc44fc45fc46fc47fc48fc49fc4afc4bfc4cfc4dfc4efc4ffc50fc51fc52fc53fc54fc55fc56fc57fc58fc59fc5afc5bfc5cfc5dfc5efc5ffc60fc61fc62fc63fc64fc65fc66fc67fc68fc69fc6afc6bfc6cfc6dfc6efc6ffc70fc71fc72fc73fc74fc75fc76fc77fc78fc79fc7afc7bfc7cfc7dfc7efc7ffc80fc81fc82fc83fc84fc85fc86fc87fc88fc89fc8afc8bfc8cfc8dfc8efc8ffc90fc91fc92fc93fc94fc95fc96fc97fc98fc99fc9afc9bfc9cfc9dfc9efc9ffca0fca1fca2fca3fca4fca5fca6fca7fca8fca9fcaafcabfcacfcadfcaefcaffcb0fcb1fcb2fcb3fcb4fcb5fcb6fcb7fcb8fcb9fcbafcbbfcbcfcbdfcbefcbffcc0fcc1fcc2fcc3fcc4fcc5fcc6fcc7fcc8fcc9fccafccbfcccfccdfccefccffcd0fcd1fcd2fcd3fcd4fcd5fcd6fcd7fcd8fcd9fcdafcdbfcdcfcddfcdefcdffce0fce1fce2fce3fce4fce5fce6fce7fce8fce9fceafcebfcecfcedfceefceffcf0fcf1fcf2fcf3fcf4fcf5fcf6fcf7fcf8fcf9fcfafcfbfcfcfcfdfcfefcfffc00fd01fd02fd03fd04fd05fd06fd07fd08fd09fd0afd0bfd0cfd0dfd0efd0ffd10fd11fd12fd13fd14fd15fd16fd17fd18fd19fd1afd1bfd1cfd1dfd1efd1ffd20fd21fd22fd23fd24fd25fd26fd27fd28fd29fd2afd2bfd2cfd2dfd2efd2ffd30fd31fd32fd33fd34fd35fd36fd37fd38fd39fd3afd3bfd3cfd3dfd3efd3ffd40fd41fd42fd43fd44fd45fd46fd47fd48fd49fd4afd4bfd4cfd4dfd4efd4ffd50fd51fd52fd53fd54fd55fd56fd57fd58fd59fd5afd5bfd5cfd5dfd5efd5ffd60fd61fd62fd63fd64fd65fd66fd67fd68fd69fd6afd6bfd6cfd6dfd6efd6ffd70fd71fd72fd73fd74fd75fd76fd77fd78fd79fd7afd7bfd7cfd7dfd7efd7ffd80fd81fd82fd83fd84fd85fd86fd87fd88fd89fd8afd8bfd8cfd8dfd8efd8ffd90fd91fd92fd93fd94fd95fd96fd97fd98fd99fd9afd9bfd9cfd9dfd9efd9ffda0fda1fda2fda3fda4fda5fda6fda7fda8fda9fdaafdabfdacfdadfdaefdaffdb0fdb1fdb2fdb3fdb4fdb5fdb6fdb7fdb8fdb9fdbafdbbfdbcfdbdfdbefdbffdc0fdc1fdc2fdc3fdc4fdc5fdc6fdc7fdc8fdc9fdcafdcbfdccfdcdfdcefdcffdd0fdd1fdd2fdd3fdd4fdd5fdd6fdd7fdd8fdd9fddafddbfddcfdddfddefddffde0fde1fde2fde3fde4fde5fde6fde7fde8fde9fdeafdebfdecfdedfdeefdeffdf0fdf1fdf2fdf3fdf4fdf5fdf6fdf7fdf8fdf9fdfafdfbfdfcfdfdfdfefdfffd00fe01fe02fe03fe04fe05fe06fe07fe08fe09fe0afe0bfe0cfe0dfe0efe0ffe10fe11fe12fe13fe14fe15fe16fe17fe18fe19fe1afe1bfe1cfe1dfe1efe1ffe20fe21fe22fe23fe24fe25fe26fe27fe28fe29fe2afe2bfe2cfe2dfe2efe2ffe30fe31fe32fe33fe34fe35fe36fe37fe38fe39fe3afe3bfe3cfe3dfe3efe3ffe40fe41fe42fe43fe44fe45fe46fe47fe48fe49fe4afe4bfe4cfe4dfe4efe4ffe50fe51fe52fe53fe54fe55fe56fe57fe58fe59fe5afe5bfe5cfe5dfe5efe5ffe60fe61fe62fe63fe64fe65fe66fe67fe68fe69fe6afe6bfe6cfe6dfe6efe6ffe70fe71fe72fe73fe74fe75fe76fe77fe78fe79fe7afe7bfe7cfe7dfe7efe7ffe80fe81fe82fe83fe84fe85fe86fe87fe88fe89fe8afe8bfe8cfe8dfe8efe8ffe90fe91fe92fe93fe94fe95fe96fe97fe98fe99fe9afe9bfe9cfe9dfe9efe9ffea0fea1fea2fea3fea4fea5fea6fea7fea8fea9feaafeabfeacfeadfeaefeaffeb0feb1feb2feb3feb4feb5feb6feb7feb8feb9febafebbfebcfebdfebefebffec0fec1fec2fec3fec4fec5fec6fec7fec8fec9fecafecbfeccfecdfecefecffed0fed1fed2fed3fed4fed5fed6fed7fed8fed9fedafedbfedcfeddfedefedffee0fee1fee2fee3fee4fee5fee6fee7fee8fee9feeafeebfeecfeedfeeefeeffef0fef1fef2fef3fef4fef5fef6fef7fef8fef9fefafefbfefcfefdfefefefffe00ff01ff02ff03ff04ff05ff06ff07ff08ff09ff0aff0bff0cff0dff0eff0fff10ff11ff12ff13ff14ff15ff16ff17ff18ff19ff1aff1bff1cff1dff1eff1fff20ff21ff22ff23ff24ff25ff26ff27ff28ff29ff2aff2bff2cff2dff2eff2fff30ff31ff32ff33ff34ff35ff36ff37ff38ff39ff3aff3bff3cff3dff3eff3fff40ff41ff42ff43ff44ff45ff46ff47ff48ff49ff4aff4bff4cff4dff4eff4fff50ff51ff52ff53ff54ff55ff56ff57ff58ff59ff5aff5bff5cff5dff5eff5fff60ff61ff62ff63ff64ff65ff66ff67ff68ff69ff6aff6bff6cff6dff6eff6fff70ff71ff72ff73ff74ff75ff76ff77ff78ff79ff7aff7bff7cff7dff7eff7fff80ff81ff82ff83ff84ff85ff86ff87ff88ff89ff8aff8bff8cff8dff8eff8fff90ff91ff92ff93ff94ff95ff96ff97ff98ff99ff9aff9bff9cff9dff9eff9fffa0ffa1ffa2ffa3ffa4ffa5ffa6ffa7ffa8ffa9ffaaffabffacffadffaeffafffb0ffb1ffb2ffb3ffb4ffb5ffb6ffb7ffb8ffb9ffbaffbbffbcffbdffbeffbfffc0ffc1ffc2ffc3ffc4ffc5ffc6ffc7ffc8ffc9ffcaffcbffccffcdffceffcfffd0ffd1ffd2ffd3ffd4ffd5ffd6ffd7ffd8ffd9ffdaffdbffdcffddffdeffdfffe0ffe1ffe2ffe3ffe4ffe5ffe6ffe7ffe8ffe9ffeaffebffecffedffeeffeffff0fff1fff2fff3fff4fff5fff6fff7fff8fff9fffafffbfffcfffdfffeffffff00000100020003000400050006000700080009000a000b000c000d000e000f0010001100120013001400150016001700180019001a001b001c001d001e001f0020002100220023002400250026002700280029002a002b002c002d002e002f0030003100320033003400350036003700380039003a003b003c003d003e003f0040004100420043004400450046004700480049004a004b004c004d004e004f0050005100520053005400550056005700580059005a005b005c005d005e005f0060006100620063006400650066006700680069006a006b006c006d006e006f0070007100720073007400750076007700780079007a007b007c007d007e007f0080008100820083008400850086008700880089008a008b008c008d008e008f0090009100920093009400950096009700980099009a009b009c009d009e009f00a000a100a200a300a400a500a600a700a800a900aa00ab00ac00ad00ae00af00b000b100b200b300b400b500b600b700b800b900ba00bb00bc00bd00be00bf00c000c100c200c300c400c500c600c700c800c900ca00cb00cc00cd00ce00cf00d000d100d200d300d400d500d600d700d800d900da00db00dc00dd00de00df00e000e100e200e300e400e500e600e700e800e900ea00eb00ec00ed00ee00ef00f000f100f200f300f400f500f600f700f800f900fa00fb00fc00fd00fe00ff0000010101020103010401050106010701080109010a010b010c010d010e010f0110011101120113011401150116011701180119011a011b011c011d011e011f0120012101220123012401250126012701280129012a012b012c012d012e012f0130013101320133013401350136013701380139013a013b013c013d013e013f0140014101420143014401450146014701480149014a014b014c014d014e014f0150015101520153015401550156015701580159015a015b015c015d015e015f0160016101620163016401650166016701680169016a016b016c016d016e016f0170017101720173017401750176017701780179017a017b017c017d017e017f0180018101820183018401850186018701880189018a018b018c018d018e018f0190019101920193019401950196019701980199019a019b019c019d019e019f01a001a101a201a301a401a501a601a701a801a901aa01ab01ac01ad01ae01af01b001b101b201b301b401b501b601b701b801b901ba01bb01bc01bd01be01bf01c001c101c201c301c401c501c601c701c801c901ca01cb01cc01cd01ce01cf01d001d101d201d301d401d501d601d701d801d901da01db01dc01dd01de01df01e001e101e201e301e401e501e601e701e801e901ea01eb01ec01ed01ee01ef01f001f101f201f301f401f501f601f701f801f901fa01fb01fc01fd01fe01ff0100020102020203020402050206020702080209020a020b020c020d020e020f0210021102120213021402150216021702180219021a021b021c021d021e021f0220022102220223022402250226022702280229022a022b022c022d022e022f0230023102320233023402350236023702380239023a023b023c023d023e023f0240024102420243024402450246024702480249024a024b024c024d024e024f0250025102520253025402550256025702580259025a025b025c025d025e025f0260026102620263026402650266026702680269026a026b026c026d026e026f0270027102720273027402750276027702780279027a027b027c027d027e027f0280028102820283028402850286028702880289028a028b028c028d028e028f0290029102920293029402950296029702980299029a029b029c029d029e029f02a002a102a202a302a402a502a602a702a802a902aa02ab02ac02ad02ae02af02b002b102b202b302b402b502b602b702b802b902ba02bb02bc02bd02be02bf02c002c102c202c302c402c502c602c702c802c902ca02cb02cc02cd02ce02cf02d002d102d202d302d402d502d602d702d802d902da02db02dc02dd02de02df02e002e102e202e302e402e502e602e702e802e902ea02eb02ec02ed02ee02ef02f002f102f202f302f402f502f602f702f802f902fa02fb02fc02fd02fe02ff0200030103020303030403050306030703080309030a030b030c030d030e030f0310031103120313031403150316031703180319031a031b031c031d031e031f0320032103220323032403250326032703280329032a032b032c032d032e032f0330033103320333033403350336033703380339033a033b033c033d033e033f0340034103420343034403450346034703480349034a034b034c034d034e034f0350035103520353035403550356035703580359035a035b035c035d035e035f0360036103620363036403650366036703680369036a036b036c036d036e036f0370037103720373037403750376037703780379037a037b037c037d037e037f0380038103820383038403850386038703880389038a038b038c038d038e038f0390039103920393039403950396039703980399039a039b039c039d039e039f03a003a103a203a303a403a503a603a703a803a903aa03ab03ac03ad03ae03af03b003b103b203b303b403b503b603b703b803b903ba03bb03bc03bd03be03bf03c003c103c203c303c403c503c603c703c803c903ca03cb03cc03cd03ce03cf03d003d103d203d303d403d503d603d703d803d903da03db03dc03dd03de03df03e003e103e203e303e403e503e603e703"
+  },
+  {
+   "start": 0,
+   "step": 0,
+   "count": 4,
+   "rate": 8000,
+   "wav": "524946462c00000057415645666d74201000000001000100401f0000803e00000200100064617461080000000000000000000000"
+  }
+ ],
+ "rms": [
+  {
+   "seed": 1,
+   "count": 31200,
+   "shift": 0,
+   "rms": 18991.40234375
+  },
+  {
+   "seed": 2,
+   "count": 31200,
+   "shift": 4,
+   "rms": 1189.648193359375
+  },
+  {
+   "seed": 3,
+   "count": 31200,
+   "shift": 8,
+   "rms": 74.23613739013672
+  },
+  {
+   "seed": 4,
+   "count": 31200,
+   "shift": 12,
+   "rms": 4.6360626220703125
+  },
+  {
+   "seed": 5,
+   "count": 31200,
+   "shift": 15,
+   "rms": 0.7109942436218262
+  },
+  {
+   "seed": 6,
+   "count": 7,
+   "shift": 0,
+   "rms": 15578.080078125
+  },
+  {
+   "seed": 7,
+   "count": 129,
+   "shift": 3,
+   "rms": 2407.51611328125
+  },
+  {
+   "seed": 8,
+   "count": 15600,
+   "shift": 6,
+   "rms": 296.5231628417969
+  },
+  {
+   "seed": 9,
+   "count": 1000,
+   "shift": 9,
+   "rms": 37.01089096069336
+  }
+ ]
+}

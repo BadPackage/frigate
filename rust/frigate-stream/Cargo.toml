@@ -8,6 +8,8 @@ license.workspace = true
 axum = { version = "0.8", features = ["ws"] }
 base64 = "0.22"
 bytes = "1"
+# GenAI transcripts are compared caselessly, as Python's str.casefold does
+caseless = "0.2"
 ffmpeg-sys-next = { version = "9.1", default-features = false, features = ["avcodec", "swscale", "swresample"] }
 futures = "0.3"
 jiff = "0.2"
@@ -26,6 +28,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 str0m = { version = "0.26", default-features = false, features = ["rust-crypto"] }
 tokio = { version = "1", features = ["full"] }
+# GenAI transcription requests and model downloads (blocking, off the audio
+# thread)
+ureq = "3"
 url = "2"
 # Audio detection reports to Frigate's ZeroMQ sockets, like frigate-detector
 zmq = "0.10"
