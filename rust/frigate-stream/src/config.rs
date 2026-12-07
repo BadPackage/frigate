@@ -9,6 +9,8 @@ use std::path::PathBuf;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer};
 
+use crate::transcribe::TranscriptionConfig;
+
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
@@ -50,6 +52,9 @@ pub struct Config {
     pub ipc: IpcConfig,
     #[serde(default)]
     pub audio: AudioModelConfig,
+    /// Live transcription, null when no camera transcribes.
+    #[serde(default)]
+    pub transcription: Option<TranscriptionConfig>,
 }
 
 /// Frigate's ZeroMQ sockets, which audio detection reports to as the Python
@@ -176,14 +181,18 @@ pub struct CameraConfig {
     #[serde(default)]
     pub record: RecordConfig,
     /// Audio detection, applied without restarting the camera when only it
-    /// changes. The camera's audio is still decoded for socket listeners
-    /// (transcription) when this is missing or off.
+    /// changes. The camera's audio isn't read when this is missing or off.
     #[serde(default)]
     pub audio: Option<AudioConfig>,
+    /// Live transcription, which runs while audio detection is on. Applied
+    /// without restarting the camera too.
+    #[serde(default)]
+    pub transcription: bool,
 }
 
 impl CameraConfig {
-    /// Whether two configs run the camera the same way, audio aside.
+    /// Whether two configs run the camera the same way, audio detection and
+    /// live transcription aside.
     pub fn same_except_audio(&self, other: &Self) -> bool {
         self.enabled == other.enabled
             && self.inputs == other.inputs
@@ -314,6 +323,10 @@ pub enum Command {
     },
     SetDebug {
         enabled: bool,
+    },
+    /// Replaces the live transcription settings.
+    Transcription {
+        config: Option<TranscriptionConfig>,
     },
 }
 
@@ -480,6 +493,10 @@ mod tests {
         assert_ne!(off, on);
         assert_eq!(on.audio.as_ref().unwrap().min_volume, 500.0);
 
+        let mut transcribing = on.clone();
+        transcribing.transcription = true;
+        assert!(transcribing.same_except_audio(&on));
+
         let mut disabled = on.clone();
         disabled.enabled = false;
         assert!(!disabled.same_except_audio(&on));
@@ -504,6 +521,37 @@ mod tests {
         let bad = r#"{"inputs": [], "detect": {"width": 1, "height": 1, "fps": 1, "slots": 1},
             "audio": {"labelmap": {"dog": "dogs"}}}"#;
         assert!(serde_json::from_str::<CameraConfig>(bad).is_err());
+    }
+
+    #[test]
+    fn transcription_settings_come_with_the_config_and_as_a_command() {
+        let config = Config::from_json(
+            r#"{"transcription": {"backend": "zipformer", "model_dir": "/config/model_cache",
+                "language": "en", "device": "GPU"}}"#,
+        )
+        .unwrap();
+        let transcription = config.transcription.unwrap();
+        assert_eq!(transcription.language, "en");
+        assert_eq!(transcription.device, "GPU");
+        assert!(Config::from_json("{}").unwrap().transcription.is_none());
+
+        let command: Command = serde_json::from_str(
+            r#"{"command": "transcription", "config": {"backend": "genai",
+                "model_dir": "/m", "genai": {"provider": "gemini", "model": "m",
+                "provider_options": {"a": 1}}}}"#,
+        )
+        .unwrap();
+        let Command::Transcription {
+            config: Some(config),
+        } = command
+        else {
+            panic!("not a transcription command");
+        };
+        assert_eq!(config.genai.unwrap().provider_options["a"], 1);
+
+        let command: Command =
+            serde_json::from_str(r#"{"command": "transcription", "config": null}"#).unwrap();
+        assert!(matches!(command, Command::Transcription { config: None }));
     }
 
     #[test]
