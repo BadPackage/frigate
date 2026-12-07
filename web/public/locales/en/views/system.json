@@ -214,7 +214,7 @@
         "recording": "recording",
         "review_segment": "review segment",
         "embeddings": "embeddings",
-        "audio_detector": "audio detector"
+        "audio_transcription": "audio transcription"
       }
     }
   },

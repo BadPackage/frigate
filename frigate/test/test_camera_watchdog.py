@@ -205,6 +205,48 @@ class TestCameraWatchdogStreamHealth(unittest.TestCase):
         assert watchdog.record_stale_threshold[STREAM_TYPE_SUB] == 150
 
 
+class TestCameraWatchdogAudio(unittest.TestCase):
+    def test_audio_changes_are_applied_without_a_restart(self):
+        watchdog = build_watchdog()
+        server: FakeServer = watchdog.server  # type: ignore[assignment]
+        watchdog.stop_event.wait.side_effect = [False, True]  # type: ignore[attr-defined]
+        watchdog.config_subscriber.check_for_updates.return_value = {  # type: ignore[attr-defined]
+            "audio": ["front_door"]
+        }
+
+        with (
+            patch.object(watchdog, "_restart") as restart,
+            patch.object(watchdog, "_check_health", return_value=0),
+            patch.object(watchdog, "_read_segment_updates"),
+        ):
+            watchdog.run()
+
+        # once at startup and once for the change, which is no restart
+        assert server.applied == [True, True]
+        restart.assert_not_called()
+
+    def test_audio_levels_come_from_the_server(self):
+        watchdog = build_watchdog()
+        server: FakeServer = watchdog.server  # type: ignore[assignment]
+        server.current_stats = {
+            "pid": 1234,
+            "cameras": {
+                "front_door": {
+                    "last_frame": time.time(),
+                    "detect_online": True,
+                    "audio_rms": 812.5,
+                    "audio_dBFS": -32.1,
+                }
+            },
+            "streams": {},
+        }
+
+        watchdog._check_health(0)
+
+        assert watchdog.camera_metrics.audio_rms.value == 812.5
+        assert watchdog.camera_metrics.audio_dBFS.value == -32.1
+
+
 class TestCameraWatchdogReconnects(unittest.TestCase):
     def _healthy_stats(
         self, last_frame: float, detect_online: bool = True

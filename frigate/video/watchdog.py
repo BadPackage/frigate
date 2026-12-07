@@ -93,6 +93,7 @@ class CameraWatchdog(threading.Thread):
             None,
             {self.config.name: self.config},
             [
+                CameraConfigUpdateEnum.audio,
                 CameraConfigUpdateEnum.enabled,
                 CameraConfigUpdateEnum.ffmpeg,
                 CameraConfigUpdateEnum.record,
@@ -296,6 +297,9 @@ class CameraWatchdog(threading.Thread):
 
         self.camera_metrics.camera_fps.value = camera_fps
         self.camera_metrics.skipped_fps.value = float(camera.get("skipped_fps", 0))
+        # audio detection runs in the server, which keeps the last levels
+        self.camera_metrics.audio_rms.value = float(camera.get("audio_rms", 0))
+        self.camera_metrics.audio_dBFS.value = float(camera.get("audio_dBFS", 0))
         self.camera_metrics.ffmpeg_pid.value = self.server.pid or 0
 
         # monotonic so a wall clock step can't trigger or block reconnects
@@ -380,6 +384,10 @@ class CameraWatchdog(threading.Thread):
                 self._restart()
                 last_restart_time = time.monotonic()
                 continue
+
+            if "audio" in updates:
+                # the server applies audio settings without a restart
+                self._apply()
 
             enabled = self.config.enabled
 
