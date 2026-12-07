@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
-use crate::audio::{self, AudioDetector, AudioOutput};
+use crate::audio::{AudioDetector, AudioOutput};
 use crate::config::{AudioConfig, CameraConfig, Role};
 use crate::detect::{self, Detector};
 use crate::hub::{Hub, lock};
@@ -22,6 +22,8 @@ struct Running {
     stats: Arc<CameraStats>,
     /// Audio detection settings, read by the audio thread as it runs.
     audio: Arc<Mutex<Option<AudioConfig>>>,
+    /// The live transcription flag, read by the audio thread as it runs.
+    transcribe: Arc<AtomicBool>,
 }
 
 impl Running {
@@ -66,13 +68,17 @@ impl Cameras {
     }
 
     /// Starts a camera, or restarts it with a changed config. A change to
-    /// audio detection alone is applied to the running camera.
+    /// audio detection or live transcription alone is applied to the running
+    /// camera.
     pub fn set(&self, name: &str, config: CameraConfig) {
         let mut cameras = lock(&self.cameras);
-        let (stats, audio) = match cameras.get_mut(name) {
+        let (stats, audio, transcribe) = match cameras.get_mut(name) {
             Some(running) if running.config == config => return,
             Some(running) if running.config.same_except_audio(&config) => {
                 *lock(&running.audio) = config.audio.clone();
+                running
+                    .transcribe
+                    .store(config.transcription, Ordering::Relaxed);
                 running.config = config;
                 return;
             }
@@ -83,15 +89,24 @@ impl Cameras {
                     self.audio.camera_disabled(name);
                 }
 
-                (running.stats.clone(), running.audio.clone())
+                (
+                    running.stats.clone(),
+                    running.audio.clone(),
+                    running.transcribe.clone(),
+                )
             }
-            None => (Arc::new(CameraStats::default()), Arc::default()),
+            None => (
+                Arc::new(CameraStats::default()),
+                Arc::default(),
+                Arc::default(),
+            ),
         };
 
         *lock(&audio) = config.audio.clone();
+        transcribe.store(config.transcription, Ordering::Relaxed);
         let stop = Arc::new(AtomicBool::new(false));
         let threads = if config.enabled {
-            self.start(name, &config, &stats, &stop, &audio)
+            self.start(name, &config, &stats, &stop, &audio, &transcribe)
         } else {
             info!("{name} is disabled");
             Vec::new()
@@ -105,6 +120,7 @@ impl Cameras {
                 threads,
                 stats,
                 audio,
+                transcribe,
             },
         );
     }
@@ -149,6 +165,7 @@ impl Cameras {
         stats: &Arc<CameraStats>,
         stop: &Arc<AtomicBool>,
         audio: &Arc<Mutex<Option<AudioConfig>>>,
+        transcribe: &Arc<AtomicBool>,
     ) -> Vec<JoinHandle<()>> {
         let mut threads = Vec::new();
 
@@ -214,8 +231,8 @@ impl Cameras {
         {
             let output = AudioOutput {
                 camera: name.to_string(),
-                socket: audio::socket_path(&self.cache_dir, name),
                 settings: audio.clone(),
+                transcribe: transcribe.clone(),
                 detector: self.audio.clone(),
             };
             let (stats, stop) = (stats.clone(), stop.clone());

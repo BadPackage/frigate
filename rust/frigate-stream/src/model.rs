@@ -110,29 +110,25 @@ pub fn init_runtime(library: &Path) -> Result<Environment, String> {
         .map_err(|e| format!("failed to start ONNX Runtime: {e}"))
 }
 
-/// The classifier sessions, created as cameras need them.
-pub struct Models {
+/// The process's ONNX Runtime, loaded the first time something needs it:
+/// audio detection or live transcription, which share one environment.
+pub struct Runtime {
     library: Option<PathBuf>,
-    path: PathBuf,
     env: OnceLock<Result<Environment, String>>,
-    sessions: Mutex<HashMap<usize, Arc<Mutex<Model>>>>,
 }
 
-impl Models {
-    pub fn new(library: Option<PathBuf>, path: PathBuf) -> Self {
+impl Runtime {
+    pub fn new(library: Option<PathBuf>) -> Self {
         Self {
             library,
-            path,
             env: OnceLock::new(),
-            sessions: Mutex::new(HashMap::new()),
         }
     }
 
-    /// The session for a thread count, loading the runtime and the model the
-    /// first time.
-    pub fn get(&self, threads: usize) -> Result<Arc<Mutex<Model>>, String> {
-        let env = self
-            .env
+    /// The environment, loading the library the first time. A failure is
+    /// kept: the library won't appear while the process runs.
+    pub fn environment(&self) -> Result<&Environment, String> {
+        self.env
             .get_or_init(|| {
                 let library = self
                     .library
@@ -141,7 +137,30 @@ impl Models {
                 init_runtime(&library)
             })
             .as_ref()
-            .map_err(Clone::clone)?;
+            .map_err(Clone::clone)
+    }
+}
+
+/// The classifier sessions, created as cameras need them.
+pub struct Models {
+    runtime: Arc<Runtime>,
+    path: PathBuf,
+    sessions: Mutex<HashMap<usize, Arc<Mutex<Model>>>>,
+}
+
+impl Models {
+    pub fn new(runtime: Arc<Runtime>, path: PathBuf) -> Self {
+        Self {
+            runtime,
+            path,
+            sessions: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// The session for a thread count, loading the runtime and the model the
+    /// first time.
+    pub fn get(&self, threads: usize) -> Result<Arc<Mutex<Model>>, String> {
+        let env = self.runtime.environment()?;
         let mut sessions = lock(&self.sessions);
 
         if let Some(model) = sessions.get(&threads) {

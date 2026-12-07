@@ -1,19 +1,16 @@
-//! A camera's audio: decoded once to 16 kHz mono 16-bit PCM, classified for
-//! Frigate's audio detection, and written to whoever connects to the
-//! camera's audio socket (live transcription), as ffmpeg's
-//! `-f s16le -ar 16000 -ac 1` produced it.
+//! A camera's audio: decoded once to 16 kHz mono 16-bit PCM, as ffmpeg's
+//! `-f s16le -ar 16000 -ac 1` produced it, classified for Frigate's audio
+//! detection and handed to live transcription (see [`crate::transcribe`]).
 //!
 //! Detection takes the place of Frigate's Python audio process and reports
 //! the same messages to the main process: the levels and the status on the
 //! camera's MQTT topics, detections to recording and review, and activity
 //! that starts and ends audio events.
 //!
-//! The stream is only read while audio detection is on or someone listens.
+//! The stream is only read while audio detection is on, which live
+//! transcription needs as well.
 
 use std::collections::BTreeMap;
-use std::io::{ErrorKind, Write};
-use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -26,8 +23,9 @@ use crate::config::{AudioConfig, AudioModelConfig, IpcConfig};
 use crate::hub::{RecvError, Stream, Subscription, lock};
 use crate::ipc::Ipc;
 use crate::media::Kind;
-use crate::model::{Model, Models};
+use crate::model::{Model, Models, Runtime};
 use crate::stats::CameraStats;
+use crate::transcribe::{Feeder, Transcription, TranscriptionConfig};
 use crate::{debug, error, warning};
 
 pub const SAMPLE_RATE: u32 = 16000;
@@ -41,29 +39,42 @@ const DETECTION_TOPIC: &str = "detection/audio";
 /// Python detector's read timeout had it.
 const OFFLINE_AFTER: Duration = Duration::from_millis(5 * 975);
 
-pub fn socket_path(cache_dir: &Path, camera: &str) -> PathBuf {
-    cache_dir.join(format!("audio_{camera}.sock"))
-}
-
 /// What every camera's audio detection shares: the way to the main process,
-/// the classifier and the model's labels.
+/// the classifier, the model's labels and live transcription.
 pub struct AudioDetector {
-    ipc: Ipc,
+    ipc: Arc<Ipc>,
     models: Models,
     labels: Vec<String>,
+    pub transcription: Arc<Transcription>,
 }
 
 impl AudioDetector {
-    pub fn new(ipc: &IpcConfig, model: &AudioModelConfig) -> Self {
+    pub fn new(
+        ipc: &IpcConfig,
+        model: &AudioModelConfig,
+        transcription: Option<TranscriptionConfig>,
+    ) -> Self {
         let labels = classify::load_labels(&model.labelmap).unwrap_or_else(|e| {
             warning!("{e}; audio labels will be unknown");
             classify::parse_labels("")
         });
+        let ipc = Arc::new(Ipc::start(ipc));
+        // one ONNX Runtime environment for the classifier and transcription
+        let runtime = Arc::new(Runtime::new(model.onnxruntime.clone()));
+        let publisher = ipc.clone();
+        let transcription = Transcription::new(
+            runtime.clone(),
+            Arc::new(move |camera: &str, text: &str| {
+                publisher.request(format!("{camera}/audio/transcription"), json!(text));
+            }),
+            transcription,
+        );
 
         Self {
-            ipc: Ipc::start(ipc),
-            models: Models::new(model.onnxruntime.clone(), model.model.clone()),
+            ipc,
+            models: Models::new(runtime, model.model.clone()),
             labels,
+            transcription: Arc::new(transcription),
         }
     }
 
@@ -83,46 +94,31 @@ impl AudioDetector {
 
 pub struct AudioOutput {
     pub camera: String,
-    pub socket: PathBuf,
     /// The camera's audio detection settings, which change while it runs.
     pub settings: Arc<Mutex<Option<AudioConfig>>>,
+    /// The camera's live transcription flag, which changes while it runs.
+    pub transcribe: Arc<AtomicBool>,
     pub detector: Arc<AudioDetector>,
 }
 
 impl AudioOutput {
     pub fn run(&self, stream: Arc<Stream>, stats: &CameraStats, stop: &AtomicBool) {
-        let _ = std::fs::remove_file(&self.socket);
-        let listener = match UnixListener::bind(&self.socket) {
-            Ok(listener) => listener,
-            Err(e) => {
-                warning!(
-                    "{}: can't listen on {}: {e}",
-                    self.camera,
-                    self.socket.display()
-                );
-                return;
-            }
-        };
-        let _ = listener.set_nonblocking(true);
-        let mut listeners: Vec<UnixStream> = Vec::new();
         let mut sub: Option<Subscription> = None;
         let mut decoder: Option<(AudioDecoder, u64)> = None;
         let mut samples: Vec<i16> = Vec::new();
         let mut detection: Option<Detection> = None;
+        // dropped when the camera stops, which ends its transcription
+        let mut feeder = Feeder::new(&self.camera, self.detector.transcription.clone());
 
         while !stop.load(Ordering::Relaxed) {
-            while let Ok((client, _)) = listener.accept() {
-                // blocking writes with a timeout: a stuck reader is dropped
-                let _ = client.set_nonblocking(false);
-                let _ = client.set_write_timeout(Some(Duration::from_secs(2)));
-                listeners.push(client);
-            }
-
-            stats
-                .audio_listeners
-                .store(listeners.len() as u64, Ordering::Relaxed);
-
             let settings = lock(&self.settings).clone().filter(|s| s.enabled);
+
+            // transcription follows audio detection, as it did in Python
+            feeder.set(
+                settings.is_some() && self.transcribe.load(Ordering::Relaxed),
+                settings.as_ref().map_or(0.0, |s| s.min_volume),
+            );
+            stats.transcribing.store(feeder.active(), Ordering::Relaxed);
 
             match (&detection, &settings) {
                 (Some(_), None) => {
@@ -134,7 +130,7 @@ impl AudioOutput {
                 _ => {}
             }
 
-            if listeners.is_empty() && detection.is_none() {
+            if detection.is_none() {
                 sub = None;
                 decoder = None;
                 std::thread::sleep(Duration::from_millis(250));
@@ -204,21 +200,12 @@ impl AudioOutput {
                 continue;
             }
 
-            if !listeners.is_empty() {
-                let bytes: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
-                listeners.retain_mut(|client| match client.write_all(&bytes) {
-                    Ok(()) => true,
-                    Err(e) if e.kind() == ErrorKind::Interrupted => true,
-                    Err(_) => false,
-                });
-            }
-
             if let (Some(detection), Some(settings)) = (&mut detection, &settings) {
-                detection.push(&samples, settings, &self.detector, stats);
+                detection.push(&samples, settings, &self.detector, stats, &mut feeder);
             }
         }
 
-        let _ = std::fs::remove_file(&self.socket);
+        stats.transcribing.store(false, Ordering::Relaxed);
     }
 }
 
@@ -273,6 +260,7 @@ impl Detection {
         settings: &AudioConfig,
         detector: &AudioDetector,
         stats: &CameraStats,
+        feeder: &mut Feeder,
     ) {
         if samples.is_empty() {
             return;
@@ -285,6 +273,7 @@ impl Detection {
 
         while self.chunk.len() >= CHUNK_SAMPLES {
             let chunk: Vec<i16> = self.chunk.drain(..CHUNK_SAMPLES).collect();
+            feeder.push(&chunk);
             self.process(&chunk, settings, detector, stats);
         }
     }

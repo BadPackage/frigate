@@ -108,12 +108,16 @@ fn run() -> Result<(), String> {
         }
     });
 
-    let audio = Arc::new(AudioDetector::new(&config.ipc, &config.audio));
+    let audio = Arc::new(AudioDetector::new(
+        &config.ipc,
+        &config.audio,
+        config.transcription.clone(),
+    ));
     let cameras = Arc::new(Cameras::new(
         hub.clone(),
         config.shm_dir.clone(),
         config.cache_dir.clone(),
-        audio,
+        audio.clone(),
     ));
 
     for (name, camera) in &config.cameras {
@@ -163,6 +167,7 @@ fn run() -> Result<(), String> {
                 log::set_debug(enabled);
                 quiet_ffmpeg(enabled);
             }
+            Ok(Command::Transcription { config }) => audio.transcription.set_config(config),
             Err(e) => warning!("Ignoring an invalid command: {e}"),
         }
     }

@@ -80,7 +80,8 @@ pub struct CameraStats {
     pub hardware_decoding: AtomicBool,
     pub record_main: RecordStats,
     pub record_sub: RecordStats,
-    pub audio_listeners: AtomicU64,
+    /// Live transcription is on.
+    pub transcribing: AtomicBool,
     /// Levels of the last audio chunk detection looked at.
     pub audio_rms: AtomicF64,
     pub audio_dbfs: AtomicF64,
@@ -113,7 +114,7 @@ pub struct CameraSnapshot {
     pub detect_online: bool,
     pub hardware_decoding: bool,
     pub record: RecordPair,
-    pub audio_listeners: u64,
+    pub transcribing: bool,
     pub audio_rms: f64,
     #[serde(rename = "audio_dBFS")]
     pub audio_dbfs: f64,
@@ -137,7 +138,7 @@ impl CameraStats {
                 main: self.record_main.snapshot(),
                 sub: self.record_sub.snapshot(),
             },
-            audio_listeners: self.audio_listeners.load(Ordering::Relaxed),
+            transcribing: self.transcribing.load(Ordering::Relaxed),
             audio_rms: self.audio_rms.get(),
             audio_dbfs: self.audio_dbfs.get(),
         }
