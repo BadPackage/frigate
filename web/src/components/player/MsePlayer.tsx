@@ -32,6 +32,47 @@ type MSEPlayerProps = {
   onHealthSample?: (sample: LiveHealthSample) => void;
 };
 
+const RECONNECT_TIMEOUT = 10000;
+const BUFFERING_COOLDOWN_TIMEOUT = 5000;
+const MAX_BUFFER_ENTRIES = 10;
+const INITIAL_SEEK_WINDOW_MS = 2000;
+const LIVE_TARGET_BUFFER = 1.0;
+const LIVE_CATCHUP_THRESHOLD = 1.5;
+const MAX_ADAPTIVE_THRESHOLD = 2.0;
+const JUMP_TO_LIVE_THRESHOLD = 5.0;
+const SAFARI_JUMP_THRESHOLD = 2.5;
+const MAX_BUFFER_STALL_SECONDS = 10;
+const BUFFER_CHECK_INTERVAL_MS = 1000;
+
+function getBufferedTime(video: HTMLVideoElement | null): number {
+  if (!video || video.buffered.length === 0) return 0;
+  return video.buffered.end(video.buffered.length - 1) - video.currentTime;
+}
+
+function calculateAdaptivePlaybackRate(
+  bufferTime: number,
+  bufferThreshold: number,
+  currentRate: number,
+): number {
+  const effectiveThreshold = Math.min(
+    Math.max(LIVE_CATCHUP_THRESHOLD, bufferThreshold),
+    MAX_ADAPTIVE_THRESHOLD,
+  );
+  // Hysteresis: once catching up, ease back down near the live target before
+  // returning to 1.0x to avoid oscillating around the trigger point.
+  const activeThreshold =
+    currentRate > 1 ? LIVE_TARGET_BUFFER : effectiveThreshold;
+
+  if (bufferTime <= activeThreshold) {
+    return 1;
+  }
+
+  const excess = bufferTime - LIVE_TARGET_BUFFER;
+  const rate = 1 + Math.min(0.5, Math.max(0.05, excess * 0.1));
+  // Quantize to 0.05 steps so the audio resampler is not reconfigured every tick.
+  return Math.round(rate * 20) / 20;
+}
+
 function MSEPlayer({
   camera,
   className,
@@ -47,9 +88,6 @@ function MSEPlayer({
   onError,
   onHealthSample,
 }: MSEPlayerProps) {
-  const RECONNECT_TIMEOUT: number = 10000;
-  const BUFFERING_COOLDOWN_TIMEOUT: number = 5000;
-
   const CODECS: string[] = [
     "avc1.640029", // H.264 high 4.1 (Chromecast 1st and 2nd Gen)
     "avc1.64002A", // H.264 high 4.2 (Chromecast 3rd Gen)
@@ -64,8 +102,9 @@ function MSEPlayer({
   const visibilityCheck: boolean = !pip;
   const [isPlaying, setIsPlaying] = useState(false);
   const lastJumpTimeRef = useRef(0);
+  const initialSeekDoneRef = useRef(false);
+  const connectTimeRef = useRef(0);
 
-  const MAX_BUFFER_ENTRIES = 10; // Size of the rolling window  of buffered times
   const bufferTimes = useRef<number[]>([]);
   const bufferIndex = useRef(0);
 
@@ -205,6 +244,13 @@ function MSEPlayer({
     }
 
     setIsPlaying(false);
+    initialSeekDoneRef.current = false;
+    bufferTimes.current = [];
+    bufferIndex.current = 0;
+
+    if (videoRef.current && videoRef.current.playbackRate !== 1) {
+      videoRef.current.playbackRate = 1;
+    }
 
     if (wsRef.current) {
       const ws = wsRef.current;
@@ -272,8 +318,12 @@ function MSEPlayer({
     ondataRef.current = null;
     onmessageRef.current = {};
 
-    // Reset the MSE response flag for this new connection
+    // Reset the MSE response flag and startup seek state for this new connection
     mseResponseReceivedRef.current = false;
+    initialSeekDoneRef.current = false;
+    connectTimeRef.current = Date.now();
+    bufferTimes.current = [];
+    bufferIndex.current = 0;
 
     // Create a fresh MediaSource for this connection to avoid stale sourceopen events
     // from previous connections interfering with this one
@@ -381,6 +431,48 @@ function MSEPlayer({
     });
   };
 
+  const seekNearLive = useCallback(
+    (video: HTMLVideoElement, offset: number) => {
+      const buffered = video.buffered;
+      if (buffered.length === 0) return false;
+
+      const lastRange = buffered.length - 1;
+      const rangeStart = buffered.start(lastRange);
+      const liveEdge = buffered.end(lastRange);
+      const target = Math.max(rangeStart, liveEdge - offset);
+
+      if (target > video.currentTime + 0.1) {
+        video.currentTime = target;
+        lastJumpTimeRef.current = Date.now();
+        return true;
+      }
+
+      return false;
+    },
+    [],
+  );
+
+  const tryInitialLiveSeek = useCallback(() => {
+    if (initialSeekDoneRef.current || !videoRef.current) return;
+
+    const video = videoRef.current;
+    if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
+
+    const bufferTime = getBufferedTime(video);
+    const trigger = isSafari || isIOS ? 1.5 : 1.0;
+    const offset = isSafari || isIOS ? 0.75 : 0.5;
+
+    if (bufferTime > trigger) {
+      if (seekNearLive(video, offset)) {
+        initialSeekDoneRef.current = true;
+        bufferTimes.current = [];
+        bufferIndex.current = 0;
+      }
+    } else if (Date.now() - connectTimeRef.current > INITIAL_SEEK_WINDOW_MS) {
+      initialSeekDoneRef.current = true;
+    }
+  }, [seekNearLive]);
+
   const onMse = () => {
     if ("ManagedMediaSource" in window) {
       // safari
@@ -485,6 +577,7 @@ function MSEPlayer({
           }
 
           appendingRef.current = false;
+          tryInitialLiveSeek();
 
           if (sb.buffered && sb.buffered.length) {
             const end = sb.buffered.end(sb.buffered.length - 1) - 15;
@@ -535,57 +628,20 @@ function MSEPlayer({
     };
   };
 
-  const getBufferedTime = (video: HTMLVideoElement | null) => {
-    if (!video || video.buffered.length === 0) return 0;
-    return video.buffered.end(video.buffered.length - 1) - video.currentTime;
-  };
-
-  const jumpToLive = () => {
-    if (!videoRef.current) return;
-
-    const buffered = videoRef.current.buffered;
-    if (buffered.length > 0) {
-      const liveEdge = buffered.end(buffered.length - 1);
-      // Jump to the live edge
-      videoRef.current.currentTime = liveEdge - 0.75;
-      lastJumpTimeRef.current = Date.now();
-    }
-  };
-
-  const calculateAdaptiveBufferThreshold = () => {
+  const calculateAdaptiveBufferThreshold = useCallback(() => {
     const filledEntries = bufferTimes.current.length;
     const sum = bufferTimes.current.reduce((a, b) => a + b, 0);
     const averageBufferTime = filledEntries ? sum / filledEntries : 0;
     return averageBufferTime * (isSafari || isIOS ? 3 : 1.5);
-  };
+  }, []);
 
-  const calculateAdaptivePlaybackRate = (
-    bufferTime: number,
-    bufferThreshold: number,
-  ) => {
-    const alpha = 0.2; // aggressiveness of playback rate increase
-    const beta = 0.5; // steepness of exponential growth
+  const checkLiveBuffer = useCallback(() => {
+    const video = videoRef.current;
+    if (!video || video.buffered.length === 0) return;
 
-    // don't adjust playback rate if we're close enough to live
-    // or if we just started streaming
-    if (
-      ((bufferTime <= bufferThreshold && bufferThreshold < 3) ||
-        bufferTime < 3) &&
-      bufferTimes.current.length <= MAX_BUFFER_ENTRIES
-    ) {
-      return 1;
-    }
-    const rate = 1 + alpha * Math.exp(beta * bufferTime - bufferThreshold);
-    return Math.min(rate, 2);
-  };
+    const bufferTime = getBufferedTime(video);
 
-  const onProgress = useCallback(() => {
-    const bufferTime = getBufferedTime(videoRef.current);
-
-    if (
-      videoRef.current &&
-      (videoRef.current.playbackRate === 1 || bufferTime < 3)
-    ) {
+    if (video.playbackRate === 1 && bufferTime < MAX_ADAPTIVE_THRESHOLD) {
       if (bufferTimes.current.length < MAX_BUFFER_ENTRIES) {
         bufferTimes.current.push(bufferTime);
       } else {
@@ -593,8 +649,6 @@ function MSEPlayer({
         bufferIndex.current = (bufferIndex.current + 1) % MAX_BUFFER_ENTRIES;
       }
     }
-
-    const bufferThreshold = calculateAdaptiveBufferThreshold();
 
     // if we have > 3 seconds of buffered data and we're still not playing,
     // something might be wrong - maybe codec issue, no audio, etc
@@ -605,42 +659,88 @@ function MSEPlayer({
       onPlaying?.();
     }
 
+    if (!isPlaying || !playbackEnabled) {
+      return;
+    }
+
     // if we have more than 10 seconds of buffer, something's wrong so error out
-    if (
-      isPlaying &&
-      playbackEnabled &&
-      (bufferThreshold > 10 || bufferTime > 10)
-    ) {
+    if (bufferTime > MAX_BUFFER_STALL_SECONDS) {
       onDisconnect();
       handleError(
         "stalled",
         "Buffer time (10 seconds) exceeded, browser may not be playing media correctly.",
       );
+      return;
     }
 
-    const playbackRate = calculateAdaptivePlaybackRate(
-      bufferTime,
-      bufferThreshold,
-    );
-
-    // if we're above our rolling average threshold or have > 3 seconds of
-    // buffered data and we're playing, we may have drifted from actual live
-    // time
-    if (videoRef.current && isPlaying && playbackEnabled) {
+    if (isSafari || isIOS) {
       if (
-        (isSafari || isIOS) &&
-        bufferTime > 3 &&
+        bufferTime > SAFARI_JUMP_THRESHOLD &&
         Date.now() - lastJumpTimeRef.current > BUFFERING_COOLDOWN_TIMEOUT
       ) {
         // Jump to live on Safari/iOS due to a change of playback rate causing re-buffering
-        jumpToLive();
-      } else {
-        // increase/decrease playback rate to compensate - non Safari/iOS only
-        if (videoRef.current.playbackRate !== playbackRate) {
-          videoRef.current.playbackRate = playbackRate;
+        seekNearLive(video, 0.75);
+      }
+      return;
+    }
+
+    if (
+      bufferTime > JUMP_TO_LIVE_THRESHOLD &&
+      Date.now() - lastJumpTimeRef.current > BUFFERING_COOLDOWN_TIMEOUT
+    ) {
+      if (seekNearLive(video, 0.5)) {
+        if (video.playbackRate !== 1) {
+          video.playbackRate = 1;
         }
+        bufferTimes.current = [];
+        bufferIndex.current = 0;
+        return;
       }
     }
+
+    const bufferThreshold = calculateAdaptiveBufferThreshold();
+    const playbackRate = calculateAdaptivePlaybackRate(
+      bufferTime,
+      bufferThreshold,
+      video.playbackRate,
+    );
+
+    if (video.playbackRate !== playbackRate) {
+      video.playbackRate = playbackRate;
+    }
+  }, [
+    calculateAdaptiveBufferThreshold,
+    handleError,
+    isPlaying,
+    onDisconnect,
+    onPlaying,
+    playbackEnabled,
+    seekNearLive,
+  ]);
+
+  const checkLiveBufferRef = useRef(checkLiveBuffer);
+  useEffect(() => {
+    checkLiveBufferRef.current = checkLiveBuffer;
+  }, [checkLiveBuffer]);
+
+  // Periodically check live buffer lag because MSE does not fire progress
+  // events consistently across browsers.
+  useEffect(() => {
+    if (!isPlaying || !playbackEnabled) {
+      return;
+    }
+
+    const interval = setInterval(() => {
+      checkLiveBufferRef.current();
+    }, BUFFER_CHECK_INTERVAL_MS);
+
+    return () => {
+      clearInterval(interval);
+    };
+  }, [isPlaying, playbackEnabled]);
+
+  const onProgress = useCallback(() => {
+    checkLiveBuffer();
 
     if (onError != undefined) {
       if (videoRef.current?.paused) {
@@ -652,6 +752,7 @@ function MSEPlayer({
         setBufferTimeout(undefined);
       }
 
+      const bufferTime = getBufferedTime(videoRef.current);
       const timeoutDuration =
         bufferTime == 0
           ? (fallbackTimeout ?? 3) * 2 * 1000
@@ -674,12 +775,10 @@ function MSEPlayer({
     }
   }, [
     bufferTimeout,
-    isPlaying,
+    checkLiveBuffer,
     onDisconnect,
     handleError,
     onError,
-    onPlaying,
-    playbackEnabled,
     fallbackTimeout,
   ]);
 
@@ -876,6 +975,7 @@ function MSEPlayer({
         onPlaying?.();
         setIsPlaying(true);
         lastJumpTimeRef.current = Date.now();
+        tryInitialLiveSeek();
       }}
       muted={!audioEnabled}
       onPause={handlePause}

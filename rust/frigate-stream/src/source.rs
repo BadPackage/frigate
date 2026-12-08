@@ -4,10 +4,9 @@
 //! ffmpeg child that publishes RTSP back to this server, as go2rtc's
 //! `ffmpeg:` and `exec:` sources do.
 
-use std::num::NonZeroU32;
 use std::process::Stdio;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use futures::StreamExt;
 use retina::client::{
@@ -25,6 +24,7 @@ use crate::config::Hwaccel;
 use crate::hub::{Context, Stream, lock};
 use crate::media::{Codec, Frame, Kind, Track, Tracks, unix_now};
 use crate::rtsp::{PUBLISH_PREFIX, Publish};
+use crate::timeline::PtsSanitizer;
 use crate::{debug, info, warning};
 
 /// How long a source may take to connect and send its first frame.
@@ -369,11 +369,7 @@ async fn read_rtsp(
     }
 
     let playing = session
-        .play(
-            PlayOptions::default()
-                .initial_timestamp(InitialTimestampPolicy::Permissive)
-                .enforce_timestamps_with_max_jump_secs(NonZeroU32::new(10).expect("non-zero")),
-        )
+        .play(PlayOptions::default().initial_timestamp(InitialTimestampPolicy::Permissive))
         .await
         .map_err(|e| e.to_string())?;
     let mut demuxed = playing.demuxed().map_err(|e| e.to_string())?;
@@ -382,6 +378,8 @@ async fn read_rtsp(
     let mut timeout = CONNECT_TIMEOUT;
     let mut conversion: Option<AudioConversion> = None;
     let mut audio_dropped = false;
+    let mut video_pts: Option<PtsSanitizer> = None;
+    let mut audio_pts: Option<PtsSanitizer> = None;
 
     loop {
         let item = match tokio::time::timeout(timeout, demuxed.next()).await {
@@ -391,20 +389,31 @@ async fn read_rtsp(
             Ok(Some(Ok(item))) => item,
         };
 
-        let (kind, pts, key, new_parameters, data) = match item {
+        let (kind, raw_pts, clock_rate, key, new_parameters, data) = match item {
             CodecItem::VideoFrame(frame) => {
-                let pts = frame.timestamp().elapsed();
+                let ts = frame.timestamp();
                 let key = frame.is_random_access_point();
                 let new_parameters = frame.has_new_parameters();
-                (Kind::Video, pts, key, new_parameters, frame.into_data())
+                (
+                    Kind::Video,
+                    ts.elapsed(),
+                    ts.clock_rate().get(),
+                    key,
+                    new_parameters,
+                    frame.into_data(),
+                )
             }
-            CodecItem::AudioFrame(frame) => (
-                Kind::Audio,
-                frame.timestamp().elapsed(),
-                true,
-                false,
-                frame.data().to_vec(),
-            ),
+            CodecItem::AudioFrame(frame) => {
+                let ts = frame.timestamp();
+                (
+                    Kind::Audio,
+                    ts.elapsed(),
+                    ts.clock_rate().get(),
+                    true,
+                    false,
+                    frame.data().to_vec(),
+                )
+            }
             _ => continue,
         };
 
@@ -488,7 +497,17 @@ async fn read_rtsp(
 
         let tracks = tracks.clone().expect("set above");
 
-        if kind == Kind::Audio && (audio_dropped || conversion.is_some()) {
+        if kind == Kind::Audio && audio_dropped {
+            continue;
+        }
+
+        let sanitizer = match kind {
+            Kind::Video => video_pts.get_or_insert_with(|| PtsSanitizer::new(clock_rate)),
+            Kind::Audio => audio_pts.get_or_insert_with(|| PtsSanitizer::new(clock_rate)),
+        };
+        let pts = sanitizer.sanitize(raw_pts, Instant::now());
+
+        if kind == Kind::Audio && conversion.is_some() {
             let Some(conversion) = &mut conversion else {
                 continue;
             };
@@ -686,9 +705,19 @@ pub fn ffmpeg_command(ctx: &Context, source: &FfmpegSource) -> Result<Vec<String
             Some("pcmu") => &["-c:a", "pcm_mulaw", "-ar:a", "8000", "-ac:a", "1"],
             Some(other) => return Err(format!("ffmpeg sources can't encode audio as {other}")),
         };
+        let has_audio_filter = source
+            .raw
+            .iter()
+            .any(|a| matches!(a.as_str(), "-af" | "-filter:a" | "-filter_complex"));
+        if source.audio.is_some() && !has_audio_filter {
+            args.extend(["-af", "aresample=async=1"].map(String::from));
+        }
         args.extend(encoder.iter().map(|s| s.to_string()));
     }
 
+    // Cap muxer interleaving wait at 100 ms (0 means unlimited in FFmpeg, and
+    // the 10 s default buffers video when a camera's audio clock drifts).
+    args.extend(["-max_interleave_delta", "100000"].map(String::from));
     args.extend(source.raw.iter().cloned());
     args.extend(["-f", "rtsp", "-rtsp_transport", "tcp", "{output}"].map(String::from));
     args.insert(0, ctx.ffmpeg_path.clone());
@@ -903,5 +932,78 @@ mod tests {
             split_command(r#"ffmpeg -i "/tmp/a b" -f rtsp {output}"#),
             vec!["ffmpeg", "-i", "/tmp/a b", "-f", "rtsp", "{output}"]
         );
+    }
+
+    fn test_ctx() -> Context {
+        Context::new(
+            tokio::runtime::Handle::current(),
+            "ffmpeg".into(),
+            Hwaccel::None,
+            Some(8554),
+            None,
+            Duration::from_secs(1),
+        )
+    }
+
+    #[tokio::test]
+    async fn ffmpeg_command_caps_interleave_delta_and_resamples_encoded_audio() {
+        let ctx = test_ctx();
+        let Source::Ffmpeg(source) =
+            parse("ffmpeg:rtsp://cam:554/h265Preview_01_main#video=copy#audio=aac")
+        else {
+            panic!("not ffmpeg");
+        };
+
+        let args = ffmpeg_command(&ctx, &source).unwrap();
+        let input_pos = args.iter().position(|a| a == "-i").unwrap();
+        let interleave_pos = args
+            .iter()
+            .position(|a| a == "-max_interleave_delta")
+            .unwrap();
+        let output_pos = args.iter().position(|a| a == "{output}").unwrap();
+
+        assert!(interleave_pos > input_pos && interleave_pos < output_pos);
+        assert_eq!(args[interleave_pos + 1], "100000");
+
+        let af_pos = args.iter().position(|a| a == "-af").unwrap();
+        assert_eq!(args[af_pos + 1], "aresample=async=1");
+    }
+
+    #[tokio::test]
+    async fn ffmpeg_command_omits_audio_filter_for_copy_drop_or_raw_filter() {
+        let ctx = test_ctx();
+
+        for spec in [
+            "ffmpeg:rtsp://cam/main#video=copy#audio=copy",
+            "ffmpeg:rtsp://cam/main#video=h264",
+            "rtsps://cam/main",
+        ] {
+            let Source::Ffmpeg(source) = parse(spec) else {
+                panic!("not ffmpeg: {spec}");
+            };
+            let args = ffmpeg_command(&ctx, &source).unwrap();
+
+            assert!(
+                !args.iter().any(|a| a == "-af"),
+                "unexpected -af for {spec}: {args:?}"
+            );
+            assert!(
+                args.windows(2)
+                    .any(|w| w == ["-max_interleave_delta", "100000"]),
+                "missing -max_interleave_delta for {spec}: {args:?}"
+            );
+        }
+
+        // User-supplied raw audio filter is preserved without duplicating -af
+        let Source::Ffmpeg(source) =
+            parse("ffmpeg:rtsp://cam/main#video=copy#audio=aac#raw=-af volume=2.0")
+        else {
+            panic!("not ffmpeg");
+        };
+        let args = ffmpeg_command(&ctx, &source).unwrap();
+        let af_flags: Vec<_> = args.iter().filter(|a| a.as_str() == "-af").collect();
+        assert_eq!(af_flags.len(), 1);
+        let af_pos = args.iter().position(|a| a == "-af").unwrap();
+        assert_eq!(args[af_pos + 1], "volume=2.0");
     }
 }

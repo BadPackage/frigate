@@ -12,14 +12,21 @@ use retina::codec::{AudioParameters, Depacketizer, ParametersRef};
 use crate::av::{AudioDecoder, AudioEncoder};
 use crate::media::{Codec, Track};
 
+/// Drift between incoming source PTS and the encoder's sample-counted clock
+/// allowed before re-anchoring, in milliseconds. Keeps output PTS contiguous
+/// through normal RTP jitter while preventing unbounded A/V divergence.
+const MAX_DRIFT_MS: i64 = 80;
+
 pub struct AudioConversion {
     decoder: AudioDecoder,
     encoder: AudioEncoder,
     /// The converted track.
     pub track: Track,
     source_rate: u32,
-    /// The first source frame's time on the converted clock.
+    /// Offset from the encoder's sample-counted clock to the output PTS clock.
     offset: Option<i64>,
+    /// Last emitted packet PTS, used to guarantee strict monotonicity.
+    last_pts: Option<i64>,
     samples: Vec<i16>,
 }
 
@@ -63,27 +70,78 @@ impl AudioConversion {
             },
             source_rate: track.clock_rate.max(1),
             offset: None,
+            last_pts: None,
             samples: Vec::new(),
         })
     }
 
-    /// Converts one source frame, returning the frames completed with their
-    /// pts on the converted track's clock.
-    pub fn convert(&mut self, pts: i64, data: &[u8]) -> Result<Vec<(i64, Vec<u8>)>, String> {
-        let rate = self.track.clock_rate as i64;
-        let offset = *self
-            .offset
-            .get_or_insert(pts * rate / self.source_rate as i64);
+    fn scale_pts(&self, pts: i64) -> i64 {
+        (i128::from(pts) * i128::from(self.track.clock_rate) / i128::from(self.source_rate)) as i64
+    }
 
+    fn max_drift(&self) -> i64 {
+        (i64::from(self.track.clock_rate) * MAX_DRIFT_MS / 1000).max(1)
+    }
+
+    /// Converts one source frame, returning the frames completed with their
+    /// pts anchored to the source clock on the converted track's clock rate.
+    pub fn convert(&mut self, pts: i64, data: &[u8]) -> Result<Vec<(i64, Vec<u8>)>, String> {
         self.samples.clear();
         self.decoder.decode(data, &mut self.samples)?;
 
-        Ok(self
-            .encoder
-            .encode(&self.samples)?
-            .into_iter()
-            .map(|(pts, packet)| (pts + offset, packet))
-            .collect())
+        if self.samples.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let in_pts = self.scale_pts(pts);
+        let pos = self.encoder.stream_position();
+        let mut offset = *self.offset.get_or_insert(in_pts - pos);
+        let mut drift = in_pts - (pos + offset);
+        let max_drift = self.max_drift();
+
+        if drift > max_drift {
+            // Source clock is ahead (forward clock skew or skipped/dropped
+            // input packets): re-anchor immediately; forward shifts preserve
+            // monotonicity.
+            offset += drift;
+            self.offset = Some(offset);
+            drift = 0;
+        }
+
+        let encoded = self.encoder.encode(&self.samples)?;
+        if encoded.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let min_step = (self.encoder.frame_size() as i64 / 2).max(1);
+        let mut out = Vec::with_capacity(encoded.len());
+
+        for (pkt_pts, packet) in encoded {
+            if drift < -max_drift {
+                // Source clock is behind (slow camera audio crystal): step the
+                // offset back gently across packets while keeping output PTS
+                // strictly increasing.
+                let candidate = pkt_pts + offset;
+                let headroom = match self.last_pts {
+                    Some(last) => (candidate - (last + min_step)).max(0),
+                    None => -drift,
+                };
+                let step = (-drift).min(headroom);
+                offset -= step;
+                drift += step;
+                self.offset = Some(offset);
+            }
+
+            let mapped = pkt_pts + offset;
+            let out_pts = match self.last_pts {
+                Some(last) if mapped <= last => last + 1,
+                _ => mapped,
+            };
+            self.last_pts = Some(out_pts);
+            out.push((out_pts, packet));
+        }
+
+        Ok(out)
     }
 }
 
@@ -197,5 +255,127 @@ mod tests {
 
         assert_eq!(conversion.track.clock_rate, 48000);
         assert_eq!(conversion.track.channels, 2);
+    }
+
+    #[test]
+    fn forward_clock_skew_does_not_accumulate_drift() {
+        let mut baseline = AudioConversion::new(&pcma(), Codec::Aac).unwrap();
+        let mut skewed = AudioConversion::new(&pcma(), Codec::Aac).unwrap();
+        let max_drift = skewed.max_drift();
+
+        // Source clock runs 5% fast (+8 samples per 160-sample packet): over
+        // 2000 packets (40 s), unanchored sample counting would drift by 2.0 s (16000 ticks).
+        let mut base_last_out = 0i64;
+        let mut last_out = None;
+        let mut base_in = 0i64;
+        let mut skewed_in = 0i64;
+        for i in 0..2000i64 {
+            base_in = i * 160;
+            skewed_in = i * 168;
+            for (pts, _) in baseline.convert(base_in, &[0xd5; 160]).unwrap() {
+                base_last_out = pts;
+            }
+            for (pts, _) in skewed.convert(skewed_in, &[0xd5; 160]).unwrap() {
+                if let Some(prev) = last_out {
+                    assert!(pts > prev, "pts went backward: {pts} <= {prev}");
+                }
+                last_out = Some(pts);
+            }
+        }
+
+        let base_lag = base_in - base_last_out;
+        let skewed_lag = skewed_in - last_out.expect("emitted packets");
+        let residual_drift = (skewed_lag - base_lag).abs();
+        assert!(
+            residual_drift <= max_drift,
+            "forward skew accumulated unbounded drift: residual={residual_drift}, max={max_drift}"
+        );
+    }
+
+    #[test]
+    fn backward_clock_skew_stays_monotonic_and_bounded() {
+        let mut baseline = AudioConversion::new(&pcma(), Codec::Aac).unwrap();
+        let mut skewed = AudioConversion::new(&pcma(), Codec::Aac).unwrap();
+        let max_drift = skewed.max_drift();
+
+        // Source clock runs 5% slow (-8 samples per 160-sample packet): over
+        // 2000 packets (40 s), unanchored sample counting would overshoot by 2.0 s (16000 ticks).
+        let mut base_last_out = 0i64;
+        let mut last_out = None;
+        let mut base_in = 0i64;
+        let mut skewed_in = 0i64;
+        for i in 0..2000i64 {
+            base_in = i * 160;
+            skewed_in = i * 152;
+            for (pts, _) in baseline.convert(base_in, &[0xd5; 160]).unwrap() {
+                base_last_out = pts;
+            }
+            for (pts, _) in skewed.convert(skewed_in, &[0xd5; 160]).unwrap() {
+                if let Some(prev) = last_out {
+                    assert!(pts > prev, "pts went backward: {pts} <= {prev}");
+                }
+                last_out = Some(pts);
+            }
+        }
+
+        let base_lag = base_in - base_last_out;
+        let skewed_lag = skewed_in - last_out.expect("emitted packets");
+        let residual_drift = (skewed_lag - base_lag).abs();
+        assert!(
+            residual_drift <= max_drift,
+            "backward skew accumulated unbounded drift: residual={residual_drift}, max={max_drift}"
+        );
+    }
+
+    #[test]
+    fn dropped_input_packets_reanchor_pts() {
+        let mut baseline = AudioConversion::new(&pcma(), Codec::Aac).unwrap();
+        let mut dropped = AudioConversion::new(&pcma(), Codec::Aac).unwrap();
+        let max_drift = dropped.max_drift();
+
+        let mut base_pts = Vec::new();
+        let mut drop_pts = Vec::new();
+        for i in 0..40i64 {
+            base_pts.extend(
+                baseline
+                    .convert(i * 160, &[0xd5; 160])
+                    .unwrap()
+                    .into_iter()
+                    .map(|(pts, _)| pts),
+            );
+            drop_pts.extend(
+                dropped
+                    .convert(i * 160, &[0xd5; 160])
+                    .unwrap()
+                    .into_iter()
+                    .map(|(pts, _)| pts),
+            );
+        }
+
+        // Simulate 2.0 s (16000 ticks at 8 kHz) of dropped/undecodable packets
+        let drop_ticks = 16_000i64;
+        for i in 40..80i64 {
+            base_pts.extend(
+                baseline
+                    .convert(i * 160, &[0xd5; 160])
+                    .unwrap()
+                    .into_iter()
+                    .map(|(pts, _)| pts),
+            );
+            drop_pts.extend(
+                dropped
+                    .convert(i * 160 + drop_ticks, &[0xd5; 160])
+                    .unwrap()
+                    .into_iter()
+                    .map(|(pts, _)| pts),
+            );
+        }
+
+        assert!(drop_pts.windows(2).all(|w| w[1] > w[0]));
+        let shift = *drop_pts.last().unwrap() - *base_pts.last().unwrap();
+        assert!(
+            (shift - drop_ticks).abs() <= max_drift,
+            "dropped packets did not reanchor PTS: shift={shift}, expected={drop_ticks}"
+        );
     }
 }

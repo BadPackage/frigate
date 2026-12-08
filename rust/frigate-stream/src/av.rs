@@ -585,6 +585,13 @@ impl AudioEncoder {
         self.frame_size
     }
 
+    /// Total samples per channel already sent to the encoder or waiting in the
+    /// pending buffer, on the encoder's internal sample-counted timeline.
+    pub fn stream_position(&self) -> i64 {
+        let pending_samples = self.pending.len() / self.channels.max(1) as usize;
+        self.next_pts + pending_samples as i64
+    }
+
     fn open(
         name: &CStr,
         rate: u32,

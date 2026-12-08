@@ -20,7 +20,7 @@ use str0m::{Candidate, Event, IceConnectionState, IceCreds, Input, Output, Rtc, 
 use tokio::net::UdpSocket;
 use tokio::sync::mpsc;
 
-use crate::av::{AudioDecoder, AudioEncoder};
+use crate::convert::AudioConversion;
 use crate::hub::{RecvError, Stream, Subscription, VIEWER_MAX_DELAY, lock};
 use crate::media::{Codec, Frame, Kind, to_annex_b};
 use crate::timeline::Timeline;
@@ -367,7 +367,7 @@ struct Peer {
     local_candidate: SocketAddr,
     timelines: HashMap<Kind, Timeline>,
     need_key: bool,
-    transcoder: Option<(AudioDecoder, AudioEncoder)>,
+    transcoder: Option<(u64, AudioConversion)>,
     /// Opus packets made from one AAC frame, written one per poll: str0m
     /// takes a single write between polls.
     pending_audio: VecDeque<(MediaTime, Vec<u8>)>,
@@ -481,12 +481,12 @@ impl Peer {
             return Ok(());
         }
 
-        let time = self
+        let timeline_pts = self
             .timelines
             .entry(frame.kind)
             .or_insert_with(|| Timeline::new(track.clock_rate))
-            .map(frame)
-            .max(0) as u64;
+            .map(frame);
+        let time = timeline_pts.max(0) as u64;
         let now = Instant::now();
 
         match (frame.kind, track.codec) {
@@ -512,25 +512,16 @@ impl Peer {
                     return Ok(());
                 }
 
-                if self.transcoder.is_none() {
-                    let extradata = track
-                        .audio
-                        .as_ref()
-                        .map(|a| a.extra_data().to_vec())
-                        .unwrap_or_default();
-                    match (
-                        AudioDecoder::new(
-                            Codec::Aac,
-                            &extradata,
-                            track.clock_rate,
-                            track.channels,
-                            48000,
-                            2,
-                        ),
-                        AudioEncoder::opus(2),
-                    ) {
-                        (Ok(decoder), Ok(encoder)) => self.transcoder = Some((decoder, encoder)),
-                        (Err(e), _) | (_, Err(e)) => {
+                let stale = self
+                    .transcoder
+                    .as_ref()
+                    .is_none_or(|(session, _)| *session != frame.tracks.session);
+                if stale {
+                    match AudioConversion::new(track, Codec::Opus) {
+                        Ok(conversion) => {
+                            self.transcoder = Some((frame.tracks.session, conversion));
+                        }
+                        Err(e) => {
                             warning!("Can't transcode {} audio for WebRTC: {e}", self.stream.name);
                             self.audio = None;
                             return Ok(());
@@ -538,18 +529,16 @@ impl Peer {
                     }
                 }
 
-                let (decoder, encoder) = self.transcoder.as_mut().expect("set above");
-                let mut samples = Vec::new();
+                let (_, transcoder) = self.transcoder.as_mut().expect("set above");
+                let packets = match transcode_aac_to_opus(transcoder, timeline_pts, &frame.data) {
+                    Ok(packets) => packets,
+                    Err(e) => {
+                        debug!("Skipped undecodable audio: {e}");
+                        return Ok(());
+                    }
+                };
 
-                if let Err(e) = decoder.decode(&frame.data, &mut samples) {
-                    debug!("Skipped undecodable audio: {e}");
-                    return Ok(());
-                }
-
-                for (pts, packet) in encoder.encode(&samples)? {
-                    let time = MediaTime::new(pts.max(0) as u64, Frequency::FORTY_EIGHT_KHZ);
-                    self.pending_audio.push_back((time, packet));
-                }
+                self.pending_audio.extend(packets);
             }
             (Kind::Audio, codec) => {
                 let Some((mid, pt, _)) = self.audio else {
@@ -585,6 +574,25 @@ impl Peer {
 
         Ok(())
     }
+}
+
+/// Transcodes one AAC frame to 48 kHz Opus packets anchored to `pts` on the
+/// source AAC track's clock.
+fn transcode_aac_to_opus(
+    transcoder: &mut AudioConversion,
+    pts: i64,
+    data: &[u8],
+) -> Result<Vec<(MediaTime, Vec<u8>)>, String> {
+    let packets = transcoder.convert(pts, data)?;
+    Ok(packets
+        .into_iter()
+        .map(|(pts, packet)| {
+            (
+                MediaTime::new(pts.max(0) as u64, Frequency::FORTY_EIGHT_KHZ),
+                packet,
+            )
+        })
+        .collect())
 }
 
 /// Where to send a packet from a socket bound to `local`: an IPv6 socket
@@ -703,7 +711,12 @@ async fn public_address(server: &str) -> Result<IpAddr, String> {
 
 #[cfg(test)]
 mod tests {
+    use std::num::NonZeroU16;
+
+    use retina::codec::{Depacketizer, ParametersRef};
+
     use super::*;
+    use crate::media::Track;
 
     #[test]
     fn stun_requests_name_the_local_ufrag() {
@@ -714,5 +727,58 @@ mod tests {
 
         assert_eq!(stun_username(&packet).as_deref(), Some("abcd"));
         assert_eq!(stun_username(&[0x80, 0x60, 0, 0]), None);
+    }
+
+    #[test]
+    fn aac_to_opus_transcoding_stays_anchored_across_gaps_and_skew() {
+        // Synthesize valid 8 kHz AAC packets via AudioConversion
+        let depacketizer =
+            Depacketizer::new("audio", "pcma", 8000, NonZeroU16::new(1), None).unwrap();
+        let Some(ParametersRef::Audio(params)) = depacketizer.parameters() else {
+            panic!("no parameters");
+        };
+        let pcma = Track {
+            codec: Codec::Pcma,
+            clock_rate: 8000,
+            channels: 1,
+            video: None,
+            audio: Some(params.clone()),
+        };
+        let mut aac_maker = AudioConversion::new(&pcma, Codec::Aac).unwrap();
+        let mut aac_packets = Vec::new();
+        for i in 0..160i64 {
+            aac_packets.extend(aac_maker.convert(i * 160, &[0xd5; 160]).unwrap());
+        }
+        assert!(aac_packets.len() >= 20);
+
+        let Ok(mut transcoder) = AudioConversion::new(&aac_maker.track, Codec::Opus) else {
+            // FFmpeg without libopus
+            return;
+        };
+
+        // Feed packets with a 1 s gap mid-stream plus +1% clock skew
+        let mut emitted = Vec::new();
+        let mut last_in_48k = 0i64;
+        for (idx, (_, data)) in aac_packets.iter().enumerate() {
+            let gap = if idx >= 10 { 8000 } else { 0 };
+            let in_pts_8k = idx as i64 * 1034 + gap;
+            last_in_48k = in_pts_8k * 6;
+            for (time, _) in transcode_aac_to_opus(&mut transcoder, in_pts_8k, data).unwrap() {
+                emitted.push(time.numer() as i64);
+            }
+        }
+
+        assert!(emitted.len() > 20, "emitted {} packets", emitted.len());
+        assert!(
+            emitted.windows(2).all(|w| w[1] > w[0]),
+            "Opus MediaTime was not strictly monotonic"
+        );
+        let final_pts = *emitted.last().unwrap();
+        // Output 48 kHz timestamp tracks incoming 1 s gap + skew closely
+        let drift_48k = (last_in_48k - final_pts).abs();
+        assert!(
+            drift_48k < 48_000 / 2,
+            "WebRTC AAC->Opus drifted by {drift_48k} ticks at 48 kHz"
+        );
     }
 }
