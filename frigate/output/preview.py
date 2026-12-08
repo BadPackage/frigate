@@ -71,6 +71,27 @@ def get_cache_image_name(camera: str, frame_time: float) -> str:
     )
 
 
+def is_complete_preview_frame(path: str) -> bool:
+    """Check that a cached WebP preview frame exists and was fully written.
+
+    A WebP file is a RIFF container whose header holds the payload size, so a
+    file cut short (or left empty) by a process stopped mid-write is shorter
+    than its header claims. ffmpeg fails the whole hourly preview on one such
+    frame, so they are skipped instead.
+    """
+    try:
+        with open(path, "rb") as frame:
+            header = frame.read(12)
+            size = os.fstat(frame.fileno()).st_size
+    except OSError:
+        return False
+
+    if len(header) < 12 or header[0:4] != b"RIFF" or header[8:12] != b"WEBP":
+        return False
+
+    return size >= int.from_bytes(header[4:8], "little") + 8
+
+
 def is_camera_preview_frame(file_name: str, camera: str) -> bool:
     """Check whether a cached preview frame file belongs to the camera."""
     # camera names may contain "-", so a prefix match would include "front-door"
@@ -135,11 +156,26 @@ class FFMpegConverter(threading.Thread):
     ):
         super().__init__(name=f"{config.name}_preview_converter")
         self.config = config
-        self.frame_times = frame_times
+        # every cached frame is removed afterwards, broken ones included
+        self.cached_frame_times = frame_times
+        self.frame_times = [
+            t
+            for t in frame_times
+            if is_complete_preview_frame(get_cache_image_name(config.name, t))  # type: ignore[arg-type]
+        ]
         self.requestor = requestor
+
+        skipped = len(frame_times) - len(self.frame_times)
+
+        if skipped:
+            logger.warning(
+                "Skipping %s incomplete preview frame(s) for %s", skipped, config.name
+            )
+
+        span = self.frame_times or frame_times
         self.path = os.path.join(
             CLIPS_DIR,
-            f"previews/{self.config.name}/{self.frame_times[0]}-{self.frame_times[-1]}.mp4",
+            f"previews/{self.config.name}/{span[0]}-{span[-1]}.mp4",
         )
 
         # write a PREVIEW at fps and 1 key frame per clip
@@ -152,6 +188,14 @@ class FFMpegConverter(threading.Thread):
         )
 
     def run(self) -> None:
+        if not self.frame_times:
+            logger.warning(
+                "No complete preview frames for %s, skipping this preview",
+                self.config.name,
+            )
+            self._remove_cached_frames()
+            return
+
         # generate input list
         item_count = len(self.frame_times)
         playlist = []
@@ -212,9 +256,11 @@ class FFMpegConverter(threading.Thread):
         else:
             logger.error(f"Error saving preview for {self.config.name} :: {p.stderr}")
 
-        # unlink files from cache
+        self._remove_cached_frames()
+
+    def _remove_cached_frames(self) -> None:
         # don't delete last frame as it will be used as first frame in next segment
-        for t in self.frame_times[0:-1]:
+        for t in self.cached_frame_times[0:-1]:
             Path(get_cache_image_name(self.config.name, t)).unlink(missing_ok=True)  # type: ignore[arg-type]
 
 
