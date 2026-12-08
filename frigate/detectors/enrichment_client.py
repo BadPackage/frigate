@@ -87,6 +87,24 @@ class LoadedModel:
     outputs: tuple[TensorSpec, ...]
 
 
+@dataclass(frozen=True)
+class SemanticModel:
+    """Metadata returned by the server when a semantic search model is loaded."""
+
+    model_id: int
+    device: str
+
+
+@dataclass(frozen=True)
+class FaceConfigResult:
+    """Metadata returned by the server when face recognition models are configured."""
+
+    detector_model_id: int
+    detector_device: str
+    embedder_model_id: int
+    embedder_device: str
+
+
 def enrichment_socket_path() -> str:
     """Return the configured enrichment RPC Unix domain socket path."""
     return os.environ.get("FRIGATE_ENRICHMENT_SOCKET") or DEFAULT_ENRICHMENT_SOCKET
@@ -96,6 +114,12 @@ def is_unknown_model_error(err: EnrichmentError) -> bool:
     """Whether an EnrichmentError indicates a missing or expired model_id."""
     message = str(err).lower()
     return "model_id" in message
+
+
+def is_face_unconfigured_error(err: EnrichmentError) -> bool:
+    """Whether an EnrichmentError indicates the face engine must be reconfigured."""
+    message = str(err).lower()
+    return "not configured" in message or "model_id" in message
 
 
 def _recv_exact(sock: socket.socket, size: int) -> bytearray:
@@ -156,8 +180,13 @@ def _recv_frame(
     if not expect_payload:
         return header, bytearray()
 
-    outputs = header.get("outputs") or []
-    total_bytes = sum(int(spec["bytes"]) for spec in outputs)
+    if "outputs" in header:
+        outputs = header.get("outputs") or []
+        total_bytes = sum(int(spec["bytes"]) for spec in outputs)
+    elif "crop_bytes" in header:
+        total_bytes = int(header.get("crop_bytes") or 0)
+    else:
+        total_bytes = 0
     payload = _recv_exact(sock, total_bytes) if total_bytes > 0 else bytearray()
     return header, payload
 
@@ -434,6 +463,192 @@ class EnrichmentClient:
         header, _ = self._rpc({"op": "loaded_devices"}, retry_on_stale=True)
         models = header.get("models", [])
         return list(models)
+
+    def semantic_load(
+        self,
+        kind: str,
+        model_path: str,
+        device: str = "AUTO",
+        *,
+        tokenizer_path: str | None = None,
+        preprocessor_config_path: str | None = None,
+    ) -> SemanticModel:
+        """Load a native Rust semantic search model (Jina v1 or v2)."""
+        header, _ = self._rpc(
+            {
+                "op": "semantic_load",
+                "kind": kind,
+                "model_path": model_path,
+                "device": device or "AUTO",
+                "tokenizer_path": tokenizer_path,
+                "preprocessor_config_path": preprocessor_config_path,
+            },
+            timeout=self.load_timeout,
+            retry_on_stale=True,
+        )
+        return SemanticModel(
+            model_id=int(header["model_id"]),
+            device=str(header["device"]),
+        )
+
+    def semantic_embed_text(self, model_id: int, texts: list[str]) -> np.ndarray:
+        """Tokenize and embed a batch of text strings in Rust."""
+        header, payload = self._rpc(
+            {
+                "op": "semantic_embed_text",
+                "model_id": model_id,
+                "texts": texts,
+            },
+            expect_payload=True,
+            retry_on_stale=False,
+        )
+        return _decode_outputs(header.get("outputs", []), payload)[0]
+
+    def semantic_embed_images(self, model_id: int, images: list[bytes]) -> np.ndarray:
+        """Decode, preprocess, and embed a batch of encoded images in Rust."""
+        views = [memoryview(img).cast("B") for img in images]
+        header, payload = self._rpc(
+            {
+                "op": "semantic_embed_images",
+                "model_id": model_id,
+                "lengths": [len(v) for v in views],
+            },
+            payloads=views,
+            expect_payload=True,
+            retry_on_stale=False,
+        )
+        return _decode_outputs(header.get("outputs", []), payload)[0]
+
+    def face_configure(
+        self,
+        detector_path: str,
+        detector_device: str,
+        embedder_path: str,
+        embedder_device: str,
+        embedder_model_type: str,
+        face_dir: str,
+        *,
+        unknown_score: float = 0.8,
+        blur_confidence_filter: bool = True,
+    ) -> FaceConfigResult:
+        """Configure native Rust face detection, recognition, and gallery settings."""
+        header, _ = self._rpc(
+            {
+                "op": "face_configure",
+                "detector_path": detector_path,
+                "detector_device": detector_device or "AUTO",
+                "embedder_path": embedder_path,
+                "embedder_device": embedder_device or "AUTO",
+                "embedder_model_type": embedder_model_type,
+                "face_dir": face_dir,
+                "unknown_score": float(unknown_score),
+                "blur_confidence_filter": bool(blur_confidence_filter),
+            },
+            timeout=self.load_timeout,
+            retry_on_stale=True,
+        )
+        return FaceConfigResult(
+            detector_model_id=int(header["detector_model_id"]),
+            detector_device=str(header["detector_device"]),
+            embedder_model_id=int(header["embedder_model_id"]),
+            embedder_device=str(header["embedder_device"]),
+        )
+
+    def face_process_shm(
+        self,
+        bbox: tuple[int, int, int, int] | list[int],
+        width: int,
+        height: int,
+        *,
+        mode: str = "manual",
+        detection_threshold: float = 0.7,
+        min_area: int = 750,
+        shm_name: str | None = None,
+        camera: str | None = None,
+        frame_time: float | None = None,
+        return_crop: bool = False,
+        raw_rgb: bytes | bytearray | memoryview | None = None,
+        crop_width: int = 0,
+        crop_height: int = 0,
+    ) -> tuple[dict[str, Any], bytearray]:
+        """Run end-to-end face detection, alignment, quality check, and recognition."""
+        payloads: list[memoryview] | None = None
+        raw_rgb_bytes = 0
+        if raw_rgb is not None:
+            view = memoryview(raw_rgb).cast("B")
+            raw_rgb_bytes = len(view)
+            payloads = [view]
+
+        header, payload = self._rpc(
+            {
+                "op": "face_process_shm",
+                "shm_name": shm_name,
+                "camera": camera,
+                "frame_time": frame_time,
+                "width": int(width),
+                "height": int(height),
+                "bbox": [int(v) for v in bbox],
+                "mode": mode,
+                "detection_threshold": float(detection_threshold),
+                "min_area": int(min_area),
+                "return_crop": bool(return_crop),
+                "raw_rgb_bytes": raw_rgb_bytes,
+                "crop_width": int(crop_width),
+                "crop_height": int(crop_height),
+            },
+            payloads=payloads,
+            expect_payload=True,
+            retry_on_stale=False,
+        )
+        return header, payload
+
+    def face_recognize(
+        self, image_bytes: bytes | bytearray | memoryview, threshold: float = 0.5
+    ) -> dict[str, Any]:
+        """Detect the largest face in an encoded image and classify it in Rust."""
+        view = memoryview(image_bytes).cast("B")
+        header, _ = self._rpc(
+            {
+                "op": "face_recognize",
+                "image_bytes": len(view),
+                "threshold": float(threshold),
+            },
+            payloads=[view],
+            retry_on_stale=False,
+        )
+        return header
+
+    def face_detect_crop(
+        self, image_bytes: bytes | bytearray | memoryview, threshold: float = 0.5
+    ) -> dict[str, Any]:
+        """Detect the largest face bounding box in an encoded image in Rust."""
+        view = memoryview(image_bytes).cast("B")
+        header, _ = self._rpc(
+            {
+                "op": "face_detect_crop",
+                "image_bytes": len(view),
+                "threshold": float(threshold),
+            },
+            payloads=[view],
+            retry_on_stale=False,
+        )
+        return header
+
+    def face_reprocess(self, image_path: str, threshold: float = 0.5) -> dict[str, Any]:
+        """Reprocess a saved tight face crop file on disk in Rust."""
+        header, _ = self._rpc(
+            {
+                "op": "face_reprocess",
+                "image_path": image_path,
+                "threshold": float(threshold),
+            },
+            retry_on_stale=False,
+        )
+        return header
+
+    def face_clear_gallery(self) -> None:
+        """Clear cached face gallery centroids so the next query triggers a rebuild."""
+        self._rpc({"op": "face_clear_gallery"}, retry_on_stale=True)
 
 
 _default_client: EnrichmentClient | None = None

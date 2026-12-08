@@ -1,16 +1,23 @@
-"""JinaV2 Embeddings."""
+"""JinaV2 Embeddings backed by native Rust preprocessing and ONNX inference."""
 
-import io
 import logging
 import os
 import threading
+from typing import Any
 
 import numpy as np
 from PIL import Image
 
 from frigate.comms.inter_process import InterProcessRequestor
 from frigate.const import MODEL_CACHE_DIR, UPDATE_MODEL_STATE
-from frigate.detectors.detection_runners import get_optimized_runner
+from frigate.detectors.detection_runners import record_loaded_device
+from frigate.detectors.enrichment_client import (
+    EnrichmentClient,
+    EnrichmentError,
+    SemanticModel,
+    get_enrichment_client,
+    is_unknown_model_error,
+)
 from frigate.embeddings.types import EnrichmentModelTypeEnum
 from frigate.types import ModelStatusTypesEnum
 from frigate.util.downloader import ModelDownloader
@@ -18,7 +25,6 @@ from frigate.util.downloader import ModelDownloader
 from .base_embedding import (
     TOKENIZER_FILE,
     BaseEmbedding,
-    load_tokenizer,
     migrate_legacy_tokenizer,
 )
 
@@ -31,7 +37,8 @@ class JinaV2Embedding(BaseEmbedding):
         model_size: str,
         requestor: InterProcessRequestor,
         device: str = "AUTO",
-        embedding_type: str = None,
+        embedding_type: str | None = None,
+        client: EnrichmentClient | None = None,
     ):
         model_file = (
             "model_fp16.onnx" if model_size == "large" else "model_quantized.onnx"
@@ -51,21 +58,18 @@ class JinaV2Embedding(BaseEmbedding):
         self.model_size = model_size
         self.device = device
         self.download_path = os.path.join(MODEL_CACHE_DIR, self.model_name)
-        self.tokenizer = None
-        self.image_processor = None
-        self.runner = None
+        self._client = client
+        self._model: SemanticModel | None = None
+        self._load_generation = 0
+        self._lock = threading.Lock()
 
-        # Lock to prevent concurrent calls (text and vision share this instance)
-        self._call_lock = threading.Lock()
-
-        # download the model and tokenizer
         files_names = list(self.download_urls.keys())
         migrate_legacy_tokenizer(self.download_path)
 
         if not all(
             os.path.exists(os.path.join(self.download_path, n)) for n in files_names
         ):
-            logger.debug(f"starting model download for {self.model_name}")
+            logger.debug("starting model download for %s", self.model_name)
             self.downloader = ModelDownloader(
                 model_name=self.model_name,
                 download_path=self.download_path,
@@ -85,7 +89,7 @@ class JinaV2Embedding(BaseEmbedding):
                 ModelStatusTypesEnum.downloaded,
             )
             self._load_model_and_utils()
-            logger.debug(f"models are already downloaded for {self.model_name}")
+            logger.debug("models are already downloaded for %s", self.model_name)
 
     def _download_model(self, path: str):
         try:
@@ -109,120 +113,99 @@ class JinaV2Embedding(BaseEmbedding):
                 },
             )
 
-    def _load_model_and_utils(self):
-        if self.runner is None:
+    def _enrichment_client(self) -> EnrichmentClient:
+        if self._client is None:
+            self._client = get_enrichment_client()
+        return self._client
+
+    def _load_remote(self) -> SemanticModel:
+        model_path = os.path.join(self.download_path, self.model_file)
+        tokenizer_path = os.path.join(self.download_path, TOKENIZER_FILE)
+        loaded = self._enrichment_client().semantic_load(
+            kind="jina_v2",
+            model_path=model_path,
+            device=self.device,
+            tokenizer_path=tokenizer_path,
+        )
+        record_loaded_device(
+            model_path, EnrichmentModelTypeEnum.jina_v2.value, loaded.device
+        )
+        return loaded
+
+    def _load_model_and_utils(self) -> None:
+        with self._lock:
+            if self._model is not None:
+                return
             if self.downloader:
                 self.downloader.wait_for_download()
+            self._model = self._load_remote()
 
-            self.tokenizer = load_tokenizer(
-                os.path.join(self.download_path, TOKENIZER_FILE)
-            )
+    def _reload_if_stale(self, failed_generation: int) -> int:
+        with self._lock:
+            if self._model is not None and self._load_generation != failed_generation:
+                return self._model.model_id
+            self._model = self._load_remote()
+            self._load_generation += 1
+            return self._model.model_id
 
-            self.runner = get_optimized_runner(
-                os.path.join(self.download_path, self.model_file),
-                self.device,
-                model_type=EnrichmentModelTypeEnum.jina_v2.value,
-            )
-
-    def _preprocess_image(self, image_data: bytes | Image.Image) -> np.ndarray:
-        """
-        Manually preprocess a single image from bytes or PIL.Image to (3, 512, 512).
-        """
-        if isinstance(image_data, bytes):
-            image = Image.open(io.BytesIO(image_data))
-        else:
-            image = image_data
-
-        if image.mode != "RGB":
-            image = image.convert("RGB")
-
-        image = image.resize((512, 512), Image.Resampling.LANCZOS)
-
-        # Convert to numpy array, normalize to [0, 1], and transpose to (channels, height, width)
-        image_array = np.array(image, dtype=np.float32) / 255.0
-        image_array = np.transpose(image_array, (2, 0, 1))  # (H, W, C) -> (C, H, W)
-
-        return image_array
-
-    def _preprocess_inputs(self, raw_inputs):
-        """
-        Preprocess inputs into a list of real input tensors (no dummies).
-        - For text: Returns list of input_ids.
-        - For vision: Returns list of pixel_values.
-        """
-        if not isinstance(raw_inputs, list):
-            raw_inputs = [raw_inputs]
-
-        processed = []
-        if self.embedding_type == "text":
-            for text in raw_inputs:
-                input_ids = np.array([self.tokenizer.encode(text).ids], dtype=np.int64)
-                processed.append(input_ids)
-        elif self.embedding_type == "vision":
-            for img in raw_inputs:
-                pixel_values = self._preprocess_image(img)
-                processed.append(
-                    pixel_values[np.newaxis, ...]
-                )  # Add batch dim: (1, 3, 512, 512)
-        else:
-            raise ValueError(
-                f"Invalid embedding_type: {self.embedding_type}. Must be 'text' or 'vision'."
-            )
-        return processed
-
-    def _postprocess_outputs(self, outputs):
-        """
-        Process ONNX model outputs, truncating each embedding in the array to truncate_dim.
-        - outputs: NumPy array of embeddings.
-        - Returns: List of truncated embeddings.
-        """
-        # size of vector in database
-        truncate_dim = 768
-
-        # jina v2 defaults to 1024 and uses Matryoshka representation, so
-        # truncating only causes an extremely minor decrease in retrieval accuracy
-        if outputs.shape[-1] > truncate_dim:
-            outputs = outputs[..., :truncate_dim]
-
-        return outputs
+    def _preprocess_inputs(self, raw_inputs: Any) -> Any:
+        return raw_inputs
 
     def __call__(
-        self, inputs: list[str] | list[Image.Image] | list[str], embedding_type=None
+        self,
+        inputs: list[str] | list[Image.Image] | list[bytes] | str | Image.Image | bytes,
+        embedding_type: str | None = None,
     ) -> list[np.ndarray]:
-        # Lock the entire call to prevent race conditions when text and vision
-        # embeddings are called concurrently from different threads
-        with self._call_lock:
-            self.embedding_type = embedding_type
-            if not self.embedding_type:
-                raise ValueError(
-                    "embedding_type must be specified either in __init__ or __call__"
-                )
+        resolved_type = embedding_type or self.embedding_type
+        if not resolved_type:
+            raise ValueError(
+                "embedding_type must be specified either in __init__ or __call__"
+            )
 
-            self._load_model_and_utils()
-            processed = self._preprocess_inputs(inputs)
-            batch_size = len(processed)
+        self._load_model_and_utils()
+        items = inputs if isinstance(inputs, list) else [inputs]
 
-            # Prepare ONNX inputs with matching batch sizes
-            onnx_inputs = {}
-            if self.embedding_type == "text":
-                onnx_inputs["input_ids"] = np.stack([x[0] for x in processed])
-                onnx_inputs["pixel_values"] = np.zeros(
-                    (batch_size, 3, 512, 512), dtype=np.float32
-                )
-            elif self.embedding_type == "vision":
-                onnx_inputs["input_ids"] = np.zeros((batch_size, 16), dtype=np.int64)
-                onnx_inputs["pixel_values"] = np.stack([x[0] for x in processed])
-            else:
-                raise ValueError("Invalid embedding type")
+        with self._lock:
+            assert self._model is not None
+            model_id = self._model.model_id
+            generation = self._load_generation
 
-            # Run inference
-            outputs = self.runner.run(onnx_inputs)
-            if self.embedding_type == "text":
-                embeddings = outputs[2]  # text embeddings
-            elif self.embedding_type == "vision":
-                embeddings = outputs[3]  # image embeddings
-            else:
-                raise ValueError("Invalid embedding type")
+        client = self._enrichment_client()
 
-            embeddings = self._postprocess_outputs(embeddings)
-            return [embedding for embedding in embeddings]
+        if resolved_type == "text":
+            texts = [str(item) for item in items]
+
+            def run_once(mid: int) -> np.ndarray:
+                return client.semantic_embed_text(mid, texts)
+        elif resolved_type == "vision":
+            raw_images = [self._image_to_bytes(img) for img in items]
+
+            def run_once(mid: int) -> np.ndarray:
+                return client.semantic_embed_images(mid, raw_images)
+        else:
+            raise ValueError(
+                f"Invalid embedding_type: {resolved_type}. Must be 'text' or 'vision'."
+            )
+
+        try:
+            embeddings = run_once(model_id)
+        except (OSError, EOFError) as err:
+            logger.warning(
+                "Enrichment connection lost running jina_v2 %s (%s), reloading model",
+                resolved_type,
+                err,
+            )
+            model_id = self._reload_if_stale(generation)
+            embeddings = run_once(model_id)
+        except EnrichmentError as err:
+            if not is_unknown_model_error(err):
+                raise
+            logger.warning(
+                "Enrichment model jina_v2 %s missing on server (%s), reloading model",
+                resolved_type,
+                err,
+            )
+            model_id = self._reload_if_stale(generation)
+            embeddings = run_once(model_id)
+
+        return [embedding for embedding in embeddings]
