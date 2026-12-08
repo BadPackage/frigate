@@ -17,6 +17,10 @@ logger = logging.getLogger(__name__)
 # Grace period before shutting down an idle JSMpeg converter with no viewers
 IDLE_TIMEOUT_SECONDS = 5.0
 
+# How long stopping a converter waits for each of its threads before forcing
+# FFmpeg down and moving on
+SHUTDOWN_TIMEOUT_SECONDS = 10.0
+
 
 class FFMpegConverter(threading.Thread):
     def __init__(
@@ -92,6 +96,14 @@ class FFMpegConverter(threading.Thread):
         except ValueError:
             return False
 
+    def kill(self) -> None:
+        """Kill FFmpeg so a write blocked on its full stdin pipe fails."""
+        if self.process.poll() is None:
+            try:
+                self.process.kill()
+            except OSError:
+                pass
+
     def exit(self) -> None:
         if self.process.stdin is not None:
             try:
@@ -149,23 +161,31 @@ class BroadcastThread(threading.Thread):
         )
 
     def run(self) -> None:
-        while not self._should_stop():
+        # Drain FFmpeg's stdout until it exits, even after a stop request. If
+        # output stopped being read, FFmpeg would block writing it, the
+        # converter would block writing frames to FFmpeg, and joining the
+        # converter would never return
+        while True:
             buf = self.converter.read(65536)
-            if buf:
-                manager = self.websocket_server.manager
-                with manager.lock:
-                    websockets = manager.websockets.copy()
-                    ws_iter = iter(websockets.values())
-
-                for ws in ws_iter:
-                    if (
-                        not ws.terminated
-                        and ws.environ.get("PATH_INFO") == f"/{self.camera}"
-                        and ws_has_camera_access(ws, self.camera, self.config)
-                    ):
-                        ws.send(buf, binary=True)
-            elif self.converter.process.poll() is not None:
+            if not buf:
+                # read1() only returns nothing at EOF, once FFmpeg has exited
                 break
+
+            if self._should_stop():
+                continue
+
+            manager = self.websocket_server.manager
+            with manager.lock:
+                websockets = manager.websockets.copy()
+                ws_iter = iter(websockets.values())
+
+            for ws in ws_iter:
+                if (
+                    not ws.terminated
+                    and ws.environ.get("PATH_INFO") == f"/{self.camera}"
+                    and ws_has_camera_access(ws, self.camera, self.config)
+                ):
+                    ws.send(buf, binary=True)
 
 
 class JsmpegCamera:
@@ -275,10 +295,26 @@ class JsmpegCamera:
                     pass
 
         if converter is not None:
-            converter.join()
+            converter.join(timeout=SHUTDOWN_TIMEOUT_SECONDS)
+            if converter.is_alive():
+                # The converter is stuck writing a frame because nothing is
+                # draining FFmpeg's output (e.g. a viewer that stopped reading)
+                logger.warning(
+                    "JSMpeg converter for %s did not stop, killing ffmpeg",
+                    converter.camera,
+                )
+                converter.kill()
+                converter.join(timeout=SHUTDOWN_TIMEOUT_SECONDS)
 
         if broadcaster is not None:
-            broadcaster.join()
+            broadcaster.join(timeout=SHUTDOWN_TIMEOUT_SECONDS)
+            if broadcaster.is_alive():
+                logger.warning(
+                    "JSMpeg broadcaster for %s is stuck sending to a viewer",
+                    broadcaster.camera,
+                )
+                # Closing stdout under a thread still reading it is unsafe
+                return
 
         if converter is not None and converter.process.stdout is not None:
             try:
