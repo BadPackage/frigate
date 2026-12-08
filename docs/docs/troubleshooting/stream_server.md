@@ -108,17 +108,16 @@ Treat browser HEVC playback as best-effort. See also [H.265 cameras via Safari](
 
 ## No audio in Live view
 
-Live view audio has strict codec requirements that differ by player: **MSE requires AAC, PCMA, or PCMU**, and **WebRTC requires Opus, PCMA, or PCMU**. Many cameras default to a codec outside these sets (or to PCM/G.711), so the player loads video only and no audio control appears.
+Live view audio has strict codec requirements that differ by player: **MSE requires AAC, PCMA, or PCMU**, and **WebRTC requires Opus, PCMA, PCMU, or AAC** (the stream server converts AAC to Opus for WebRTC viewers). Many cameras default to a codec outside these sets (or to PCM/G.711), so the player loads video only and no audio control appears.
 
-The most robust approach is to provide both an AAC track (for MSE) and an Opus track (for WebRTC) on the same stream by transcoding audio with the FFmpeg module while copying the video:
+AAC plays in both players, so when the camera's audio is anything else, transcode it to AAC with the FFmpeg module while copying the video:
 
 <ConfigTabs>
 <TabItem value="ui">
 
 1. Navigate to <NavPath path="Settings > System > Restreams" /> and expand the camera's stream.
-2. Add a second **Source** that references the stream by name (e.g. the URL `ffmpeg:back`), enable **Use compatibility mode (ffmpeg)**, and set **Audio** to **Transcode to Opus** for WebRTC support.
-3. Keep the original source as **Source 1** so MSE can use the camera's AAC (or transcode the first source's audio to AAC if the camera doesn't provide it).
-4. **Save** the section.
+2. Enable **Use compatibility mode (ffmpeg)** on the source and set **Audio** to **Transcode to AAC**.
+3. **Save** the section.
 
 </TabItem>
 <TabItem value="yaml">
@@ -127,18 +126,7 @@ The most robust approach is to provide both an AAC track (for MSE) and an Opus t
 restream:
   streams:
     back:
-      - rtsp://user:password@10.0.10.10:554/cam/realmonitor?channel=1&subtype=2 # video + AAC for MSE
-      - "ffmpeg:back#audio=opus" # adds an Opus track for WebRTC
-```
-
-If the camera's native audio isn't AAC either, transcode both:
-
-```yaml
-restream:
-  streams:
-    back:
-      - "ffmpeg:rtsp://user:password@10.0.10.10:554/live0#video=copy#audio=aac" # video copy + AAC for MSE
-      - "ffmpeg:back#audio=opus" # Opus for WebRTC
+      - "ffmpeg:rtsp://user:password@10.0.10.10:554/live0#video=copy#audio=aac" # video copy + AAC for MSE and WebRTC
 ```
 
 </TabItem>
