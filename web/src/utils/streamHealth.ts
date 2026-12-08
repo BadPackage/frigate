@@ -11,8 +11,15 @@ import {
   type StreamIssue,
 } from "@/utils/streamIssues";
 
-// rules the add camera wizard shows that do not belong on the Health tab
-const WIZARD_ONLY_RULES = new Set(["restream", "reolink-rtsp", "reolink-http"]);
+// rules the add camera wizard shows that do not belong on the Health tab; a
+// high stream resolution only costs anything as the detect resolution, which
+// has its own notice, and is what a record stream should have
+const WIZARD_ONLY_RULES = new Set([
+  "restream",
+  "reolink-rtsp",
+  "reolink-http",
+  "resolution-high",
+]);
 
 /**
  * Whether the record output keeps the camera's audio codec. The default
