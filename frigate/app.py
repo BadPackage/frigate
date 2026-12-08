@@ -711,8 +711,12 @@ class FrigateApp:
         empty_and_close_queue(self.timeline_queue)
         logger.info("Timeline queue closed")
 
-        self.output_processor.terminate()
-        self.output_processor.join()
+        # the output process holds its preview frames over in clips on the way
+        # out; terminating it mid-move left truncated frames on slow storage
+        self.output_processor.join(timeout=30)
+        if self.output_processor.is_alive():
+            self.output_processor.terminate()
+            self.output_processor.join()
 
         self.recording_process.terminate()
         self.recording_process.join()
