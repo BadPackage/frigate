@@ -334,9 +334,7 @@ class TestJsmpegCameraShutdownWithRealFfmpeg(unittest.TestCase):
         self.assertFalse(stopper.is_alive(), "JsmpegCamera.stop() deadlocked")
 
     def test_stop_with_slow_viewer_drains_output_and_returns(self) -> None:
-        with patch(
-            "frigate.output.camera.ws_has_camera_access", return_value=True
-        ):
+        with patch("frigate.output.camera.ws_has_camera_access", return_value=True):
             cam = self._camera()
             viewer = _SlowWebSocket("/front_door", delay=0.2)
             self.ws_server.add_client("slow", viewer)

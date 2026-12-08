@@ -65,13 +65,17 @@ class HardwareStatsTestCase(unittest.TestCase):
     def make_stats(
         self, config: FrigateConfig | None = None, present: tuple[str, ...] = ()
     ) -> HardwareStats:
-        with patch.object(
+        # kept for the whole test: a later config update probes again, and the
+        # real prober would report the host's GPUs through /proc and /sys
+        probe = patch.object(
             hardware.hardware_prober,
             "probe",
             return_value=[found(key) for key in present],
-        ):
-            stats = HardwareStats(config or self.make_config())
+        )
+        probe.start()
+        self.addCleanup(probe.stop)
 
+        stats = HardwareStats(config or self.make_config())
         self.addCleanup(stats.stop)
         return stats
 
