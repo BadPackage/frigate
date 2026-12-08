@@ -34,6 +34,8 @@ unidecode == 1.4.*
 # timeout-guarded REGEXP for sqlite-vec queries; transformers used to pull it in
 regex == 2026.12.*
 titlecase == 2.4.*
+# config and runtime state locks; huggingface_hub used to pull it in
+filelock == 4.3.*
 # Image Manipulation
 numpy == 2.5.*
 # imported directly (genai, embeddings); norfair's matplotlib used to pull it in
