@@ -914,7 +914,8 @@ restream:
   webrtc:
     # Optional: Address to listen on (default: shown below)
     listen: ":8555"
-    # Optional: Addresses to offer to browsers, besides the device's own (default: none)
+    # Optional: Addresses to offer to browsers, besides the device's own (default: none, which
+    # offers the host name the browser opened Frigate at on the WebRTC port instead)
     # NOTE: stun:8555 looks up the public address with the first STUN server in ice_servers.
     candidates:
       - 192.168.1.10:8555

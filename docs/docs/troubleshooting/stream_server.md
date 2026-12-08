@@ -151,7 +151,7 @@ Setting the camera firmware to AAC (and H.264) avoids transcoding entirely and i
 WebRTC is only attempted when MSE fails; the "All Cameras" dashboard never uses it. When it doesn't work, the cause is almost always one of:
 
 - **Codec mismatch**: WebRTC carries H.264, and H.265 only in browsers that support it. The stream server converts AAC audio to Opus itself.
-- **Port `8555` not reachable, or no candidates set**: WebRTC needs UDP port `8555` open and a reachable candidate advertised. On Docker installs, the container's own addresses are usually unreachable from your browser, so list your host's LAN IP under `restream.webrtc.candidates`. See [WebRTC extra configuration](/configuration/live#webrtc-extra-configuration).
+- **Port `8555` not reachable, or no candidates set**: WebRTC needs UDP port `8555` open and a reachable candidate advertised. On Docker installs, the container's own addresses are usually unreachable from your browser. Without candidates the server also offers the host name you opened Frigate at, which works when that host forwards UDP `8555` to Frigate; otherwise list your host's LAN IP under `restream.webrtc.candidates`. See [WebRTC extra configuration](/configuration/live#webrtc-extra-configuration).
 
 Two-way talk is not supported by the stream server yet.
 
