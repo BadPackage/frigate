@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::num::{NonZeroU16, NonZeroU32};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -24,7 +24,7 @@ use tokio::sync::mpsc;
 
 use crate::hub::{Hub, RecvError, Subscription, VIEWER_MAX_DELAY, lock};
 use crate::media::{Codec, Frame, Kind, Track, Tracks, nal_units, unix_now};
-use crate::timeline::Timeline;
+use crate::timeline::{PtsSanitizer, Timeline};
 use crate::{debug, info, warning};
 
 /// Path prefix ffmpeg children publish to, followed by their token.
@@ -214,6 +214,8 @@ struct Record {
     tx: mpsc::Sender<Publish>,
     session: u64,
     tracks: Option<Arc<Tracks>>,
+    video_pts: Option<PtsSanitizer>,
+    audio_pts: Option<PtsSanitizer>,
 }
 
 struct Connection {
@@ -407,6 +409,8 @@ impl Connection {
             tx,
             session: self.hub.ctx.new_session(),
             tracks: None,
+            video_pts: None,
+            audio_pts: None,
         });
         Ok((Vec::new(), Vec::new()))
     }
@@ -631,20 +635,31 @@ impl Play {
 impl Record {
     async fn publish(&mut self, index: usize, item: CodecItem) -> Result<(), String> {
         let _ = index;
-        let (kind, pts, key, new_parameters, data) = match item {
+        let (kind, raw_pts, clock_rate, key, new_parameters, data) = match item {
             CodecItem::VideoFrame(frame) => {
-                let pts = frame.timestamp().elapsed();
+                let ts = frame.timestamp();
                 let key = frame.is_random_access_point();
                 let new_parameters = frame.has_new_parameters();
-                (Kind::Video, pts, key, new_parameters, frame.into_data())
+                (
+                    Kind::Video,
+                    ts.elapsed(),
+                    ts.clock_rate().get(),
+                    key,
+                    new_parameters,
+                    frame.into_data(),
+                )
             }
-            CodecItem::AudioFrame(frame) => (
-                Kind::Audio,
-                frame.timestamp().elapsed(),
-                true,
-                false,
-                frame.data().to_vec(),
-            ),
+            CodecItem::AudioFrame(frame) => {
+                let ts = frame.timestamp();
+                (
+                    Kind::Audio,
+                    ts.elapsed(),
+                    ts.clock_rate().get(),
+                    true,
+                    false,
+                    frame.data().to_vec(),
+                )
+            }
             _ => return Ok(()),
         };
 
@@ -667,6 +682,16 @@ impl Record {
         if tracks.get(kind).is_none() {
             return Ok(());
         }
+
+        let sanitizer = match kind {
+            Kind::Video => self
+                .video_pts
+                .get_or_insert_with(|| PtsSanitizer::new(clock_rate)),
+            Kind::Audio => self
+                .audio_pts
+                .get_or_insert_with(|| PtsSanitizer::new(clock_rate)),
+        };
+        let pts = sanitizer.sanitize(raw_pts, Instant::now());
 
         self.tx
             .send(Publish::Frame(Frame {
@@ -715,7 +740,7 @@ struct RtpInput {
     depacketizer: Depacketizer,
     buf: DepacketizeBuf,
     start: Option<u32>,
-    last: i64,
+    last: Option<i64>,
 }
 
 impl RtpInput {
@@ -739,7 +764,7 @@ impl RtpInput {
             depacketizer,
             buf: DepacketizeBuf::new(256 << 10),
             start: None,
-            last: 0,
+            last: None,
         })
     }
 
@@ -773,13 +798,14 @@ impl RtpInput {
 
         let start = *self.start.get_or_insert(rtp.timestamp);
         // extend the 32-bit timestamp, which wraps every 13 hours at 90 kHz
-        let delta = rtp.timestamp.wrapping_sub(self.last as u32) as i32 as i64;
-        let extended = if self.last == 0 {
-            rtp.timestamp as i64
-        } else {
-            self.last + delta
+        let extended = match self.last {
+            None => rtp.timestamp as i64,
+            Some(last) => {
+                let delta = rtp.timestamp.wrapping_sub(last as u32) as i32 as i64;
+                last + delta
+            }
         };
-        self.last = extended;
+        self.last = Some(extended);
 
         let Some(timestamp) = NonZeroU32::new(self.clock_rate)
             .and_then(|rate| retina::Timestamp::new(extended, rate, start))
