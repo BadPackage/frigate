@@ -17,6 +17,7 @@ import socket
 import struct
 import threading
 import time
+import weakref
 from dataclasses import dataclass
 from typing import Any
 
@@ -295,12 +296,38 @@ def _parse_tensor_specs(raw_specs: list[dict[str, Any]]) -> tuple[TensorSpec, ..
     )
 
 
+def _close_socket(sock: socket.socket) -> None:
+    try:
+        sock.close()
+    except OSError:
+        pass
+
+
+class _Connection:
+    """One thread's socket to the enrichment server.
+
+    Only the owning thread's local storage holds a strong reference, so when
+    that thread exits the connection is collected and its socket closed. That
+    also ends the server's per-connection thread, which otherwise would live
+    on for every short-lived caller thread (e.g. one per transcription).
+    """
+
+    __slots__ = ("sock", "_finalizer", "__weakref__")
+
+    def __init__(self, sock: socket.socket) -> None:
+        self.sock = sock
+        self._finalizer = weakref.finalize(self, _close_socket, sock)
+
+    def close(self) -> None:
+        self._finalizer()
+
+
 class EnrichmentClient:
     """Thread-safe Unix domain socket client for frigate-detector enrichments.
 
     Each thread keeps its own persistent AF_UNIX socket so concurrent callers
     (realtime processors, reindex, face builder, API responder) do not contend
-    on a single connection.
+    on a single connection. A thread's socket is closed when the thread exits.
     """
 
     def __init__(
@@ -316,8 +343,9 @@ class EnrichmentClient:
         self.timeout = timeout
         self.load_timeout = load_timeout
         self._local = threading.local()
-        self._sockets: set[socket.socket] = set()
-        self._sockets_lock = threading.Lock()
+        # Weak, so finished threads' connections can be collected and closed
+        self._connections: weakref.WeakSet[_Connection] = weakref.WeakSet()
+        self._connections_lock = threading.Lock()
 
     def _connect(self, wait_timeout: float) -> socket.socket:
         """Connect to the Unix socket, retrying briefly while the server starts."""
@@ -350,47 +378,42 @@ class EnrichmentClient:
                 delay = min(delay * 1.5, 0.5)
                 continue
 
-            with self._sockets_lock:
-                self._sockets.add(sock)
+            conn = _Connection(sock)
+            with self._connections_lock:
+                self._connections.add(conn)
 
-            self._local.sock = sock
+            self._local.conn = conn
             return sock
 
     def _get_socket(self, wait_timeout: float) -> tuple[socket.socket, bool]:
-        sock: socket.socket | None = getattr(self._local, "sock", None)
-        if sock is not None:
-            return sock, True
+        conn: _Connection | None = getattr(self._local, "conn", None)
+        if conn is not None:
+            return conn.sock, True
 
         return self._connect(wait_timeout), False
 
     def _close_local(self) -> None:
-        sock: socket.socket | None = getattr(self._local, "sock", None)
-        self._local.sock = None
+        conn: _Connection | None = getattr(self._local, "conn", None)
+        self._local.conn = None
 
-        if sock is None:
+        if conn is None:
             return
 
-        with self._sockets_lock:
-            self._sockets.discard(sock)
+        with self._connections_lock:
+            self._connections.discard(conn)
 
-        try:
-            sock.close()
-        except OSError:
-            pass
+        conn.close()
 
     def close(self) -> None:
         """Close all open thread-local connections held by this client."""
-        with self._sockets_lock:
-            sockets = list(self._sockets)
-            self._sockets.clear()
+        with self._connections_lock:
+            connections = list(self._connections)
+            self._connections.clear()
 
-        self._local.sock = None
+        self._local.conn = None
 
-        for sock in sockets:
-            try:
-                sock.close()
-            except OSError:
-                pass
+        for conn in connections:
+            conn.close()
 
     def _rpc(
         self,
