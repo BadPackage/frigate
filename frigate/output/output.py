@@ -226,8 +226,13 @@ class OutputProcess(FrigateProcess):
             if CameraConfigUpdateEnum.remove in updates:
                 for camera in updates["remove"]:
                     frame_manager.close_camera(camera)
+                    jsmpeg = jsmpeg_cameras.pop(camera, None)
+                    if jsmpeg is not None:
+                        jsmpeg.stop()
 
             _result = detection_subscriber.check_for_update(timeout=1)
+            for jsmpeg in jsmpeg_cameras.values():
+                jsmpeg.check_idle()
             if _result is None:
                 continue
             (topic, data) = _result
@@ -292,7 +297,7 @@ class OutputProcess(FrigateProcess):
             # send camera frame to ffmpeg process if websockets are connected
             if any(
                 not ws.terminated
-                and ws.environ["PATH_INFO"].endswith(camera)
+                and ws.environ.get("PATH_INFO") == f"/{camera}"
                 and ws_has_camera_access(ws, camera, self.config)
                 for ws in websockets
             ):
