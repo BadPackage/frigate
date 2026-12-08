@@ -180,10 +180,10 @@ Each quality becomes a restream named `<camera>_transcode_<height>p`. It is enco
 
 ### WebRTC extra configuration:
 
-WebRTC works by creating a UDP connection on port `8555`. However, it requires additional configuration:
+WebRTC works by creating a UDP connection on port `8555`. When no candidates are set, the stream server offers the address you opened Frigate at (the host name in the browser's address bar, or the one a reverse proxy passes along) on port `8555`, next to the device's own addresses. If that host forwards UDP port `8555` to Frigate, which is the case when Frigate runs on it with the port published or behind a reverse proxy that forwards the port, WebRTC works without further configuration. The name is resolved inside the container, so with split DNS it may resolve to a different address than in your browser. Otherwise WebRTC requires additional configuration:
 
 - For external access, over the internet, setup your router to forward UDP port `8555` to port `8555` on the Frigate device, and add your public address or hostname as a candidate (for example `frigate.example.com:8555`). Frigate does not look up its public address on its own.
-- For internal/local access, unless you are running through the HA App, you will also need to set the WebRTC candidates list in the restream config. For example, if `192.168.1.10` is the local IP of the device running Frigate:
+- For internal/local access, when the address you open Frigate at doesn't lead to port `8555` on the Frigate device, you will also need to set the WebRTC candidates list in the restream config. For example, if `192.168.1.10` is the local IP of the device running Frigate:
 
   ```yaml title="config.yml" {4-7}
   restream:

@@ -109,7 +109,7 @@ If an [MQTT broker](/integrations/mqtt) is configured, Frigate maintains a conne
 
 [WebRTC live streaming](/configuration/live) needs no internet access by default:
 
-- **The stream server** offers the addresses of the device's network interfaces and any `restream.webrtc.candidates` you set. It only contacts a STUN server when you add a `stun:` candidate, and then uses the first STUN server in `restream.webrtc.ice_servers`. There is no default STUN server.
+- **The stream server** offers the addresses of the device's network interfaces and any `restream.webrtc.candidates` you set. Without candidates it also offers the host name the browser opened Frigate at, which it resolves with the container's DNS. It only contacts a STUN server when you add a `stun:` candidate, and then uses the first STUN server in `restream.webrtc.ice_servers`. There is no default STUN server.
 - **The web UI** uses the servers in `restream.webrtc.ice_servers` for its WebRTC player and for the WebRTC connectivity check it runs when the Live view loads. If none are set, it uses none.
 
 ## Home Assistant Supervisor

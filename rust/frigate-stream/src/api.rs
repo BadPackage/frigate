@@ -169,14 +169,17 @@ async fn delete_stream(State(api): State<Api>, Query(query): Query<Src>) -> Resp
 async fn websocket(
     State(api): State<Api>,
     Query(query): Query<Src>,
+    headers: axum::http::HeaderMap,
     upgrade: WebSocketUpgrade,
 ) -> Response {
     let Some(stream) = query.src.and_then(|name| api.hub.get_public(&name)) else {
         return (StatusCode::NOT_FOUND, "stream not found").into_response();
     };
 
+    let viewer_host = crate::webrtc::viewer_host(&headers);
+
     upgrade.on_upgrade(move |socket| async move {
-        if let Err(e) = serve_websocket(api, stream, socket).await {
+        if let Err(e) = serve_websocket(api, stream, socket, viewer_host).await {
             debug!("Live view WebSocket ended: {e}");
         }
     })
@@ -194,6 +197,7 @@ async fn serve_websocket(
     api: Api,
     stream: Arc<Stream>,
     mut socket: WebSocket,
+    viewer_host: Option<String>,
 ) -> Result<(), String> {
     // the first message says what the viewer wants
     let request: Value = loop {
@@ -213,7 +217,11 @@ async fn serve_websocket(
     match kind.as_str() {
         "mse" => serve_mse(stream, socket, &value).await,
         "webrtc/offer" | "webrtc" => match &api.webrtc {
-            Some(webrtc) => webrtc.serve_websocket(stream, socket, &value).await,
+            Some(webrtc) => {
+                webrtc
+                    .serve_websocket(stream, socket, &value, viewer_host.as_deref())
+                    .await
+            }
             None => {
                 let _ = socket.send(text("error", "webrtc is disabled")).await;
                 Ok(())
@@ -371,7 +379,9 @@ async fn webrtc_offer(
         String::from_utf8_lossy(&body).into_owned()
     };
 
-    match webrtc.answer(stream, &offer).await {
+    let viewer_host = crate::webrtc::viewer_host(&headers);
+
+    match webrtc.answer(stream, &offer, viewer_host.as_deref()).await {
         Ok(answer) if json_body => {
             axum::Json(json!({ "type": "answer", "sdp": answer })).into_response()
         }

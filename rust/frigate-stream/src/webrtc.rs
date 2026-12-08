@@ -29,6 +29,9 @@ use crate::{debug, info, warning};
 /// A peer that hasn't connected by now is given up.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// How long an offer waits for the viewer's host name to resolve.
+const HOST_LOOKUP_TIMEOUT: Duration = Duration::from_secs(2);
+
 struct Routes {
     by_ufrag: HashMap<String, mpsc::Sender<(SocketAddr, Vec<u8>)>>,
     by_addr: HashMap<SocketAddr, mpsc::Sender<(SocketAddr, Vec<u8>)>>,
@@ -39,6 +42,9 @@ pub struct WebRtc {
     local: SocketAddr,
     /// Addresses advertised as host candidates.
     candidates: Vec<SocketAddr>,
+    /// Whether to also offer the address the viewer reached Frigate at, which
+    /// configured candidates turn off.
+    offer_viewer_host: bool,
     routes: Mutex<Routes>,
 }
 
@@ -109,6 +115,7 @@ impl WebRtc {
             socket: Arc::new(socket),
             local,
             candidates,
+            offer_viewer_host: extra.is_empty(),
             routes: Mutex::new(Routes {
                 by_ufrag: HashMap::new(),
                 by_addr: HashMap::new(),
@@ -158,10 +165,15 @@ impl WebRtc {
 
     /// Answers an offer and starts the peer, which runs until the viewer
     /// leaves. The returned channel takes the viewer's trickled candidates.
+    ///
+    /// `viewer_host` is the host name the viewer reached Frigate at. Behind a
+    /// reverse proxy or Docker's port publishing the server's own addresses
+    /// aren't reachable, but that host usually forwards the WebRTC port too.
     async fn start_peer(
         self: &Arc<Self>,
         stream: Arc<Stream>,
         offer: &str,
+        viewer_host: Option<&str>,
     ) -> Result<(String, mpsc::Sender<String>), String> {
         let mids = offer_mids(offer);
         let offer = SdpOffer::from_sdp_string(offer).map_err(|e| format!("invalid offer: {e}"))?;
@@ -189,7 +201,17 @@ impl WebRtc {
             .enable_pcmu(true, false)
             .build(Instant::now());
 
-        for addr in &self.candidates {
+        let mut candidates = self.candidates.clone();
+
+        if self.offer_viewer_host
+            && let Some(host) = viewer_host
+            && let Some(addr) = resolve_viewer_host(host, self.local.port()).await
+            && !candidates.contains(&addr)
+        {
+            candidates.insert(0, addr);
+        }
+
+        for addr in &candidates {
             if let Ok(candidate) = Candidate::host(*addr, "udp") {
                 rtc.add_local_candidate(candidate);
             }
@@ -267,7 +289,7 @@ impl WebRtc {
             sub,
             socket: self.socket.clone(),
             local: self.local,
-            local_candidate: self.candidates.first().copied().unwrap_or(self.local),
+            local_candidate: candidates.first().copied().unwrap_or(self.local),
             timelines: HashMap::new(),
             need_key: true,
             transcoder: None,
@@ -294,8 +316,9 @@ impl WebRtc {
         self: &Arc<Self>,
         stream: Arc<Stream>,
         offer: &str,
+        viewer_host: Option<&str>,
     ) -> Result<String, String> {
-        self.start_peer(stream, offer)
+        self.start_peer(stream, offer, viewer_host)
             .await
             .map(|(answer, _)| answer)
     }
@@ -306,12 +329,13 @@ impl WebRtc {
         stream: Arc<Stream>,
         mut socket: WebSocket,
         offer: &str,
+        viewer_host: Option<&str>,
     ) -> Result<(), String> {
         let reply = |kind: &str, value: String| {
             Message::Text(json!({ "type": kind, "value": value }).to_string().into())
         };
 
-        let (answer, candidates) = match self.start_peer(stream, offer).await {
+        let (answer, candidates) = match self.start_peer(stream, offer, viewer_host).await {
             Ok(started) => started,
             Err(e) => {
                 let _ = socket.send(reply("error", e)).await;
@@ -631,6 +655,56 @@ fn stun_username(data: &[u8]) -> Option<String> {
 }
 
 /// IPv4 addresses of this host's interfaces, except loopback.
+/// The host name a request reached Frigate at, without its port: an outer
+/// proxy's X-Forwarded-Host (nginx passes the browser's Host there when no
+/// proxy set one), else Host.
+pub fn viewer_host(headers: &axum::http::HeaderMap) -> Option<String> {
+    let value = headers
+        .get("x-forwarded-host")
+        .or_else(|| headers.get(axum::http::header::HOST))?
+        .to_str()
+        .ok()?;
+    // a proxy chain lists hosts from the first one on
+    let host = value.split(',').next()?.trim();
+
+    let host = if let Some(rest) = host.strip_prefix('[') {
+        // [v6] or [v6]:port
+        rest.split(']').next()?
+    } else if host.matches(':').count() == 1 {
+        host.split(':').next()?
+    } else {
+        host
+    };
+
+    (!host.is_empty()).then(|| host.to_string())
+}
+
+/// The viewer's host name as a candidate on the WebRTC port, unless it's a
+/// loopback address no remote viewer could use.
+async fn resolve_viewer_host(host: &str, port: u16) -> Option<SocketAddr> {
+    let ip = match host.parse::<IpAddr>() {
+        Ok(ip) => ip,
+        Err(_) => {
+            let lookup = tokio::net::lookup_host((host, port));
+            let addrs = match tokio::time::timeout(HOST_LOOKUP_TIMEOUT, lookup).await {
+                Ok(Ok(addrs)) => addrs.collect::<Vec<_>>(),
+                Ok(Err(e)) => {
+                    debug!("Can't resolve the viewer's host {host}: {e}");
+                    return None;
+                }
+                Err(_) => {
+                    debug!("Resolving the viewer's host {host} timed out");
+                    return None;
+                }
+            };
+            // the shared socket answers IPv4 viewers for sure
+            addrs.iter().find(|a| a.is_ipv4()).or(addrs.first())?.ip()
+        }
+    };
+
+    (!ip.is_loopback() && !ip.is_unspecified()).then(|| SocketAddr::new(ip, port))
+}
+
 fn interface_addresses() -> Vec<IpAddr> {
     let mut out = Vec::new();
 
@@ -717,6 +791,52 @@ mod tests {
 
     use super::*;
     use crate::media::Track;
+
+    fn headers(pairs: &[(&'static str, &str)]) -> axum::http::HeaderMap {
+        let mut map = axum::http::HeaderMap::new();
+
+        for (name, value) in pairs {
+            map.insert(*name, value.parse().unwrap());
+        }
+
+        map
+    }
+
+    #[test]
+    fn the_viewer_host_comes_from_the_forwarded_host_then_host() {
+        let forwarded = headers(&[
+            ("x-forwarded-host", "surveillance.example.com, proxy.lan"),
+            ("host", "frigate:8971"),
+        ]);
+        assert_eq!(
+            viewer_host(&forwarded).as_deref(),
+            Some("surveillance.example.com")
+        );
+        assert_eq!(
+            viewer_host(&headers(&[("host", "192.168.1.10:8971")])).as_deref(),
+            Some("192.168.1.10")
+        );
+        assert_eq!(
+            viewer_host(&headers(&[("host", "[fd00::5]:8971")])).as_deref(),
+            Some("fd00::5")
+        );
+        assert_eq!(viewer_host(&headers(&[])), None);
+    }
+
+    #[tokio::test]
+    async fn the_viewer_host_is_offered_on_the_webrtc_port() {
+        assert_eq!(
+            resolve_viewer_host("192.168.1.10", 8555).await,
+            Some("192.168.1.10:8555".parse().unwrap())
+        );
+        // nobody else can reach the server there
+        assert_eq!(resolve_viewer_host("127.0.0.1", 8555).await, None);
+        assert_eq!(resolve_viewer_host("localhost", 8555).await, None);
+        assert_eq!(
+            resolve_viewer_host("no-such-host.invalid", 8555).await,
+            None
+        );
+    }
 
     #[test]
     fn stun_requests_name_the_local_ufrag() {
