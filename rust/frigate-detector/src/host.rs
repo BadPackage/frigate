@@ -40,6 +40,10 @@ const POLL_INTERVAL: Duration = Duration::from_millis(200);
 #[derive(Clone, Debug, Deserialize)]
 pub struct CameraSetup {
     pub name: String,
+    /// Name of the detector runner assigned to this camera. May be empty when
+    /// only a single runner is configured.
+    #[serde(default)]
+    pub runner: String,
     pub config: CameraConfig,
     /// Whether the camera is enabled now.
     #[serde(default = "enabled")]
@@ -335,7 +339,7 @@ pub type DetectorFactory =
     Arc<dyn Fn(&CameraSetup) -> Box<dyn RegionDetector + Send> + Send + Sync>;
 
 enum Message {
-    Update(Box<CameraSetup>),
+    Update(Box<CameraSetup>, String, DetectorFactory),
     Grid(RegionGrid),
     Stop,
 }
@@ -441,6 +445,7 @@ impl FrameSocket {
 /// One camera's tracker thread.
 struct Worker {
     setup: CameraSetup,
+    runner_name: String,
     camera: Camera,
     detector: Box<dyn RegionDetector + Send>,
     factory: DetectorFactory,
@@ -469,10 +474,18 @@ impl Worker {
         }
     }
 
-    fn apply(&mut self, setup: CameraSetup) {
-        if setup.labelmap != self.setup.labelmap
+    fn apply(&mut self, setup: CameraSetup, runner_name: String, factory: DetectorFactory) {
+        if runner_name != self.runner_name
+            || setup.runner != self.setup.runner
+            || setup.labelmap != self.setup.labelmap
             || setup.config.input_pixel_format != self.setup.config.input_pixel_format
+            || setup.config.width != self.setup.config.width
+            || setup.config.height != self.setup.config.height
+            || setup.config.model_width != self.setup.config.model_width
+            || setup.config.model_height != self.setup.config.model_height
         {
+            self.runner_name = runner_name;
+            self.factory = factory;
             self.detector = (self.factory)(&setup);
         }
 
@@ -556,7 +569,9 @@ impl Worker {
         loop {
             loop {
                 match rx.try_recv() {
-                    Ok(Message::Update(setup)) => self.apply(*setup),
+                    Ok(Message::Update(setup, runner_name, factory)) => {
+                        self.apply(*setup, runner_name, factory);
+                    }
                     Ok(Message::Grid(grid)) => self.camera.set_region_grid(grid),
                     Ok(Message::Stop) | Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                         self.stats
@@ -575,7 +590,9 @@ impl Worker {
                 }
             } else {
                 match rx.recv_timeout(POLL_INTERVAL) {
-                    Ok(Message::Update(setup)) => self.apply(*setup),
+                    Ok(Message::Update(setup, runner_name, factory)) => {
+                        self.apply(*setup, runner_name, factory);
+                    }
                     Ok(Message::Grid(grid)) => self.camera.set_region_grid(grid),
                     Ok(Message::Stop) | Err(RecvTimeoutError::Disconnected) => {
                         self.stats
@@ -612,10 +629,10 @@ impl Worker {
     }
 }
 
-/// The cameras this detector tracks.
+/// The cameras this detector host tracks across its configured runners.
 pub struct Host {
     workers: HashMap<String, (Sender<Message>, JoinHandle<()>)>,
-    factory: DetectorFactory,
+    factories: HashMap<String, DetectorFactory>,
     context: zmq::Context,
     output_endpoint: String,
     shm_dir: PathBuf,
@@ -623,14 +640,51 @@ pub struct Host {
 }
 
 impl Host {
-    pub fn new(factory: DetectorFactory, output_endpoint: &str, shm_dir: &Path) -> Self {
+    pub fn new(
+        factories: HashMap<String, DetectorFactory>,
+        output_endpoint: &str,
+        shm_dir: &Path,
+    ) -> Self {
         Self {
             workers: HashMap::new(),
-            factory,
+            factories,
             context: zmq::Context::new(),
             output_endpoint: output_endpoint.to_string(),
             shm_dir: shm_dir.to_path_buf(),
             stats: Arc::new(Mutex::new(HashMap::new())),
+        }
+    }
+
+    /// Convenience constructor for a host backed by a single runner.
+    pub fn single(factory: DetectorFactory, output_endpoint: &str, shm_dir: &Path) -> Self {
+        Self::new(
+            HashMap::from([("detector".to_string(), factory)]),
+            output_endpoint,
+            shm_dir,
+        )
+    }
+
+    fn resolve_runner(&self, runner: &str) -> Result<(String, DetectorFactory), String> {
+        if !runner.is_empty() {
+            return self
+                .factories
+                .get(runner)
+                .map(|factory| (runner.to_string(), factory.clone()))
+                .ok_or_else(|| format!("unknown detector runner {runner:?}"));
+        }
+
+        if self.factories.len() == 1 {
+            let (name, factory) = self.factories.iter().next().expect("checked length is 1");
+            return Ok((name.clone(), factory.clone()));
+        }
+
+        if self.factories.is_empty() {
+            Err("no detector runners are configured".to_string())
+        } else {
+            Err(
+                "camera command must specify a runner when multiple runners are configured"
+                    .to_string(),
+            )
         }
     }
 
@@ -650,13 +704,19 @@ impl Host {
         Ok(socket)
     }
 
-    fn start(&mut self, setup: CameraSetup) -> Result<(), String> {
+    fn start(
+        &mut self,
+        setup: CameraSetup,
+        runner_name: String,
+        factory: DetectorFactory,
+    ) -> Result<(), String> {
         let name = setup.name.clone();
         let output = self.output()?;
         let worker = Worker {
             camera: Camera::new(setup.config.clone(), setup.region_grid.clone()),
-            detector: (self.factory)(&setup),
-            factory: self.factory.clone(),
+            detector: (factory)(&setup),
+            runner_name,
+            factory,
             frames: Frames::new(&self.shm_dir),
             socket: FrameSocket::new(setup.frame_socket.clone()),
             ptz: Worker::open_ptz(&setup),
@@ -689,13 +749,16 @@ impl Host {
 
     pub fn handle(&mut self, command: Command) -> Result<(), String> {
         match command {
-            Command::Camera(setup) => match self.workers.get(&setup.name) {
-                Some((tx, _)) => {
-                    let _ = tx.send(Message::Update(setup));
-                    Ok(())
+            Command::Camera(setup) => {
+                let (runner_name, factory) = self.resolve_runner(&setup.runner)?;
+                match self.workers.get(&setup.name) {
+                    Some((tx, _)) => {
+                        let _ = tx.send(Message::Update(setup, runner_name, factory));
+                        Ok(())
+                    }
+                    None => self.start(*setup, runner_name, factory),
                 }
-                None => self.start(*setup),
-            },
+            }
             Command::RemoveCamera { name } => {
                 self.stop(&name);
                 Ok(())
@@ -777,5 +840,50 @@ mod tests {
         }
 
         assert_eq!(eps.eps(), 5.0);
+    }
+
+    #[test]
+    fn runner_resolution_handles_single_multiple_and_empty_hosts() {
+        use std::collections::HashMap;
+        use std::path::Path;
+        use std::sync::Arc;
+
+        use super::{DetectorFactory, Host};
+        use crate::track::camera::{RegionDetection, RegionDetector};
+
+        struct EmptyDetector;
+        impl RegionDetector for EmptyDetector {
+            fn detect(&mut self, _frame: &[u8], _region: [i64; 4]) -> Vec<RegionDetection> {
+                Vec::new()
+            }
+        }
+
+        let make_factory = || -> DetectorFactory { Arc::new(|_| Box::new(EmptyDetector)) };
+
+        let single = Host::new(
+            HashMap::from([("gpu0".to_string(), make_factory())]),
+            "ipc:///tmp/unused",
+            Path::new("/tmp"),
+        );
+        assert_eq!(single.resolve_runner("").unwrap().0, "gpu0");
+        assert_eq!(single.resolve_runner("gpu0").unwrap().0, "gpu0");
+        assert!(single.resolve_runner("missing").is_err());
+
+        let multi = Host::new(
+            HashMap::from([
+                ("gpu0".to_string(), make_factory()),
+                ("cpu0".to_string(), make_factory()),
+            ]),
+            "ipc:///tmp/unused",
+            Path::new("/tmp"),
+        );
+        assert_eq!(multi.resolve_runner("gpu0").unwrap().0, "gpu0");
+        assert_eq!(multi.resolve_runner("cpu0").unwrap().0, "cpu0");
+        assert!(multi.resolve_runner("").is_err());
+        assert!(multi.resolve_runner("missing").is_err());
+
+        let empty = Host::new(HashMap::new(), "ipc:///tmp/unused", Path::new("/tmp"));
+        assert!(empty.resolve_runner("").is_err());
+        assert!(empty.resolve_runner("gpu0").is_err());
     }
 }

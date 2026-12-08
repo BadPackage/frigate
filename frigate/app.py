@@ -48,7 +48,6 @@ from frigate.debug_replay import (
     DebugReplayManager,
     cleanup_replay_cameras,
 )
-from frigate.detectors.device import build_detector_config
 from frigate.embeddings import EmbeddingProcess, EmbeddingsContext
 from frigate.events.cleanup import EventCleanup
 from frigate.events.maintainer import EventProcessor
@@ -73,6 +72,7 @@ from frigate.notices import install_registry
 from frigate.notices.registry import NoticeRegistry
 from frigate.object_detection.base import (
     SHM_DIR,
+    InferenceServer,
     ObjectDetectProcess,
     detector_runners,
 )
@@ -106,6 +106,7 @@ class FrigateApp:
     ) -> None:
         self.metrics_manager = manager
         self.stop_event = stop_event
+        self.inference_server: InferenceServer | None = None
         self.detectors: dict[str, ObjectDetectProcess] = {}
         self.log_queue: Queue = mp.Queue()
         self.camera_metrics: DictProxy = self.metrics_manager.dict()
@@ -368,13 +369,20 @@ class FrigateApp:
         self.dispatcher.profile_manager = self.profile_manager
 
     def start_detectors(self) -> None:
-        for runner in detector_runners(self.config):
-            self.detectors[runner.name] = ObjectDetectProcess(
-                runner.name,
-                runner.model,
-                build_detector_config(runner.device, runner.model),
-                self.stop_event,
-                stats_path=os.path.join(SHM_DIR, f"frigate_detector_{runner.index}"),
+        runners = detector_runners(self.config)
+        stats_paths = {
+            runner.name: os.path.join(SHM_DIR, f"frigate_detector_{runner.index}")
+            for runner in runners
+        }
+        self.inference_server = InferenceServer(
+            runners,
+            self.stop_event,
+            stats_paths=stats_paths,
+        )
+
+        for runner in runners:
+            self.detectors[runner.name] = self.inference_server.create_handle(
+                runner, stats_paths[runner.name]
             )
 
     def start_ptz_autotracker(self) -> None:
@@ -586,6 +594,7 @@ class FrigateApp:
         self.init_recording_manager()
         self.init_review_segment_manager()
         self.start_stream_server()
+        self.start_detectors()
         self.init_embeddings_manager()
         self.bind_database()
         self.check_db_data_migrations()
@@ -600,7 +609,6 @@ class FrigateApp:
         reap_stale_exports()
 
         self.init_inter_process_communicator()
-        self.start_detectors()
         self.init_dispatcher()
         self.init_profile_manager()
 
@@ -680,9 +688,19 @@ class FrigateApp:
         if self.onvif_controller:
             self.onvif_controller.close()
 
-        # ensure the detectors are done
-        for detector in self.detectors.values():
-            detector.stop()
+        # stop watchdog, cameras, and embeddings before the shared inference
+        # server so untracked cameras and in-flight enrichment RPCs wind down
+        # cleanly without broken pipe errors
+        self.frigate_watchdog.join()
+        self.camera_maintainer.join()
+
+        self.embedding_process.join(timeout=15)
+        if self.embedding_process.is_alive():
+            self.embedding_process.terminate()
+            self.embedding_process.join(timeout=5)
+
+        if self.inference_server is not None:
+            self.inference_server.stop()
 
         self.detected_frames_processor.join()
         self.detected_frames_queue.close()
@@ -708,8 +726,6 @@ class FrigateApp:
         self.event_cleanup.join()
         self.record_cleanup.join()
         self.stats_emitter.join()
-        self.frigate_watchdog.join()
-        self.camera_maintainer.join()
 
         for ptz_metrics in self.ptz_metrics.values():
             ptz_metrics.close()

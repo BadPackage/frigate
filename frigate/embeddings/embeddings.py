@@ -187,7 +187,6 @@ class Embeddings:
             [
                 "facenet-facenet.onnx",
                 "paddleocr-onnx-detection.onnx",
-                "paddleocr-onnx-classification.onnx",
                 "paddleocr-onnx-recognition.onnx",
             ]
         )

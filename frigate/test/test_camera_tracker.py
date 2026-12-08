@@ -18,7 +18,7 @@ from frigate.camera import PTZ_METRICS_SIZE, PTZMetrics
 from frigate.config import FrigateConfig
 from frigate.object_detection.base import assign_detector
 from frigate.track.receiver import TrackedObjectReceiver, decode
-from frigate.video.detect import run_lengths, tracker_settings
+from frigate.video.detect import CameraTracker, run_lengths, tracker_settings
 
 
 def frigate_config(camera: dict) -> FrigateConfig:
@@ -105,6 +105,26 @@ class TestTrackerSettings(unittest.TestCase):
         self.assertTrue(
             all("license_plate" not in a for a in settings["attributes_map"].values())
         )
+
+    def test_camera_tracker_setup_includes_runner_name(self):
+        config = frigate_config({})
+        camera = config.cameras["front"]
+        model = config.model_for_camera("front")
+        detector = SimpleNamespace(name="onnx:0")
+        ptz = SimpleNamespace(path=None)
+        tracker = CameraTracker(
+            camera,
+            model,
+            detector,
+            SimpleNamespace(),
+            ptz,
+            [],
+            SimpleNamespace(),
+        )
+
+        setup = tracker.setup()
+        self.assertEqual(setup["name"], "front")
+        self.assertEqual(setup["runner"], "onnx:0")
 
 
 class TestPtzMetrics(unittest.TestCase):

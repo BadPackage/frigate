@@ -1,18 +1,23 @@
-//! `frigate-detector` reads its config as one line of JSON on stdin, then
-//! tracks the cameras the commands after it give it, until stdin closes.
+//! `frigate-detector` reads its config as one line of JSON on stdin, hosts all
+//! configured object detection runners plus the optional ONNX enrichment RPC
+//! server, and tracks the cameras the commands after it give it, until stdin
+//! closes.
 //!
 //! `frigate-detector bench [runs] [key=value ...]` times inference instead,
 //! with the same config keys given on the command line (see `usage`).
 
+use std::collections::HashMap;
 use std::io::BufRead;
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use frigate_detector::config::Config;
+use frigate_detector::config::{Config, ServerConfig};
 use frigate_detector::engine::{Engine, init_runtime};
-use frigate_detector::host::{Command, EngineDetector, Host, write_stats};
+use frigate_detector::enrichment::{EnrichmentRegistry, EnrichmentServer};
+use frigate_detector::host::{Command, DetectorFactory, EngineDetector, Host, write_stats};
 use frigate_detector::shm::Stats;
 use frigate_detector::{error, info};
 
@@ -59,12 +64,17 @@ fn run() -> Result<(), String> {
     stdin
         .read_line(&mut line)
         .map_err(|e| format!("can't read the config: {e}"))?;
-    let config = Config::from_json(&line)?;
+    let config = ServerConfig::from_json(&line)?;
     drop(stdin);
 
-    // the supervisor holds stdin open while it wants the detector, so EOF
-    // means it closed it or is gone; the commands wait while the model loads
+    // The supervisor holds stdin open while it wants the detector, so EOF means
+    // it closed it or is gone. Commands queue while detection runners load; if
+    // stdin closes before startup completes we exit immediately so slow GPU
+    // compilation cannot orphan the process.
     let (tx, rx) = channel::<String>();
+    let ready = Arc::new(AtomicBool::new(false));
+    let stdin_ready = ready.clone();
+    let stdin_socket = config.enrichment_socket.clone();
     std::thread::spawn(move || {
         for line in std::io::stdin().lock().lines() {
             let Ok(line) = line else {
@@ -76,24 +86,63 @@ fn run() -> Result<(), String> {
             }
         }
 
-        std::process::exit(0);
+        drop(tx);
+        if !stdin_ready.load(Ordering::Acquire) {
+            if let Some(path) = stdin_socket {
+                let _ = std::fs::remove_file(path);
+            }
+            std::process::exit(0);
+        }
     });
 
-    info!("Loading {} for {}", config.path.display(), config.name);
     let env = init_runtime()?;
-    let mut engine = Engine::load(&env, &config)?;
-    engine.warm_up()?;
-    info!(
-        "Detecting objects with {} on {}",
-        config.path.display(),
-        engine.provider
-    );
 
-    let stats = Stats::open(config.stats_path.as_deref())?;
-    let shared = Arc::new(Mutex::new((engine, stats)));
-    let factory: frigate_detector::host::DetectorFactory =
-        Arc::new(move |setup| Box::new(EngineDetector::new(shared.clone(), setup)));
-    let mut host = Host::new(factory, &config.output_endpoint, &config.shm_dir);
+    // Start the enrichment RPC server immediately so Python enrichment startup
+    // does not wait on detector runner warm-up. Concurrent GPU session builds
+    // are serialized inside engine.rs.
+    let mut enrichment_server = if let Some(socket_path) = config.enrichment_socket.clone() {
+        let registry = Arc::new(EnrichmentRegistry::new(
+            env.clone(),
+            config.provider_options(),
+        ));
+        let server = EnrichmentServer::start(socket_path.clone(), registry)?;
+        info!(
+            "Enrichment RPC server listening on {}",
+            socket_path.display()
+        );
+        Some(server)
+    } else {
+        None
+    };
+
+    // Load and warm up each detection runner sequentially so TensorRT and cuDNN
+    // caches are never built concurrently.
+    let mut factories: HashMap<String, DetectorFactory> =
+        HashMap::with_capacity(config.runners.len());
+    for runner in &config.runners {
+        let runner_config = config.runner_as_config(runner);
+        info!(
+            "Loading {} for {}",
+            runner_config.path.display(),
+            runner_config.name
+        );
+        let mut engine = Engine::load(&env, &runner_config)?;
+        engine.warm_up()?;
+        info!(
+            "Detecting objects with {} for {} on {}",
+            runner_config.path.display(),
+            runner_config.name,
+            engine.provider
+        );
+
+        let stats = Stats::open(runner_config.stats_path.as_deref())?;
+        let shared = Arc::new(Mutex::new((engine, stats)));
+        let factory: DetectorFactory =
+            Arc::new(move |setup| Box::new(EngineDetector::new(shared.clone(), setup)));
+        factories.insert(runner.name.clone(), factory);
+    }
+
+    let mut host = Host::new(factories, &config.output_endpoint, &config.shm_dir);
 
     if let Some(path) = config.camera_stats_path.clone() {
         let stats = host.stats.clone();
@@ -109,6 +158,8 @@ fn run() -> Result<(), String> {
             }
         });
     }
+
+    ready.store(true, Ordering::Release);
 
     for line in rx {
         if line.trim().is_empty() {
@@ -129,6 +180,9 @@ fn run() -> Result<(), String> {
     }
 
     host.shutdown();
+    if let Some(mut server) = enrichment_server.take() {
+        server.shutdown();
+    }
     Ok(())
 }
 

@@ -7,6 +7,7 @@ pub mod log;
 pub mod config;
 pub mod decode;
 pub mod engine;
+pub mod enrichment;
 pub mod host;
 pub mod shm;
 pub mod track;

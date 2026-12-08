@@ -1,0 +1,451 @@
+"""Unix domain socket RPC client for enrichment ONNX inference.
+
+Enrichment models (semantic search, face detection/recognition, LPR) run inside
+the single frigate-detector process so Python processes never load
+libonnxruntime.so or create a second GPU context.
+
+Wire framing for every request and response:
+    [header_len: u32 LE][header_json: UTF-8][raw LE contiguous tensor bytes...]
+"""
+
+import errno
+import json
+import logging
+import math
+import os
+import socket
+import struct
+import threading
+import time
+from dataclasses import dataclass
+from typing import Any
+
+import numpy as np
+
+from frigate.const import CACHE_DIR
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_ENRICHMENT_SOCKET = os.path.join(CACHE_DIR, "enrichment.sock")
+DEFAULT_CONNECT_TIMEOUT_S = 15.0
+DEFAULT_REQUEST_TIMEOUT_S = 120.0
+DEFAULT_LOAD_TIMEOUT_S = 300.0
+_MAX_HEADER_BYTES = 16 * 1024 * 1024
+_RETRYABLE_CONNECT_ERRNOS = frozenset(
+    {errno.ENOENT, errno.ECONNREFUSED, errno.ECONNRESET}
+)
+
+_WIRE_TO_DTYPE: dict[str, np.dtype[Any]] = {
+    "f32": np.dtype("<f4"),
+    "f64": np.dtype("<f8"),
+    "i64": np.dtype("<i8"),
+    "i32": np.dtype("<i4"),
+    "i16": np.dtype("<i2"),
+    "i8": np.dtype("<i1"),
+    "u8": np.dtype("<u1"),
+    "u16": np.dtype("<u2"),
+    "u32": np.dtype("<u4"),
+    "u64": np.dtype("<u8"),
+    "bool": np.dtype("?"),
+}
+
+_KIND_SIZE_TO_WIRE: dict[tuple[str, int], str] = {
+    ("f", 4): "f32",
+    ("f", 8): "f64",
+    ("i", 8): "i64",
+    ("i", 4): "i32",
+    ("i", 2): "i16",
+    ("i", 1): "i8",
+    ("u", 1): "u8",
+    ("u", 2): "u16",
+    ("u", 4): "u32",
+    ("u", 8): "u64",
+    ("b", 1): "bool",
+}
+
+
+class EnrichmentError(RuntimeError):
+    """Error returned by the frigate-detector enrichment RPC server."""
+
+
+@dataclass(frozen=True)
+class TensorSpec:
+    """Metadata for one ONNX model input or output tensor."""
+
+    name: str
+    dtype: str
+    shape: tuple[int | None, ...]
+
+
+@dataclass(frozen=True)
+class LoadedModel:
+    """Metadata returned by the server when an enrichment model is loaded."""
+
+    model_id: int
+    device: str
+    inputs: tuple[TensorSpec, ...]
+    outputs: tuple[TensorSpec, ...]
+
+
+def enrichment_socket_path() -> str:
+    """Return the configured enrichment RPC Unix domain socket path."""
+    return os.environ.get("FRIGATE_ENRICHMENT_SOCKET") or DEFAULT_ENRICHMENT_SOCKET
+
+
+def is_unknown_model_error(err: EnrichmentError) -> bool:
+    """Whether an EnrichmentError indicates a missing or expired model_id."""
+    message = str(err).lower()
+    return "model_id" in message
+
+
+def _recv_exact(sock: socket.socket, size: int) -> bytearray:
+    """Read exactly `size` bytes from `sock` or raise EOFError."""
+    buf = bytearray(size)
+    view = memoryview(buf)
+    received = 0
+
+    while received < size:
+        chunk_len = sock.recv_into(view[received:])
+        if chunk_len == 0:
+            raise EOFError(
+                f"Enrichment server closed connection after {received}/{size} bytes"
+            )
+        received += chunk_len
+
+    return buf
+
+
+def _send_frame(
+    sock: socket.socket,
+    header: dict[str, Any],
+    payloads: list[memoryview] | None = None,
+) -> None:
+    """Write one length-prefixed JSON header and optional raw tensor payloads."""
+    header_bytes = json.dumps(header, separators=(",", ":")).encode("utf-8")
+    sock.sendall(struct.pack("<I", len(header_bytes)) + header_bytes)
+
+    if payloads:
+        for view in payloads:
+            if view:
+                sock.sendall(view)
+
+
+def _recv_frame(
+    sock: socket.socket, *, expect_payload: bool = False
+) -> tuple[dict[str, Any], bytearray]:
+    """Read one length-prefixed JSON header and optional raw tensor payload."""
+    length_bytes = _recv_exact(sock, 4)
+    (header_len,) = struct.unpack("<I", length_bytes)
+
+    if header_len == 0 or header_len > _MAX_HEADER_BYTES:
+        raise EnrichmentError(
+            f"Invalid enrichment response header length: {header_len}"
+        )
+
+    header_bytes = _recv_exact(sock, header_len)
+    try:
+        header: dict[str, Any] = json.loads(header_bytes.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as err:
+        raise EnrichmentError("Invalid JSON in enrichment response header") from err
+
+    if not header.get("ok"):
+        raise EnrichmentError(
+            str(header.get("error") or "Enrichment server returned an error")
+        )
+
+    if not expect_payload:
+        return header, bytearray()
+
+    outputs = header.get("outputs") or []
+    total_bytes = sum(int(spec["bytes"]) for spec in outputs)
+    payload = _recv_exact(sock, total_bytes) if total_bytes > 0 else bytearray()
+    return header, payload
+
+
+def _encode_inputs(
+    inputs: dict[str, Any],
+) -> tuple[list[dict[str, Any]], list[memoryview]]:
+    """Convert numpy input tensors into wire metadata and zero-copy views."""
+    specs: list[dict[str, Any]] = []
+    views: list[memoryview] = []
+
+    for name, raw_value in inputs.items():
+        arr = np.asarray(raw_value)
+        wire_dtype = _KIND_SIZE_TO_WIRE.get((arr.dtype.kind, arr.dtype.itemsize))
+        if wire_dtype is None:
+            raise ValueError(
+                f"Unsupported input tensor dtype for {name!r}: {arr.dtype}"
+            )
+
+        target_dtype = _WIRE_TO_DTYPE[wire_dtype]
+        contiguous = (
+            arr.astype(target_dtype, copy=False)
+            if arr.ndim == 0
+            else np.ascontiguousarray(arr, dtype=target_dtype)
+        )
+        view = (
+            memoryview(contiguous).cast("B") if contiguous.nbytes else memoryview(b"")
+        )
+        specs.append(
+            {
+                "name": name,
+                "dtype": wire_dtype,
+                "shape": [int(dim) for dim in contiguous.shape],
+                "bytes": int(contiguous.nbytes),
+            }
+        )
+        views.append(view)
+
+    return specs, views
+
+
+def _decode_outputs(
+    specs: list[dict[str, Any]], payload: bytearray
+) -> list[np.ndarray]:
+    """Slice concatenated little-endian output bytes into numpy arrays."""
+    results: list[np.ndarray] = []
+    offset = 0
+
+    for spec in specs:
+        dtype_str = spec["dtype"]
+        dtype = _WIRE_TO_DTYPE.get(dtype_str)
+        if dtype is None:
+            raise EnrichmentError(f"Unsupported output tensor dtype: {dtype_str}")
+
+        shape = tuple(int(dim) for dim in spec["shape"])
+        byte_len = int(spec["bytes"])
+        count = math.prod(shape) if shape else 1
+        expected_bytes = count * dtype.itemsize
+
+        if byte_len != expected_bytes:
+            raise EnrichmentError(
+                f"Output tensor {spec.get('name', '')!r} byte length {byte_len} "
+                f"does not match shape {shape} and dtype {dtype_str}"
+            )
+
+        if offset + byte_len > len(payload):
+            raise EnrichmentError("Truncated enrichment output tensor payload")
+
+        if count == 0:
+            arr = np.empty(shape, dtype=dtype)
+        else:
+            arr = (
+                np.frombuffer(payload, dtype=dtype, count=count, offset=offset)
+                .reshape(shape)
+                .copy()
+            )
+
+        results.append(arr)
+        offset += byte_len
+
+    return results
+
+
+def _parse_tensor_specs(raw_specs: list[dict[str, Any]]) -> tuple[TensorSpec, ...]:
+    """Parse input or output tensor specs from a load_model response."""
+    return tuple(
+        TensorSpec(
+            name=str(spec["name"]),
+            dtype=str(spec["dtype"]),
+            shape=tuple(
+                int(dim) if isinstance(dim, int) else None
+                for dim in spec.get("shape", [])
+            ),
+        )
+        for spec in raw_specs
+    )
+
+
+class EnrichmentClient:
+    """Thread-safe Unix domain socket client for frigate-detector enrichments.
+
+    Each thread keeps its own persistent AF_UNIX socket so concurrent callers
+    (realtime processors, reindex, face builder, API responder) do not contend
+    on a single connection.
+    """
+
+    def __init__(
+        self,
+        socket_path: str | None = None,
+        *,
+        connect_timeout: float = DEFAULT_CONNECT_TIMEOUT_S,
+        timeout: float = DEFAULT_REQUEST_TIMEOUT_S,
+        load_timeout: float = DEFAULT_LOAD_TIMEOUT_S,
+    ) -> None:
+        self.socket_path = socket_path or enrichment_socket_path()
+        self.connect_timeout = connect_timeout
+        self.timeout = timeout
+        self.load_timeout = load_timeout
+        self._local = threading.local()
+        self._sockets: set[socket.socket] = set()
+        self._sockets_lock = threading.Lock()
+
+    def _connect(self, wait_timeout: float) -> socket.socket:
+        """Connect to the Unix socket, retrying briefly while the server starts."""
+        deadline = time.monotonic() + max(0.0, wait_timeout)
+        delay = 0.05
+
+        while True:
+            sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            try:
+                sock.settimeout(self.timeout)
+                sock.connect(self.socket_path)
+            except OSError as err:
+                sock.close()
+                retryable = (
+                    isinstance(
+                        err,
+                        (
+                            FileNotFoundError,
+                            ConnectionRefusedError,
+                            ConnectionResetError,
+                        ),
+                    )
+                    or err.errno in _RETRYABLE_CONNECT_ERRNOS
+                )
+                remaining = deadline - time.monotonic()
+                if not retryable or remaining <= 0:
+                    raise
+
+                time.sleep(min(delay, remaining))
+                delay = min(delay * 1.5, 0.5)
+                continue
+
+            with self._sockets_lock:
+                self._sockets.add(sock)
+
+            self._local.sock = sock
+            return sock
+
+    def _get_socket(self, wait_timeout: float) -> tuple[socket.socket, bool]:
+        sock: socket.socket | None = getattr(self._local, "sock", None)
+        if sock is not None:
+            return sock, True
+
+        return self._connect(wait_timeout), False
+
+    def _close_local(self) -> None:
+        sock: socket.socket | None = getattr(self._local, "sock", None)
+        self._local.sock = None
+
+        if sock is None:
+            return
+
+        with self._sockets_lock:
+            self._sockets.discard(sock)
+
+        try:
+            sock.close()
+        except OSError:
+            pass
+
+    def close(self) -> None:
+        """Close all open thread-local connections held by this client."""
+        with self._sockets_lock:
+            sockets = list(self._sockets)
+            self._sockets.clear()
+
+        self._local.sock = None
+
+        for sock in sockets:
+            try:
+                sock.close()
+            except OSError:
+                pass
+
+    def _rpc(
+        self,
+        header: dict[str, Any],
+        *,
+        timeout: float | None = None,
+        retry_on_stale: bool = True,
+        payloads: list[memoryview] | None = None,
+        expect_payload: bool = False,
+    ) -> tuple[dict[str, Any], bytearray]:
+        effective_timeout = self.timeout if timeout is None else timeout
+        sock, reused = self._get_socket(self.connect_timeout)
+
+        try:
+            sock.settimeout(effective_timeout)
+            _send_frame(sock, header, payloads)
+            return _recv_frame(sock, expect_payload=expect_payload)
+        except OSError, EOFError:
+            self._close_local()
+            if not (retry_on_stale and reused):
+                raise
+
+        sock = self._connect(self.connect_timeout)
+        try:
+            sock.settimeout(effective_timeout)
+            _send_frame(sock, header, payloads)
+            return _recv_frame(sock, expect_payload=expect_payload)
+        except OSError, EOFError:
+            self._close_local()
+            raise
+
+    def ping(self) -> bool:
+        """Verify the enrichment server is reachable and responsive."""
+        self._rpc({"op": "ping"}, retry_on_stale=True)
+        return True
+
+    def load_model(self, path: str, device: str, model_type: str) -> LoadedModel:
+        """Load an ONNX enrichment model in frigate-detector and return its handle."""
+        header, _ = self._rpc(
+            {
+                "op": "load_model",
+                "path": path,
+                "device": device,
+                "model_type": model_type,
+            },
+            timeout=self.load_timeout,
+            retry_on_stale=True,
+        )
+        return LoadedModel(
+            model_id=int(header["model_id"]),
+            device=str(header["device"]),
+            inputs=_parse_tensor_specs(header.get("inputs", [])),
+            outputs=_parse_tensor_specs(header.get("outputs", [])),
+        )
+
+    def run(self, model_id: int, inputs: dict[str, Any]) -> list[np.ndarray]:
+        """Run inference for a loaded model and return outputs in session order."""
+        input_specs, views = _encode_inputs(inputs)
+        header, payload = self._rpc(
+            {
+                "op": "run",
+                "model_id": model_id,
+                "inputs": input_specs,
+            },
+            payloads=views,
+            expect_payload=True,
+            retry_on_stale=False,
+        )
+        return _decode_outputs(header.get("outputs", []), payload)
+
+    def unload_model(self, model_id: int) -> None:
+        """Unload a previously loaded enrichment model."""
+        self._rpc(
+            {"op": "unload_model", "model_id": model_id},
+            retry_on_stale=False,
+        )
+
+    def loaded_devices(self) -> list[dict[str, Any]]:
+        """Return the enrichment models currently loaded on the server."""
+        header, _ = self._rpc({"op": "loaded_devices"}, retry_on_stale=True)
+        models = header.get("models", [])
+        return list(models)
+
+
+_default_client: EnrichmentClient | None = None
+_default_client_lock = threading.Lock()
+
+
+def get_enrichment_client(socket_path: str | None = None) -> EnrichmentClient:
+    """Return a shared EnrichmentClient for the given or configured socket."""
+    global _default_client
+    path = socket_path or enrichment_socket_path()
+
+    with _default_client_lock:
+        if _default_client is None or _default_client.socket_path != path:
+            _default_client = EnrichmentClient(path)
+        return _default_client

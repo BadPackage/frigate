@@ -11,6 +11,7 @@ from frigate.stats.emitter import (
     SKIPPED_DETECTIONS_PCT,
     EpisodeTracker,
     cpu_average,
+    detect_cpu_usage,
 )
 from frigate.stats.util import frame_percent
 
@@ -103,6 +104,19 @@ class TestCpuAverage(unittest.TestCase):
         self.assertIsNone(cpu_average({"42": {"cpu_average": "25.0"}}, None))
         self.assertIsNone(cpu_average({"42": {"cpu_average": ""}}, 42))
 
+    def test_detect_cpu_usage_prefers_per_camera_thread_cpu(self):
+        usages = {"11": {"cpu_average": "180.0"}}
+
+        self.assertEqual(
+            detect_cpu_usage({"pid": 11, "detect_cpu": "12.5"}, usages), 12.5
+        )
+        # zero per-thread CPU must not fall back to the shared detector process
+        self.assertEqual(
+            detect_cpu_usage({"pid": 11, "detect_cpu": "0.0"}, usages), 0.0
+        )
+        # missing detect_cpu falls back to the process lifetime average
+        self.assertEqual(detect_cpu_usage({"pid": 11}, usages), 180.0)
+
 
 class TestEmitterNotices(unittest.TestCase):
     def setUp(self):
@@ -180,6 +194,28 @@ class TestEmitterNotices(unittest.TestCase):
                 call("ffmpeg_high_cpu", scope="front_door", params={"cpu": 25.0}),
                 call("detect_high_cpu", scope="front_door", params={"cpu": 45.0}),
             ],
+        )
+
+    def test_shared_detector_high_pid_cpu_does_not_raise_when_thread_cpu_is_low(self):
+        stats_emitter = self._emitter()
+
+        for uptime, now in ((300, 0.0), (360, 60.0)):
+            stats = self._stats(uptime, 0.0, ffmpeg_cpu="5.0", detect_cpu="220.0")
+            stats["cameras"]["front_door"]["detect_cpu"] = "8.5"
+            stats_emitter._update_notices(stats, now)
+
+        self.raise_notice.assert_not_called()
+
+    def test_high_per_camera_detect_cpu_raises_notice(self):
+        stats_emitter = self._emitter()
+
+        for uptime, now in ((300, 0.0), (360, 60.0)):
+            stats = self._stats(uptime, 0.0, ffmpeg_cpu="5.0", detect_cpu="5.0")
+            stats["cameras"]["front_door"]["detect_cpu"] = "48.2"
+            stats_emitter._update_notices(stats, now)
+
+        self.raise_notice.assert_called_once_with(
+            "detect_high_cpu", scope="front_door", params={"cpu": 48.2}
         )
 
     def test_cpu_below_each_threshold_raises_nothing(self):

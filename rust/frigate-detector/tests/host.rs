@@ -38,8 +38,8 @@ impl RegionDetector for Lookup {
     }
 }
 
-fn temp_dir() -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("frigate-host-{}", std::process::id()));
+fn temp_dir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("frigate-host-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -47,7 +47,7 @@ fn temp_dir() -> PathBuf {
 
 #[test]
 fn a_camera_is_tracked_through_the_host() {
-    let dir = temp_dir();
+    let dir = temp_dir("single");
     let fixture = scenario("default");
     let raw: Value = serde_json::from_str(
         &std::fs::read_to_string(
@@ -100,7 +100,7 @@ fn a_camera_is_tracked_through_the_host() {
             inner: FakeDetector { truth: Vec::new() },
         })
     });
-    let mut host = Host::new(factory, &endpoint, &dir);
+    let mut host = Host::single(factory, &endpoint, &dir);
     let command: Command = serde_json::from_value(json!({
         "command": "camera",
         "name": "cam",
@@ -176,5 +176,159 @@ fn a_camera_is_tracked_through_the_host() {
     .unwrap();
     assert!(host.cameras().is_empty());
     assert!(host.stats.lock().unwrap().is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn multi_runner_host_routes_and_switches_camera_runners() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let dir = temp_dir("multi");
+    let fixture = scenario("default");
+    let raw: Value = serde_json::from_str(
+        &std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/tracker/scenario-default.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let spec = &fixture.spec;
+
+    for t in 0..4 {
+        let frame = synth_frame(spec, t);
+        std::fs::write(dir.join(format!("cam_frame{t}")), frame).unwrap();
+    }
+
+    let socket_path = dir.join("frames_cam.sock");
+    let listener = UnixListener::bind(&socket_path).unwrap();
+
+    let endpoint = format!("ipc://{}", dir.join("objects").display());
+    let context = zmq::Context::new();
+    let pull = context.socket(zmq::PULL).unwrap();
+    pull.bind(&endpoint).unwrap();
+    pull.set_rcvtimeo(10_000).unwrap();
+
+    struct CountingDetector {
+        label: &'static str,
+        calls: Arc<AtomicUsize>,
+    }
+
+    impl RegionDetector for CountingDetector {
+        fn detect(&mut self, _frame: &[u8], _region: BoxI) -> Vec<RegionDetection> {
+            self.calls.fetch_add(1, Ordering::Relaxed);
+            vec![RegionDetection {
+                label: self.label.to_string(),
+                score: 0.9,
+                bbox: [0.1, 0.1, 0.5, 0.5],
+            }]
+        }
+    }
+
+    let calls_a = Arc::new(AtomicUsize::new(0));
+    let calls_b = Arc::new(AtomicUsize::new(0));
+    let calls_a_clone = calls_a.clone();
+    let calls_b_clone = calls_b.clone();
+
+    let mut factories: HashMap<String, DetectorFactory> = HashMap::new();
+    factories.insert(
+        "runner_a".to_string(),
+        Arc::new(move |_| {
+            Box::new(CountingDetector {
+                label: "person",
+                calls: calls_a_clone.clone(),
+            })
+        }),
+    );
+    factories.insert(
+        "runner_b".to_string(),
+        Arc::new(move |_| {
+            Box::new(CountingDetector {
+                label: "car",
+                calls: calls_b_clone.clone(),
+            })
+        }),
+    );
+
+    let mut host = Host::new(factories, &endpoint, &dir);
+
+    // Empty or unknown runner fails when multiple runners exist.
+    let missing_runner: Command = serde_json::from_value(json!({
+        "command": "camera",
+        "name": "cam",
+        "config": raw["config"],
+        "region_grid": raw["spec"]["grid"],
+        "frame_socket": socket_path,
+        "labelmap": {"0": "person"},
+    }))
+    .unwrap();
+    assert!(host.handle(missing_runner).is_err());
+
+    let unknown_runner: Command = serde_json::from_value(json!({
+        "command": "camera",
+        "name": "cam",
+        "runner": "nope",
+        "config": raw["config"],
+        "region_grid": raw["spec"]["grid"],
+        "frame_socket": socket_path,
+        "labelmap": {"0": "person"},
+    }))
+    .unwrap();
+    assert!(host.handle(unknown_runner).is_err());
+
+    // Assign camera to runner_a.
+    let assign_a: Command = serde_json::from_value(json!({
+        "command": "camera",
+        "name": "cam",
+        "runner": "runner_a",
+        "config": raw["config"],
+        "region_grid": raw["spec"]["grid"],
+        "frame_socket": socket_path,
+        "labelmap": {"0": "person"},
+    }))
+    .unwrap();
+    host.handle(assign_a).unwrap();
+
+    let (mut stream, _) = listener.accept().unwrap();
+
+    // Feed two frames (frame 0 initializes motion baseline, frame 1 has motion).
+    for t in 0..2 {
+        let mut msg = (t as u32).to_le_bytes().to_vec();
+        msg.extend_from_slice(&frame_time(t).to_le_bytes());
+        stream.write_all(&msg).unwrap();
+        let mut ack = [0u8; 1];
+        stream.read_exact(&mut ack).unwrap();
+        let _ = pull.recv_bytes(0).unwrap();
+    }
+    assert!(calls_a.load(Ordering::Relaxed) > 0);
+    assert_eq!(calls_b.load(Ordering::Relaxed), 0);
+
+    // Switch the camera to runner_b while running.
+    let assign_b: Command = serde_json::from_value(json!({
+        "command": "camera",
+        "name": "cam",
+        "runner": "runner_b",
+        "config": raw["config"],
+        "region_grid": raw["spec"]["grid"],
+        "frame_socket": socket_path,
+        "labelmap": {"0": "car"},
+    }))
+    .unwrap();
+    host.handle(assign_b).unwrap();
+
+    // Give the worker a moment to observe the update on its next loop turn.
+    std::thread::sleep(Duration::from_millis(250));
+
+    for t in 2..4 {
+        let mut msg = (t as u32).to_le_bytes().to_vec();
+        msg.extend_from_slice(&frame_time(t).to_le_bytes());
+        stream.write_all(&msg).unwrap();
+        let mut ack = [0u8; 1];
+        stream.read_exact(&mut ack).unwrap();
+        let _ = pull.recv_bytes(0).unwrap();
+    }
+    assert!(calls_b.load(Ordering::Relaxed) > 0);
+
+    host.shutdown();
     std::fs::remove_dir_all(dir).unwrap();
 }
