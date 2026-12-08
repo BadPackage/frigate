@@ -153,6 +153,8 @@ class TestEmitterNotices(unittest.TestCase):
                 "skipped_pct": pct,
                 "dropped_pct": 0.0,
                 "ffmpeg_pid": 10,
+                # the camera's own threads in the shared stream server
+                "ffmpeg_cpu": ffmpeg_cpu,
                 "pid": 11,
             }
         }
@@ -165,7 +167,8 @@ class TestEmitterNotices(unittest.TestCase):
             "service": {"uptime": uptime, "storage": {"/dev/shm": {}}},
             "cameras": cameras,
             "cpu_usages": {
-                "10": {"cpu_average": ffmpeg_cpu},
+                # the whole stream server, which must not count for one camera
+                "10": {"cpu_average": "90.0"},
                 "11": {"cpu_average": detect_cpu},
             },
         }

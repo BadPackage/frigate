@@ -55,6 +55,14 @@ def cpu_average(cpu_usages: dict[str, Any], pid: int | None) -> float | None:
         return None
 
 
+def stream_cpu_usage(camera_stats: dict[str, Any]) -> float | None:
+    """CPU use of a camera's threads in the stream server."""
+    try:
+        return float(camera_stats["ffmpeg_cpu"])
+    except KeyError, TypeError, ValueError:
+        return None
+
+
 def detect_cpu_usage(
     camera_stats: dict[str, Any], cpu_usages: dict[str, Any]
 ) -> float | None:
@@ -300,9 +308,9 @@ class StatsEmitter(threading.Thread):
             if self.dropped_frames.update({"all": max(dropped, default=0.0)}, now):
                 raise_notice("object_processing_behind")
 
-            # high ffmpeg and detect CPU
+            # high stream and detect CPU
             ffmpeg_averages = {
-                camera: cpu_average(cpu_usages, camera_stats.get("ffmpeg_pid"))
+                camera: stream_cpu_usage(camera_stats)
                 for camera, camera_stats in cameras.items()
             }
 

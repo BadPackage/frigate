@@ -176,9 +176,13 @@ impl Cameras {
                     warning!("{name}: stream {stream_name} for {role:?} doesn't exist");
                     return None;
                 };
+                let stats = stats.clone();
                 std::thread::Builder::new()
                     .name(label)
-                    .spawn(move || work(stream))
+                    .spawn(move || {
+                        let _cpu = stats.track_thread();
+                        work(stream)
+                    })
                     .map_err(|e| warning!("{name}: can't start a thread: {e}"))
                     .ok()
             };

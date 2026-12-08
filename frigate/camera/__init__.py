@@ -31,6 +31,7 @@ class CameraMetrics:
     skipped_fps: ValueProxy[float]
     dropped_fps: ValueProxy[float]
     detect_cpu: ValueProxy[float]
+    stream_cpu: ValueProxy[float]
     read_start: ValueProxy[float]
     audio_rms: ValueProxy[float]
     audio_dBFS: ValueProxy[float]
@@ -50,6 +51,8 @@ class CameraMetrics:
         self.dropped_fps = manager.Value("d", 0)
         # cpu use of the camera's tracker thread in its detector, in percent
         self.detect_cpu = manager.Value("d", 0)
+        # cpu use of the camera's threads in the stream server, in percent
+        self.stream_cpu = manager.Value("d", 0)
         self.read_start = manager.Value("d", 0)
         self.audio_rms = manager.Value("d", 0)
         self.audio_dBFS = manager.Value("d", 0)
