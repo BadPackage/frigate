@@ -40,11 +40,6 @@ numpy == 2.5.*
 pillow == 13.0.*
 # the main modules only, nothing uses the contrib ones
 opencv-python-headless == 5.1.0.*
-scipy == 1.18.*
-# ONNX Runtime for the enrichment models; the detector brings its own on amd64
-onnxruntime == 1.32.*
-# Embeddings
-tokenizers == 0.23.*
 # Generative AI
 google-genai == 3.6.*
 ollama == 0.6.*
@@ -54,10 +49,6 @@ py-vapid == 1.9.6
 pywebpush == 2.5.*
 # Fixes webpush for some users (#20706); was Debian's python3-h2 before
 h2 == 4.4.*
-# alpr
-pyclipper == 1.4.*
-shapely == 2.2.*
-rapidfuzz==3.14.*
 # Prometheus metrics
 prometheus-client == 0.26.*
 # TFLite (LiteRT is the renamed tflite_runtime, which stopped at Python 3.12)

@@ -95,18 +95,22 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     && install -D -m 755 target/release/frigate-detector /rootfs/usr/local/bin/frigate-detector \
     && install -D -m 755 target/release/frigate-stream /rootfs/usr/local/bin/frigate-stream
 
-# ONNX Runtime with the OpenVINO execution provider, which runs detection on
-# x86 CPUs faster than ONNX Runtime's own CPU provider. Intel only publishes it
-# for x86_64, and only as a Python wheel, which bundles OpenVINO. Only the
-# libraries the CPU needs are kept. The standard image uses it; the GPU images
-# build from deps and keep using their onnxruntime package.
-FROM wget AS onnxruntime-openvino
+# Native ONNX Runtime libraries for the standard image (no Python wheel at
+# runtime). On amd64 this extracts ONNX Runtime with the OpenVINO execution
+# provider, which runs on x86 CPUs faster than ONNX Runtime's own CPU provider;
+# Intel only publishes it for x86_64 as a Python wheel, and only the libraries
+# the CPU needs are kept. On arm64 it extracts the standard CPU ONNX Runtime
+# shared libraries from the official aarch64 wheel. The GPU images (CUDA, ROCm)
+# build from deps and unpack their own native ONNX Runtime libraries.
+FROM wget AS onnxruntime-lib
 ARG TARGETARCH
 ARG ORT_OPENVINO_WHEEL=https://files.pythonhosted.org/packages/08/07/f225999919f56506b603aaa3ff837ad563ab26f86906ed7fa7e5abcd849e/onnxruntime_openvino-1.24.1-cp313-cp313-manylinux_2_28_x86_64.whl
 ARG ORT_OPENVINO_SHA256=2c3bb73e68ac27f4891af8a595c1faf574ec68b772e6583c90a0b997a1822782
-RUN mkdir -p /rootfs/usr/local/lib/onnxruntime-openvino \
+ARG ORT_ARM64_WHEEL=https://files.pythonhosted.org/packages/04/69/325c7e39e7000eadbbbfe39c07b42a3d2958a095cd46eeeb44cc235b2ed9/onnxruntime-1.32.0-cp314-cp314-manylinux_2_28_aarch64.whl
+ARG ORT_ARM64_SHA256=4135431395c1f37de0811f452c20a8b774f51812fda6c49611ed9899bbdbeeb4
+RUN apt-get update && apt-get install -y --no-install-recommends unzip && rm -rf /var/lib/apt/lists/* \
     && if [ "$TARGETARCH" = "amd64" ]; then \
-        apt-get update && apt-get install -y unzip && rm -rf /var/lib/apt/lists/* \
+        mkdir -p /rootfs/usr/local/lib/onnxruntime-openvino \
         && wget -qO /tmp/ort.whl "$ORT_OPENVINO_WHEEL" \
         && echo "$ORT_OPENVINO_SHA256  /tmp/ort.whl" | sha256sum -c - \
         && unzip -j /tmp/ort.whl -d /rootfs/usr/local/lib/onnxruntime-openvino \
@@ -121,6 +125,17 @@ RUN mkdir -p /rootfs/usr/local/lib/onnxruntime-openvino \
             onnxruntime/capi/libtbbmalloc.so \
         && ln -s libonnxruntime.so.1.24.1 /rootfs/usr/local/lib/onnxruntime-openvino/libonnxruntime.so \
         && rm /tmp/ort.whl; \
+    elif [ "$TARGETARCH" = "arm64" ]; then \
+        mkdir -p /rootfs/usr/local/lib/onnxruntime \
+        && wget -qO /tmp/ort.whl "$ORT_ARM64_WHEEL" \
+        && echo "$ORT_ARM64_SHA256  /tmp/ort.whl" | sha256sum -c - \
+        && unzip -j /tmp/ort.whl -d /rootfs/usr/local/lib/onnxruntime \
+            onnxruntime/capi/libonnxruntime.so.1.32.0 \
+            onnxruntime/capi/libonnxruntime_providers_shared.so \
+        && ln -s libonnxruntime.so.1.32.0 /rootfs/usr/local/lib/onnxruntime/libonnxruntime.so \
+        && rm /tmp/ort.whl; \
+    else \
+        echo "Unsupported TARGETARCH: $TARGETARCH" >&2; exit 1; \
     fi \
     && chmod -R a+rX /rootfs
 
@@ -173,13 +188,11 @@ RUN apt-get -qq update \
     build-essential cmake git pkg-config libgtk-3-dev \
     libavcodec-dev libavformat-dev libswscale-dev libv4l-dev \
     libxvidcore-dev libx264-dev libjpeg-dev libpng-dev libtiff-dev \
-    gfortran openexr libssl-dev \
+    openexr libssl-dev \
     libtbbmalloc2 libtbb-dev libdc1394-dev libopenexr-dev \
     libgstreamer-plugins-base1.0-dev libgstreamer1.0-dev \
     # sqlite3 dependencies
-    tclsh \
-    # scipy dependencies
-    gcc gfortran libopenblas-dev liblapack-dev && \
+    tclsh && \
     rm -rf /var/lib/apt/lists/*
 
 RUN --mount=type=bind,from=uv,source=/uv,target=/deps/uv \
@@ -231,10 +244,6 @@ ARG APT_KEY_DONT_WARN_ON_DANGEROUS_USAGE=DontWarn
 # https://github.com/NVIDIA/nvidia-docker/wiki/Installation-(Native-GPU-Support)
 ENV NVIDIA_VISIBLE_DEVICES=all
 ENV NVIDIA_DRIVER_CAPABILITIES="compute,video,utility"
-
-# Disable tokenizer parallelism warning
-# https://stackoverflow.com/questions/62691279/how-to-disable-tokenizers-parallelism-true-false-warning/72926996#72926996
-ENV TOKENIZERS_PARALLELISM=true
 
 # Set OpenCV ffmpeg loglevel to fatal: https://ffmpeg.org/doxygen/trunk/log_8h.html
 ENV OPENCV_FFMPEG_LOGLEVEL=8
@@ -314,8 +323,20 @@ CMD []
 HEALTHCHECK --start-period=300s --start-interval=5s --interval=15s --timeout=5s --retries=3 \
     CMD test -f /dev/shm/.frigate-is-stopping && exit 0; curl --fail --silent --show-error http://127.0.0.1:5000/api/version || exit 1
 
+# Standard image deps with native ONNX Runtime (amd64 OpenVINO, arm64 CPU).
+# GPU images inherit directly from deps instead of this stage.
+FROM deps AS deps-ort-amd64
+COPY --from=onnxruntime-lib /rootfs/ /
+ENV ORT_DYLIB_PATH=/usr/local/lib/onnxruntime-openvino/libonnxruntime.so
+
+FROM deps AS deps-ort-arm64
+COPY --from=onnxruntime-lib /rootfs/ /
+RUN echo "/usr/local/lib/onnxruntime" > /etc/ld.so.conf.d/onnxruntime.conf \
+    && ldconfig
+ENV ORT_DYLIB_PATH=/usr/local/lib/onnxruntime/libonnxruntime.so
+
 # Frigate deps with Node.js and NPM for devcontainer
-FROM deps AS devcontainer
+FROM deps-ort-${TARGETARCH} AS devcontainer
 
 # /config here is the developer's bind-mounted checkout, not a data volume, so
 # the prepare ownership sweep must not run: it would chown the source tree to
@@ -372,15 +393,11 @@ COPY migrations migrations/
 COPY --from=web-build /work/dist/ web/
 
 # Frigate final container
-FROM deps AS frigate
+FROM deps-ort-${TARGETARCH} AS frigate
 
 WORKDIR /opt/frigate/
 COPY --from=rootfs / /
-COPY --from=onnxruntime-openvino /rootfs/ /
 ENV FRIGATE_IMAGE_VARIANT=standard
-# The detector's ONNX Runtime. It only exists on amd64; elsewhere the detector
-# uses the onnxruntime package's library instead.
-ENV ORT_DYLIB_PATH=/usr/local/lib/onnxruntime-openvino/libonnxruntime.so
 
 # Pre-compile bytecode so a read-only rootfs doesn't force re-parsing the
 # source tree on every boot (pip-installed packages are already compiled)
