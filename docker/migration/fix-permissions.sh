@@ -10,7 +10,7 @@
 
 set -o errexit -o nounset -o pipefail
 
-IMAGE="${FRIGATE_IMAGE:-ghcr.io/blakeblackshear/frigate:stable}"
+IMAGE="${FRIGATE_IMAGE:-git.freddy.rs/freddy-images/frigate:latest}"
 
 dry_run_flag=""
 if [[ "${1:-}" == "--dry-run" ]]; then
