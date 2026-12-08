@@ -857,6 +857,32 @@ class TestEnrichmentClient(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertEqual(len(server.run_calls), 20)
 
+    def test_finished_threads_release_their_connections(self) -> None:
+        server = self._start_server()
+        client = self._client()
+
+        def caller() -> None:
+            client.ping()
+
+        for _ in range(20):
+            thread = threading.Thread(target=caller)
+            thread.start()
+            thread.join(timeout=5)
+
+        def open_connections() -> int:
+            with server._lock:
+                return len(server._clients)
+
+        deadline = time.monotonic() + 3.0
+        while open_connections() > 0 and time.monotonic() < deadline:
+            time.sleep(0.02)
+
+        self.assertEqual(open_connections(), 0)
+        self.assertEqual(len(client._connections), 0)
+
+        # The client still works from the current thread afterwards
+        self.assertTrue(client.ping())
+
     def test_get_optimized_runner_uses_env_socket_and_avoids_onnxruntime(self) -> None:
         self._start_server(device="CUDA")
 
