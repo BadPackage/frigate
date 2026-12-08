@@ -1,6 +1,5 @@
-"""JinaV1 Embeddings."""
+"""JinaV1 Embeddings backed by native Rust preprocessing and ONNX inference."""
 
-import json
 import logging
 import os
 import threading
@@ -11,7 +10,14 @@ from PIL import Image
 
 from frigate.comms.inter_process import InterProcessRequestor
 from frigate.const import MODEL_CACHE_DIR
-from frigate.detectors.detection_runners import BaseModelRunner, get_optimized_runner
+from frigate.detectors.detection_runners import record_loaded_device
+from frigate.detectors.enrichment_client import (
+    EnrichmentClient,
+    EnrichmentError,
+    SemanticModel,
+    get_enrichment_client,
+    is_unknown_model_error,
+)
 from frigate.embeddings.types import EnrichmentModelTypeEnum
 from frigate.types import ModelStatusTypesEnum
 from frigate.util.downloader import ModelDownloader
@@ -19,18 +25,10 @@ from frigate.util.downloader import ModelDownloader
 from .base_embedding import (
     TOKENIZER_FILE,
     BaseEmbedding,
-    load_tokenizer,
     migrate_legacy_tokenizer,
 )
 
 logger = logging.getLogger(__name__)
-
-RESAMPLE_FILTERS = {
-    "nearest": Image.Resampling.NEAREST,
-    "bilinear": Image.Resampling.BILINEAR,
-    "bicubic": Image.Resampling.BICUBIC,
-    "lanczos": Image.Resampling.LANCZOS,
-}
 
 
 class JinaV1TextEmbedding(BaseEmbedding):
@@ -39,6 +37,7 @@ class JinaV1TextEmbedding(BaseEmbedding):
         model_size: str,
         requestor: InterProcessRequestor,
         device: str = "AUTO",
+        client: EnrichmentClient | None = None,
     ):
         HF_ENDPOINT = os.environ.get("HF_ENDPOINT", "https://huggingface.co")
         super().__init__(
@@ -53,8 +52,9 @@ class JinaV1TextEmbedding(BaseEmbedding):
         self.model_size = model_size
         self.device = device
         self.download_path = os.path.join(MODEL_CACHE_DIR, self.model_name)
-        self.tokenizer = None
-        self.runner = None
+        self._client = client
+        self._model: SemanticModel | None = None
+        self._load_generation = 0
         self._lock = threading.Lock()
         files_names = list(self.download_urls.keys())
         migrate_legacy_tokenizer(self.download_path)
@@ -62,7 +62,7 @@ class JinaV1TextEmbedding(BaseEmbedding):
         if not all(
             os.path.exists(os.path.join(self.download_path, n)) for n in files_names
         ):
-            logger.debug(f"starting model download for {self.model_name}")
+            logger.debug("starting model download for %s", self.model_name)
             self.downloader = ModelDownloader(
                 model_name=self.model_name,
                 download_path=self.download_path,
@@ -79,36 +79,76 @@ class JinaV1TextEmbedding(BaseEmbedding):
                 ModelStatusTypesEnum.downloaded,
             )
             self._load_model_and_utils()
-            logger.debug(f"models are already downloaded for {self.model_name}")
+            logger.debug("models are already downloaded for %s", self.model_name)
 
-    def _load_model_and_utils(self):
-        if self.runner is None:
+    def _enrichment_client(self) -> EnrichmentClient:
+        if self._client is None:
+            self._client = get_enrichment_client()
+        return self._client
+
+    def _load_remote(self) -> SemanticModel:
+        model_path = os.path.join(self.download_path, self.model_file)
+        tokenizer_path = os.path.join(self.download_path, TOKENIZER_FILE)
+        loaded = self._enrichment_client().semantic_load(
+            kind="jina_v1_text",
+            model_path=model_path,
+            device=self.device,
+            tokenizer_path=tokenizer_path,
+        )
+        record_loaded_device(
+            model_path, EnrichmentModelTypeEnum.jina_v1.value, loaded.device
+        )
+        return loaded
+
+    def _load_model_and_utils(self) -> None:
+        with self._lock:
+            if self._model is not None:
+                return
             if self.downloader:
                 self.downloader.wait_for_download()
+            self._model = self._load_remote()
 
-            self.tokenizer = load_tokenizer(
-                os.path.join(self.download_path, TOKENIZER_FILE),
-                pad_to_longest=True,
-            )
-
-            self.runner = get_optimized_runner(
-                os.path.join(self.download_path, self.model_file),
-                self.device,
-                model_type=EnrichmentModelTypeEnum.jina_v1.value,
-            )
-
-    def _preprocess_inputs(self, raw_inputs):
+    def _reload_if_stale(self, failed_generation: int) -> int:
         with self._lock:
-            encodings = self.tokenizer.encode_batch(raw_inputs)
+            if self._model is not None and self._load_generation != failed_generation:
+                return self._model.model_id
+            self._model = self._load_remote()
+            self._load_generation += 1
+            return self._model.model_id
 
-        return [
-            {
-                "input_ids": np.array([encoding.ids], dtype=np.int64),
-                "token_type_ids": np.array([encoding.type_ids], dtype=np.int64),
-                "attention_mask": np.array([encoding.attention_mask], dtype=np.int64),
-            }
-            for encoding in encodings
-        ]
+    def _preprocess_inputs(self, raw_inputs: Any) -> Any:
+        return list(raw_inputs)
+
+    def __call__(self, inputs: list[str] | str) -> list[np.ndarray]:
+        self._load_model_and_utils()
+        texts = [inputs] if isinstance(inputs, str) else list(inputs)
+
+        with self._lock:
+            assert self._model is not None
+            model_id = self._model.model_id
+            generation = self._load_generation
+
+        client = self._enrichment_client()
+        try:
+            embeddings = client.semantic_embed_text(model_id, texts)
+        except (OSError, EOFError) as err:
+            logger.warning(
+                "Enrichment connection lost running jina_v1 text (%s), reloading model",
+                err,
+            )
+            model_id = self._reload_if_stale(generation)
+            embeddings = client.semantic_embed_text(model_id, texts)
+        except EnrichmentError as err:
+            if not is_unknown_model_error(err):
+                raise
+            logger.warning(
+                "Enrichment model jina_v1 text missing on server (%s), reloading model",
+                err,
+            )
+            model_id = self._reload_if_stale(generation)
+            embeddings = client.semantic_embed_text(model_id, texts)
+
+        return [embedding for embedding in embeddings]
 
 
 class JinaV1ImageEmbedding(BaseEmbedding):
@@ -117,6 +157,7 @@ class JinaV1ImageEmbedding(BaseEmbedding):
         model_size: str,
         requestor: InterProcessRequestor,
         device: str = "AUTO",
+        client: EnrichmentClient | None = None,
     ):
         model_file = (
             "vision_model_fp16.onnx"
@@ -136,14 +177,15 @@ class JinaV1ImageEmbedding(BaseEmbedding):
         self.model_size = model_size
         self.device = device
         self.download_path = os.path.join(MODEL_CACHE_DIR, self.model_name)
-        self.preprocessor_config: dict[str, Any] = {}
-        self.runner: BaseModelRunner | None = None
+        self._client = client
+        self._model: SemanticModel | None = None
+        self._load_generation = 0
         self._lock = threading.Lock()
         files_names = list(self.download_urls.keys())
         if not all(
             os.path.exists(os.path.join(self.download_path, n)) for n in files_names
         ):
-            logger.debug(f"starting model download for {self.model_name}")
+            logger.debug("starting model download for %s", self.model_name)
             self.downloader = ModelDownloader(
                 model_name=self.model_name,
                 download_path=self.download_path,
@@ -163,82 +205,75 @@ class JinaV1ImageEmbedding(BaseEmbedding):
                 ModelStatusTypesEnum.downloaded,
             )
             self._load_model_and_utils()
-            logger.debug(f"models are already downloaded for {self.model_name}")
+            logger.debug("models are already downloaded for %s", self.model_name)
 
-    def _load_model_and_utils(self):
-        if self.runner is None:
+    def _enrichment_client(self) -> EnrichmentClient:
+        if self._client is None:
+            self._client = get_enrichment_client()
+        return self._client
+
+    def _load_remote(self) -> SemanticModel:
+        model_path = os.path.join(self.download_path, self.model_file)
+        preprocessor_path = os.path.join(self.download_path, "preprocessor_config.json")
+        loaded = self._enrichment_client().semantic_load(
+            kind="jina_v1_vision",
+            model_path=model_path,
+            device=self.device,
+            preprocessor_config_path=preprocessor_path,
+        )
+        record_loaded_device(
+            model_path, EnrichmentModelTypeEnum.jina_v1.value, loaded.device
+        )
+        return loaded
+
+    def _load_model_and_utils(self) -> None:
+        with self._lock:
+            if self._model is not None:
+                return
             if self.downloader:
                 self.downloader.wait_for_download()
+            self._model = self._load_remote()
 
-            with open(
-                os.path.join(self.download_path, "preprocessor_config.json")
-            ) as f:
-                self.preprocessor_config = json.load(f)
-
-            self.runner = get_optimized_runner(
-                os.path.join(self.download_path, self.model_file),
-                self.device,
-                model_type=EnrichmentModelTypeEnum.jina_v1.value,
-            )
-
-    def _preprocess_image(self, image: Image.Image) -> np.ndarray:
-        """Resize, center crop, and normalize an image for the vision model.
-
-        Follows the model's preprocessor config: the shortest edge is resized
-        to the config size, the center is cropped to a square of that size,
-        and pixels are scaled to [0, 1] and normalized with the config mean
-        and std.
-
-        Args:
-            image: The image to preprocess
-
-        Returns:
-            Pixel values shaped (1, 3, size, size)
-        """
-        config = self.preprocessor_config
-
-        if config.get("resize_mode", "shortest") != "shortest":
-            raise ValueError(f"Unsupported resize_mode {config['resize_mode']}")
-
-        size = config["size"]
-
-        # transparent areas become white rather than whatever color the
-        # transparent pixels happen to hold
-        if "A" in image.getbands() or image.info.get("transparency") is not None:
-            background = Image.new("RGBA", image.size, (255, 255, 255, 255))
-            image = Image.alpha_composite(background, image.convert("RGBA"))
-
-        image = image.convert("RGB")
-
-        # the long edge is truncated, not rounded
-        width, height = image.size
-        if width <= height:
-            new_size = (size, int(size * height / width))
-        else:
-            new_size = (int(size * width / height), size)
-
-        image = image.resize(
-            new_size, resample=RESAMPLE_FILTERS[config["interpolation"]]
-        )
-
-        pixels = np.asarray(image)
-        top = (pixels.shape[0] - size) // 2
-        left = (pixels.shape[1] - size) // 2
-        pixels = pixels[top : top + size, left : left + size]
-
-        # scaled in float64 and normalized in float32, the same precision the
-        # transformers CLIP image processor this replaces used
-        pixels = (pixels.astype(np.float64) * (1 / 255)).astype(np.float32)
-        mean = np.array(config["mean"], dtype=np.float32)
-        std = np.array(config["std"], dtype=np.float32)
-        pixels = (pixels - mean) / std
-
-        return pixels.transpose(2, 0, 1)[np.newaxis]
-
-    def _preprocess_inputs(self, raw_inputs):
+    def _reload_if_stale(self, failed_generation: int) -> int:
         with self._lock:
-            processed_images = [self._process_image(img) for img in raw_inputs]
-            return [
-                {"pixel_values": self._preprocess_image(image)}
-                for image in processed_images
-            ]
+            if self._model is not None and self._load_generation != failed_generation:
+                return self._model.model_id
+            self._model = self._load_remote()
+            self._load_generation += 1
+            return self._model.model_id
+
+    def _preprocess_inputs(self, raw_inputs: Any) -> list[bytes]:
+        return [self._image_to_bytes(img) for img in raw_inputs]
+
+    def __call__(
+        self, inputs: list[bytes] | list[Image.Image] | list[str] | list[np.ndarray]
+    ) -> list[np.ndarray]:
+        self._load_model_and_utils()
+        raw_images = self._preprocess_inputs(inputs)
+
+        with self._lock:
+            assert self._model is not None
+            model_id = self._model.model_id
+            generation = self._load_generation
+
+        client = self._enrichment_client()
+        try:
+            embeddings = client.semantic_embed_images(model_id, raw_images)
+        except (OSError, EOFError) as err:
+            logger.warning(
+                "Enrichment connection lost running jina_v1 vision (%s), reloading model",
+                err,
+            )
+            model_id = self._reload_if_stale(generation)
+            embeddings = client.semantic_embed_images(model_id, raw_images)
+        except EnrichmentError as err:
+            if not is_unknown_model_error(err):
+                raise
+            logger.warning(
+                "Enrichment model jina_v1 vision missing on server (%s), reloading model",
+                err,
+            )
+            model_id = self._reload_if_stale(generation)
+            embeddings = client.semantic_embed_images(model_id, raw_images)
+
+        return [embedding for embedding in embeddings]

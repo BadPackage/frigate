@@ -29,6 +29,11 @@ use serde::{Deserialize, Serialize};
 use crate::config::ProviderOptions;
 use crate::engine::load_enrichment_session;
 use crate::error;
+use crate::face::{
+    FaceConfigureParams, FaceConfigureResult, FaceDetectCropResult, FaceEngine, FaceMatchResult,
+    FaceProcessShmParams, FaceProcessShmResult,
+};
+use crate::semantic::{SemanticEngine, SemanticKind, SemanticLoadResult};
 
 /// Maximum JSON header size accepted on the enrichment RPC socket (16 MiB).
 pub const MAX_HEADER_BYTES: usize = 16 * 1024 * 1024;
@@ -149,6 +154,50 @@ pub struct LoadedModelInfo {
     pub device: String,
 }
 
+/// Owned typed input tensor passed directly from native Rust pipelines to ONNX Runtime.
+#[derive(Debug)]
+pub enum NativeInput {
+    F32 {
+        name: String,
+        shape: Vec<usize>,
+        data: Vec<f32>,
+    },
+    I64 {
+        name: String,
+        shape: Vec<usize>,
+        data: Vec<i64>,
+    },
+}
+
+/// Float32 output tensor returned by native Rust pipeline inference.
+#[derive(Clone, Debug)]
+pub struct NativeOutput {
+    pub name: String,
+    pub shape: Vec<usize>,
+    pub data: Vec<f32>,
+}
+
+/// Shared session loading and zero-serialization native inference interface
+/// backing both [`SemanticEngine`] and [`FaceEngine`].
+pub trait ModelRunner: Send + Sync + 'static {
+    fn load_model(
+        &self,
+        path: PathBuf,
+        device: String,
+        model_type: String,
+    ) -> Result<LoadModelResult, String>;
+
+    fn run_native(
+        &self,
+        model_id: u64,
+        inputs: Vec<NativeInput>,
+    ) -> Result<Vec<NativeOutput>, String>;
+}
+
+fn default_face_threshold() -> f32 {
+    0.5
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 enum Request {
@@ -168,6 +217,42 @@ enum Request {
         model_id: u64,
     },
     LoadedDevices,
+    SemanticLoad {
+        kind: SemanticKind,
+        model_path: PathBuf,
+        #[serde(default)]
+        device: Option<String>,
+        #[serde(default)]
+        tokenizer_path: Option<PathBuf>,
+        #[serde(default)]
+        preprocessor_config_path: Option<PathBuf>,
+    },
+    SemanticEmbedText {
+        model_id: u64,
+        texts: Vec<String>,
+    },
+    SemanticEmbedImages {
+        model_id: u64,
+        lengths: Vec<usize>,
+    },
+    FaceConfigure(FaceConfigureParams),
+    FaceProcessShm(FaceProcessShmParams),
+    FaceRecognize {
+        image_bytes: usize,
+        #[serde(default = "default_face_threshold")]
+        threshold: f32,
+    },
+    FaceDetectCrop {
+        image_bytes: usize,
+        #[serde(default = "default_face_threshold")]
+        threshold: f32,
+    },
+    FaceReprocess {
+        image_path: PathBuf,
+        #[serde(default = "default_face_threshold")]
+        threshold: f32,
+    },
+    FaceClearGallery,
 }
 
 #[derive(Debug, Serialize)]
@@ -194,6 +279,31 @@ enum ResponseHeader {
     LoadedDevices {
         ok: bool,
         models: Vec<LoadedModelInfo>,
+    },
+    SemanticLoad {
+        ok: bool,
+        model_id: u64,
+        device: String,
+    },
+    FaceConfigure {
+        ok: bool,
+        #[serde(flatten)]
+        result: FaceConfigureResult,
+    },
+    FaceProcessShm {
+        ok: bool,
+        #[serde(flatten)]
+        result: FaceProcessShmResult,
+    },
+    FaceMatch {
+        ok: bool,
+        #[serde(flatten)]
+        result: FaceMatchResult,
+    },
+    FaceDetectCrop {
+        ok: bool,
+        #[serde(flatten)]
+        result: FaceDetectCropResult,
     },
 }
 
@@ -595,6 +705,49 @@ pub trait EnrichmentHandler: Send + Sync + 'static {
     fn unload_model(&self, model_id: u64) -> Result<(), String>;
 
     fn loaded_devices(&self) -> Vec<LoadedModelInfo>;
+
+    fn semantic_load(
+        &self,
+        kind: SemanticKind,
+        model_path: PathBuf,
+        device: String,
+        tokenizer_path: Option<PathBuf>,
+        preprocessor_config_path: Option<PathBuf>,
+    ) -> Result<SemanticLoadResult, String>;
+
+    fn semantic_embed_text(
+        &self,
+        model_id: u64,
+        texts: Vec<String>,
+    ) -> Result<(Vec<TensorSpec>, Vec<u8>), String>;
+
+    fn semantic_embed_images(
+        &self,
+        model_id: u64,
+        lengths: &[usize],
+        payload: &[u8],
+    ) -> Result<(Vec<TensorSpec>, Vec<u8>), String>;
+
+    fn face_configure(&self, params: FaceConfigureParams) -> Result<FaceConfigureResult, String>;
+
+    fn face_process_shm(
+        &self,
+        params: FaceProcessShmParams,
+        raw_rgb: &[u8],
+    ) -> Result<(FaceProcessShmResult, Vec<u8>), String>;
+
+    fn face_recognize(&self, image_bytes: &[u8], threshold: f32)
+    -> Result<FaceMatchResult, String>;
+
+    fn face_detect_crop(
+        &self,
+        image_bytes: &[u8],
+        threshold: f32,
+    ) -> Result<FaceDetectCropResult, String>;
+
+    fn face_reprocess(&self, image_path: &Path, threshold: f32) -> Result<FaceMatchResult, String>;
+
+    fn face_clear_gallery(&self) -> Result<(), String>;
 }
 
 type ModelKey = (PathBuf, String, String);
@@ -616,6 +769,12 @@ trait SessionBackend<S>: Send + Sync + 'static {
         inputs: &[TensorSpec],
         payload: &[u8],
     ) -> Result<(Vec<TensorSpec>, Vec<u8>), String>;
+
+    fn run_native(
+        &self,
+        session: &mut S,
+        inputs: Vec<NativeInput>,
+    ) -> Result<Vec<NativeOutput>, String>;
 }
 
 struct ModelEntry<S> {
@@ -751,6 +910,21 @@ where
         self.backend.run(&mut session, inputs, payload)
     }
 
+    fn run_native(
+        &self,
+        model_id: u64,
+        inputs: Vec<NativeInput>,
+    ) -> Result<Vec<NativeOutput>, String> {
+        let entry = {
+            let sessions = self.sessions.read().unwrap_or_else(|p| p.into_inner());
+            sessions.get(&model_id).cloned()
+        }
+        .ok_or_else(|| format!("unknown model_id {model_id}"))?;
+
+        let mut session = entry.session.lock().unwrap_or_else(|p| p.into_inner());
+        self.backend.run_native(&mut session, inputs)
+    }
+
     fn unload_model(&self, model_id: u64) {
         // Remove under lock, then drop the session outside the locks so VRAM
         // release never blocks other registry operations.
@@ -793,6 +967,64 @@ where
             .collect();
         models.sort_by_key(|m| m.model_id);
         models
+    }
+}
+
+impl<S, B> ModelRunner for SessionStore<S, B>
+where
+    S: Send + 'static,
+    B: SessionBackend<S>,
+{
+    fn load_model(
+        &self,
+        path: PathBuf,
+        device: String,
+        model_type: String,
+    ) -> Result<LoadModelResult, String> {
+        SessionStore::load_model(self, path, device, model_type)
+    }
+
+    fn run_native(
+        &self,
+        model_id: u64,
+        inputs: Vec<NativeInput>,
+    ) -> Result<Vec<NativeOutput>, String> {
+        SessionStore::run_native(self, model_id, inputs)
+    }
+}
+
+fn ort_value_to_native_f32(name: &str, value: &DynValue) -> Result<NativeOutput, String> {
+    let ValueType::Tensor { ty, .. } = value.dtype() else {
+        return Err(format!(
+            "unsupported output value type for {name:?}: {:?}",
+            value.dtype()
+        ));
+    };
+
+    fn extract<T: ort::value::PrimitiveTensorElementType + Copy>(
+        name: &str,
+        value: &DynValue,
+        convert: impl Fn(T) -> f32,
+    ) -> Result<NativeOutput, String> {
+        let (shape, data) = value.try_extract_tensor::<T>().map_err(|e| e.to_string())?;
+        let shape = extract_shape_usize(name, shape)?;
+        Ok(NativeOutput {
+            name: name.to_string(),
+            shape,
+            data: data.iter().copied().map(convert).collect(),
+        })
+    }
+
+    match ty {
+        TensorElementType::Float32 => extract::<f32>(name, value, |v| v),
+        TensorElementType::Float64 => extract::<f64>(name, value, |v| v as f32),
+        TensorElementType::Int64 => extract::<i64>(name, value, |v| v as f32),
+        TensorElementType::Int32 => extract::<i32>(name, value, |v| v as f32),
+        TensorElementType::Uint8 => extract::<u8>(name, value, |v| v as f32),
+        TensorElementType::Int8 => extract::<i8>(name, value, |v| v as f32),
+        other => Err(format!(
+            "unsupported native output tensor element type {other:?} for {name:?}"
+        )),
     }
 }
 
@@ -859,23 +1091,69 @@ impl SessionBackend<Session> for OrtBackend {
 
         Ok((out_specs, out_payload))
     }
+
+    fn run_native(
+        &self,
+        session: &mut Session,
+        inputs: Vec<NativeInput>,
+    ) -> Result<Vec<NativeOutput>, String> {
+        let fail = |e: ort::Error| e.to_string();
+        let mut ort_inputs: Vec<(String, DynValue)> = Vec::with_capacity(inputs.len());
+
+        for input in inputs {
+            match input {
+                NativeInput::F32 { name, shape, data } => {
+                    let tensor = Tensor::from_array((shape, data)).map_err(fail)?.into_dyn();
+                    ort_inputs.push((name, tensor));
+                }
+                NativeInput::I64 { name, shape, data } => {
+                    let tensor = Tensor::from_array((shape, data)).map_err(fail)?.into_dyn();
+                    ort_inputs.push((name, tensor));
+                }
+            }
+        }
+
+        let outputs = session
+            .run(SessionInputs::from(ort_inputs))
+            .map_err(|e| format!("inference failed: {e}"))?;
+
+        let mut results = Vec::with_capacity(outputs.len());
+        for (name, value) in outputs.iter() {
+            results.push(ort_value_to_native_f32(name, &value)?);
+        }
+        Ok(results)
+    }
 }
 
-/// Production registry of ONNX Runtime enrichment sessions sharing the
-/// detector process's [`Environment`].
-pub struct EnrichmentRegistry {
-    store: SessionStore<Session, OrtBackend>,
+struct EnrichmentService<S, B> {
+    store: Arc<SessionStore<S, B>>,
+    semantic: SemanticEngine,
+    face: FaceEngine,
 }
 
-impl EnrichmentRegistry {
-    pub fn new(env: Environment, options: ProviderOptions) -> Self {
+impl<S, B> EnrichmentService<S, B>
+where
+    S: Send + 'static,
+    B: SessionBackend<S>,
+{
+    fn new(backend: B, shm_dir: PathBuf) -> Self {
+        let store = Arc::new(SessionStore::new(backend));
+        let runner: Arc<dyn ModelRunner> = store.clone();
+        let semantic = SemanticEngine::new(runner.clone());
+        let face = FaceEngine::new(runner, shm_dir);
         Self {
-            store: SessionStore::new(OrtBackend { env, options }),
+            store,
+            semantic,
+            face,
         }
     }
 }
 
-impl EnrichmentHandler for EnrichmentRegistry {
+impl<S, B> EnrichmentHandler for EnrichmentService<S, B>
+where
+    S: Send + 'static,
+    B: SessionBackend<S>,
+{
     fn load_model(
         &self,
         path: PathBuf,
@@ -895,12 +1173,208 @@ impl EnrichmentHandler for EnrichmentRegistry {
     }
 
     fn unload_model(&self, model_id: u64) -> Result<(), String> {
+        self.semantic.remove(model_id);
         self.store.unload_model(model_id);
         Ok(())
     }
 
     fn loaded_devices(&self) -> Vec<LoadedModelInfo> {
         self.store.loaded_devices()
+    }
+
+    fn semantic_load(
+        &self,
+        kind: SemanticKind,
+        model_path: PathBuf,
+        device: String,
+        tokenizer_path: Option<PathBuf>,
+        preprocessor_config_path: Option<PathBuf>,
+    ) -> Result<SemanticLoadResult, String> {
+        self.semantic.load(
+            kind,
+            model_path,
+            device,
+            tokenizer_path,
+            preprocessor_config_path,
+        )
+    }
+
+    fn semantic_embed_text(
+        &self,
+        model_id: u64,
+        texts: Vec<String>,
+    ) -> Result<(Vec<TensorSpec>, Vec<u8>), String> {
+        self.semantic.embed_text(model_id, texts)
+    }
+
+    fn semantic_embed_images(
+        &self,
+        model_id: u64,
+        lengths: &[usize],
+        payload: &[u8],
+    ) -> Result<(Vec<TensorSpec>, Vec<u8>), String> {
+        self.semantic.embed_images(model_id, lengths, payload)
+    }
+
+    fn face_configure(&self, params: FaceConfigureParams) -> Result<FaceConfigureResult, String> {
+        self.face.configure(params)
+    }
+
+    fn face_process_shm(
+        &self,
+        params: FaceProcessShmParams,
+        raw_rgb: &[u8],
+    ) -> Result<(FaceProcessShmResult, Vec<u8>), String> {
+        self.face.process_shm(params, raw_rgb)
+    }
+
+    fn face_recognize(
+        &self,
+        image_bytes: &[u8],
+        threshold: f32,
+    ) -> Result<FaceMatchResult, String> {
+        self.face.recognize(image_bytes, threshold)
+    }
+
+    fn face_detect_crop(
+        &self,
+        image_bytes: &[u8],
+        threshold: f32,
+    ) -> Result<FaceDetectCropResult, String> {
+        self.face.detect_crop(image_bytes, threshold)
+    }
+
+    fn face_reprocess(&self, image_path: &Path, threshold: f32) -> Result<FaceMatchResult, String> {
+        self.face.reprocess(image_path, threshold)
+    }
+
+    fn face_clear_gallery(&self) -> Result<(), String> {
+        self.face.clear_gallery();
+        Ok(())
+    }
+}
+
+fn default_shm_dir() -> PathBuf {
+    std::env::var_os("FRIGATE_SHM_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/dev/shm"))
+}
+
+/// Production registry of ONNX Runtime enrichment sessions sharing the
+/// detector process's [`Environment`].
+pub struct EnrichmentRegistry {
+    service: EnrichmentService<Session, OrtBackend>,
+}
+
+impl EnrichmentRegistry {
+    pub fn new(env: Environment, options: ProviderOptions) -> Self {
+        Self::with_shm_dir(env, options, default_shm_dir())
+    }
+
+    pub fn with_shm_dir(env: Environment, options: ProviderOptions, shm_dir: PathBuf) -> Self {
+        Self {
+            service: EnrichmentService::new(OrtBackend { env, options }, shm_dir),
+        }
+    }
+}
+
+impl EnrichmentHandler for EnrichmentRegistry {
+    fn load_model(
+        &self,
+        path: PathBuf,
+        device: String,
+        model_type: String,
+    ) -> Result<LoadModelResult, String> {
+        self.service.load_model(path, device, model_type)
+    }
+
+    fn run(
+        &self,
+        model_id: u64,
+        inputs: Vec<TensorSpec>,
+        payload: &[u8],
+    ) -> Result<(Vec<TensorSpec>, Vec<u8>), String> {
+        self.service.run(model_id, inputs, payload)
+    }
+
+    fn unload_model(&self, model_id: u64) -> Result<(), String> {
+        self.service.unload_model(model_id)
+    }
+
+    fn loaded_devices(&self) -> Vec<LoadedModelInfo> {
+        self.service.loaded_devices()
+    }
+
+    fn semantic_load(
+        &self,
+        kind: SemanticKind,
+        model_path: PathBuf,
+        device: String,
+        tokenizer_path: Option<PathBuf>,
+        preprocessor_config_path: Option<PathBuf>,
+    ) -> Result<SemanticLoadResult, String> {
+        self.service.semantic_load(
+            kind,
+            model_path,
+            device,
+            tokenizer_path,
+            preprocessor_config_path,
+        )
+    }
+
+    fn semantic_embed_text(
+        &self,
+        model_id: u64,
+        texts: Vec<String>,
+    ) -> Result<(Vec<TensorSpec>, Vec<u8>), String> {
+        self.service.semantic_embed_text(model_id, texts)
+    }
+
+    fn semantic_embed_images(
+        &self,
+        model_id: u64,
+        lengths: &[usize],
+        payload: &[u8],
+    ) -> Result<(Vec<TensorSpec>, Vec<u8>), String> {
+        self.service
+            .semantic_embed_images(model_id, lengths, payload)
+    }
+
+    fn face_configure(&self, params: FaceConfigureParams) -> Result<FaceConfigureResult, String> {
+        self.service.face_configure(params)
+    }
+
+    fn face_process_shm(
+        &self,
+        params: FaceProcessShmParams,
+        raw_rgb: &[u8],
+    ) -> Result<(FaceProcessShmResult, Vec<u8>), String> {
+        self.service.face_process_shm(params, raw_rgb)
+    }
+
+    fn face_recognize(
+        &self,
+        image_bytes: &[u8],
+        threshold: f32,
+    ) -> Result<FaceMatchResult, String> {
+        self.service.face_recognize(image_bytes, threshold)
+    }
+
+    fn face_detect_crop(
+        &self,
+        image_bytes: &[u8],
+        threshold: f32,
+    ) -> Result<FaceDetectCropResult, String> {
+        self.service.face_detect_crop(image_bytes, threshold)
+    }
+
+    fn face_reprocess(&self, image_path: &Path, threshold: f32) -> Result<FaceMatchResult, String> {
+        self.service.face_reprocess(image_path, threshold)
+    }
+
+    fn face_clear_gallery(&self) -> Result<(), String> {
+        self.service.face_clear_gallery()
     }
 }
 
@@ -1017,6 +1491,216 @@ fn serve_connection(mut stream: UnixStream, handler: Arc<dyn EnrichmentHandler>)
                 },
                 Vec::new(),
             ),
+            Request::SemanticLoad {
+                kind,
+                model_path,
+                device,
+                tokenizer_path,
+                preprocessor_config_path,
+            } => match handler.semantic_load(
+                kind,
+                model_path,
+                device.unwrap_or_default(),
+                tokenizer_path,
+                preprocessor_config_path,
+            ) {
+                Ok(loaded) => (
+                    ResponseHeader::SemanticLoad {
+                        ok: true,
+                        model_id: loaded.model_id,
+                        device: loaded.device,
+                    },
+                    Vec::new(),
+                ),
+                Err(e) => (
+                    ResponseHeader::Error {
+                        ok: false,
+                        error: e,
+                    },
+                    Vec::new(),
+                ),
+            },
+            Request::SemanticEmbedText { model_id, texts } => {
+                match handler.semantic_embed_text(model_id, texts) {
+                    Ok((outputs, out_payload)) => {
+                        (ResponseHeader::Run { ok: true, outputs }, out_payload)
+                    }
+                    Err(e) => (
+                        ResponseHeader::Error {
+                            ok: false,
+                            error: e,
+                        },
+                        Vec::new(),
+                    ),
+                }
+            }
+            Request::SemanticEmbedImages { model_id, lengths } => {
+                let payload_len = match lengths
+                    .iter()
+                    .try_fold(0usize, |acc, &len| acc.checked_add(len))
+                {
+                    Some(total) if total <= MAX_PAYLOAD_BYTES => total,
+                    Some(total) => {
+                        let _ = send_error(
+                            &mut stream,
+                            format!(
+                                "image payload size {total} exceeds maximum of {MAX_PAYLOAD_BYTES} bytes"
+                            ),
+                        );
+                        break;
+                    }
+                    None => {
+                        let _ =
+                            send_error(&mut stream, "image payload size overflowed".to_string());
+                        break;
+                    }
+                };
+
+                let mut payload = vec![0u8; payload_len];
+                if payload_len > 0 && read_exact_retry(&mut stream, &mut payload).is_err() {
+                    break;
+                }
+
+                match handler.semantic_embed_images(model_id, &lengths, &payload) {
+                    Ok((outputs, out_payload)) => {
+                        (ResponseHeader::Run { ok: true, outputs }, out_payload)
+                    }
+                    Err(e) => (
+                        ResponseHeader::Error {
+                            ok: false,
+                            error: e,
+                        },
+                        Vec::new(),
+                    ),
+                }
+            }
+            Request::FaceConfigure(params) => match handler.face_configure(params) {
+                Ok(result) => (
+                    ResponseHeader::FaceConfigure { ok: true, result },
+                    Vec::new(),
+                ),
+                Err(e) => (
+                    ResponseHeader::Error {
+                        ok: false,
+                        error: e,
+                    },
+                    Vec::new(),
+                ),
+            },
+            Request::FaceProcessShm(params) => {
+                if params.raw_rgb_bytes > MAX_PAYLOAD_BYTES {
+                    let _ = send_error(
+                        &mut stream,
+                        format!(
+                            "raw RGB payload size {} exceeds maximum of {MAX_PAYLOAD_BYTES} bytes",
+                            params.raw_rgb_bytes
+                        ),
+                    );
+                    break;
+                }
+
+                let mut payload = vec![0u8; params.raw_rgb_bytes];
+                if params.raw_rgb_bytes > 0 && read_exact_retry(&mut stream, &mut payload).is_err()
+                {
+                    break;
+                }
+
+                match handler.face_process_shm(params, &payload) {
+                    Ok((result, crop_payload)) => (
+                        ResponseHeader::FaceProcessShm { ok: true, result },
+                        crop_payload,
+                    ),
+                    Err(e) => (
+                        ResponseHeader::Error {
+                            ok: false,
+                            error: e,
+                        },
+                        Vec::new(),
+                    ),
+                }
+            }
+            Request::FaceRecognize {
+                image_bytes,
+                threshold,
+            } => {
+                if image_bytes > MAX_PAYLOAD_BYTES {
+                    let _ = send_error(
+                        &mut stream,
+                        format!(
+                            "image payload size {image_bytes} exceeds maximum of {MAX_PAYLOAD_BYTES} bytes"
+                        ),
+                    );
+                    break;
+                }
+                let mut payload = vec![0u8; image_bytes];
+                if image_bytes > 0 && read_exact_retry(&mut stream, &mut payload).is_err() {
+                    break;
+                }
+                match handler.face_recognize(&payload, threshold) {
+                    Ok(result) => (ResponseHeader::FaceMatch { ok: true, result }, Vec::new()),
+                    Err(e) => (
+                        ResponseHeader::Error {
+                            ok: false,
+                            error: e,
+                        },
+                        Vec::new(),
+                    ),
+                }
+            }
+            Request::FaceDetectCrop {
+                image_bytes,
+                threshold,
+            } => {
+                if image_bytes > MAX_PAYLOAD_BYTES {
+                    let _ = send_error(
+                        &mut stream,
+                        format!(
+                            "image payload size {image_bytes} exceeds maximum of {MAX_PAYLOAD_BYTES} bytes"
+                        ),
+                    );
+                    break;
+                }
+                let mut payload = vec![0u8; image_bytes];
+                if image_bytes > 0 && read_exact_retry(&mut stream, &mut payload).is_err() {
+                    break;
+                }
+                match handler.face_detect_crop(&payload, threshold) {
+                    Ok(result) => (
+                        ResponseHeader::FaceDetectCrop { ok: true, result },
+                        Vec::new(),
+                    ),
+                    Err(e) => (
+                        ResponseHeader::Error {
+                            ok: false,
+                            error: e,
+                        },
+                        Vec::new(),
+                    ),
+                }
+            }
+            Request::FaceReprocess {
+                image_path,
+                threshold,
+            } => match handler.face_reprocess(&image_path, threshold) {
+                Ok(result) => (ResponseHeader::FaceMatch { ok: true, result }, Vec::new()),
+                Err(e) => (
+                    ResponseHeader::Error {
+                        ok: false,
+                        error: e,
+                    },
+                    Vec::new(),
+                ),
+            },
+            Request::FaceClearGallery => match handler.face_clear_gallery() {
+                Ok(()) => (ResponseHeader::Ok { ok: true }, Vec::new()),
+                Err(e) => (
+                    ResponseHeader::Error {
+                        ok: false,
+                        error: e,
+                    },
+                    Vec::new(),
+                ),
+            },
         };
 
         if !send_header(&mut stream, &response, &response_payload) {
@@ -1143,7 +1827,11 @@ mod tests {
         let resp_header_bytes = read_header_bytes(stream).unwrap().unwrap();
         let resp_header: Value = serde_json::from_slice(&resp_header_bytes).unwrap();
 
-        let payload_len: usize = if header.get("op").and_then(Value::as_str) == Some("run") {
+        let op = header.get("op").and_then(Value::as_str);
+        let payload_len: usize = if matches!(
+            op,
+            Some("run" | "semantic_embed_text" | "semantic_embed_images")
+        ) {
             resp_header
                 .get("outputs")
                 .and_then(Value::as_array)
@@ -1154,6 +1842,11 @@ mod tests {
                         .sum()
                 })
                 .unwrap_or(0)
+        } else if op == Some("face_process_shm") {
+            resp_header
+                .get("crop_bytes")
+                .and_then(Value::as_u64)
+                .unwrap_or(0) as usize
         } else {
             0
         };
@@ -1168,6 +1861,7 @@ mod tests {
 
     struct MockSession {
         dropped: Arc<AtomicBool>,
+        model_type: String,
     }
 
     impl Drop for MockSession {
@@ -1197,7 +1891,7 @@ mod tests {
             &self,
             path: &Path,
             device: &str,
-            _model_type: &str,
+            model_type: &str,
         ) -> Result<LoadedSession<MockSession>, String> {
             if let Some((ref slow, ref entered, ref release)) = self.slow_path
                 && path == slow
@@ -1221,14 +1915,33 @@ mod tests {
                 _ => "CUDA",
             };
 
-            Ok(LoadedSession {
-                session: MockSession { dropped },
-                device: label.to_string(),
-                inputs: vec![IoMeta {
+            let inputs = match model_type {
+                "jina_v1" => vec![
+                    IoMeta {
+                        name: "input_ids".to_string(),
+                        dtype: "i64".to_string(),
+                        shape: vec![None, None],
+                    },
+                    IoMeta {
+                        name: "attention_mask".to_string(),
+                        dtype: "i64".to_string(),
+                        shape: vec![None, None],
+                    },
+                ],
+                _ => vec![IoMeta {
                     name: "input".to_string(),
                     dtype: "f32".to_string(),
                     shape: vec![None, Some(4)],
                 }],
+            };
+
+            Ok(LoadedSession {
+                session: MockSession {
+                    dropped,
+                    model_type: model_type.to_string(),
+                },
+                device: label.to_string(),
+                inputs,
                 outputs: vec![IoMeta {
                     name: "output".to_string(),
                     dtype: "f32".to_string(),
@@ -1271,38 +1984,95 @@ mod tests {
 
             Ok((out_specs, out_bytes))
         }
-    }
 
-    struct MockHandler {
-        store: SessionStore<MockSession, MockBackend>,
-    }
-
-    impl EnrichmentHandler for MockHandler {
-        fn load_model(
+        fn run_native(
             &self,
-            path: PathBuf,
-            device: String,
-            model_type: String,
-        ) -> Result<LoadModelResult, String> {
-            self.store.load_model(path, device, model_type)
-        }
-
-        fn run(
-            &self,
-            model_id: u64,
-            inputs: Vec<TensorSpec>,
-            payload: &[u8],
-        ) -> Result<(Vec<TensorSpec>, Vec<u8>), String> {
-            self.store.run(model_id, &inputs, payload)
-        }
-
-        fn unload_model(&self, model_id: u64) -> Result<(), String> {
-            self.store.unload_model(model_id);
-            Ok(())
-        }
-
-        fn loaded_devices(&self) -> Vec<LoadedModelInfo> {
-            self.store.loaded_devices()
+            session: &mut MockSession,
+            inputs: Vec<NativeInput>,
+        ) -> Result<Vec<NativeOutput>, String> {
+            match session.model_type.as_str() {
+                "jina_v1" => {
+                    let batch = match &inputs[0] {
+                        NativeInput::F32 { shape, .. } | NativeInput::I64 { shape, .. } => shape[0],
+                    };
+                    Ok(vec![NativeOutput {
+                        name: "embeddings".to_string(),
+                        shape: vec![batch, 768],
+                        data: vec![0.25f32; batch * 768],
+                    }])
+                }
+                "jina_v2" => {
+                    let batch = match &inputs[0] {
+                        NativeInput::F32 { shape, .. } | NativeInput::I64 { shape, .. } => shape[0],
+                    };
+                    Ok(vec![
+                        NativeOutput {
+                            name: "o0".to_string(),
+                            shape: vec![batch, batch],
+                            data: vec![0.0; batch * batch],
+                        },
+                        NativeOutput {
+                            name: "o1".to_string(),
+                            shape: vec![batch, batch],
+                            data: vec![0.0; batch * batch],
+                        },
+                        NativeOutput {
+                            name: "text".to_string(),
+                            shape: vec![batch, 1024],
+                            data: vec![0.5f32; batch * 1024],
+                        },
+                        NativeOutput {
+                            name: "vision".to_string(),
+                            shape: vec![batch, 1024],
+                            data: vec![0.75f32; batch * 1024],
+                        },
+                    ])
+                }
+                "scrfd" => {
+                    let sizes: [usize; 3] = crate::face::SCRFD_STRIDES
+                        .map(|s| (crate::face::SCRFD_INPUT_SIZE / s).pow(2) * 2);
+                    let mut outputs = Vec::with_capacity(9);
+                    for (i, &sz) in sizes.iter().enumerate() {
+                        outputs.push(NativeOutput {
+                            name: format!("s{i}"),
+                            shape: vec![sz, 1],
+                            data: vec![0.0f32; sz],
+                        });
+                    }
+                    for (i, &sz) in sizes.iter().enumerate() {
+                        outputs.push(NativeOutput {
+                            name: format!("b{i}"),
+                            shape: vec![sz, 4],
+                            data: vec![0.0f32; sz * 4],
+                        });
+                    }
+                    for (i, &sz) in sizes.iter().enumerate() {
+                        outputs.push(NativeOutput {
+                            name: format!("k{i}"),
+                            shape: vec![sz, 10],
+                            data: vec![0.0f32; sz * 10],
+                        });
+                    }
+                    let cols = crate::face::SCRFD_INPUT_SIZE / 8;
+                    let idx = ((320 / 8) * cols + 320 / 8) * 2;
+                    outputs[0].data[idx] = 0.95;
+                    for side in 0..4 {
+                        outputs[3].data[idx * 4 + side] = 160.0 / 8.0;
+                    }
+                    for j in 0..5 {
+                        let ox = crate::face::FACE_TEMPLATE[j][0] * (320.0 / 112.0) - 160.0;
+                        let oy = crate::face::FACE_TEMPLATE[j][1] * (320.0 / 112.0) - 160.0;
+                        outputs[6].data[idx * 10 + j * 2] = ox / 8.0;
+                        outputs[6].data[idx * 10 + j * 2 + 1] = oy / 8.0;
+                    }
+                    Ok(outputs)
+                }
+                _ => Ok(vec![NativeOutput {
+                    name: "emb".to_string(),
+                    shape: vec![1, 4],
+                    data: vec![1.0, 0.0, 0.0, 0.0],
+                }]),
+            }
         }
     }
 
@@ -1402,9 +2172,7 @@ mod tests {
     #[test]
     fn unix_socket_rpc_lifecycle_dedup_and_error_handling() {
         let (dir, sock) = temp_socket("lifecycle");
-        let handler = Arc::new(MockHandler {
-            store: SessionStore::new(MockBackend::new()),
-        });
+        let handler = Arc::new(EnrichmentService::new(MockBackend::new(), dir.clone()));
         let load_count = handler.store.backend.load_count.clone();
 
         let mut server = EnrichmentServer::start(sock.clone(), handler.clone()).unwrap();
@@ -1647,5 +2415,260 @@ mod tests {
         let slow = load_thread.join().unwrap();
         assert_ne!(slow.model_id, fast.model_id);
         assert_eq!(store.loaded_devices().len(), 2);
+    }
+
+    #[test]
+    fn semantic_and_face_rpc_round_trip() {
+        use std::time::{Duration, Instant};
+
+        use image::{ImageFormat, Rgb, RgbImage};
+
+        let (dir, sock) = temp_socket("native-ops");
+        let shm_dir = dir.join("shm");
+        let face_dir = dir.join("faces");
+        std::fs::create_dir_all(&shm_dir).unwrap();
+        std::fs::create_dir_all(face_dir.join("alice")).unwrap();
+
+        let tok_path = dir.join("tokenizer.json");
+        std::fs::write(
+            &tok_path,
+            serde_json::to_string(&json!({
+                "version": "1.0",
+                "truncation": null,
+                "padding": {
+                    "strategy": {"Fixed": 8},
+                    "direction": "Right",
+                    "pad_to_multiple_of": null,
+                    "pad_id": 0,
+                    "pad_type_id": 0,
+                    "pad_token": "[PAD]"
+                },
+                "added_tokens": [],
+                "normalizer": null,
+                "pre_tokenizer": {"type": "Whitespace"},
+                "post_processor": null,
+                "decoder": null,
+                "model": {
+                    "type": "WordLevel",
+                    "vocab": {"[UNK]": 1, "hello": 2, "world": 3, "[PAD]": 0},
+                    "unk_token": "[UNK]"
+                }
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        let cfg_path = dir.join("preprocessor_config.json");
+        std::fs::write(
+            &cfg_path,
+            serde_json::to_string(&json!({
+                "interpolation": "bicubic",
+                "mean": [0.48145466, 0.4578275, 0.40821073],
+                "resize_mode": "shortest",
+                "size": 224,
+                "std": [0.26862954, 0.26130258, 0.27577711]
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        // Create a textured PNG for both semantic vision and face library/recognition.
+        let mut img = RgbImage::new(160, 160);
+        for y in 0..160u32 {
+            for x in 0..160u32 {
+                let c = if ((x / 4) + (y / 4)) % 2 == 0 {
+                    220u8
+                } else {
+                    40u8
+                };
+                img.put_pixel(x, y, Rgb([c, c, c]));
+            }
+        }
+        let alice_img_path = face_dir.join("alice/face1.png");
+        img.save(&alice_img_path).unwrap();
+        let mut png_bytes = Cursor::new(Vec::new());
+        img.write_to(&mut png_bytes, ImageFormat::Png).unwrap();
+        let png_bytes = png_bytes.into_inner();
+
+        let handler = Arc::new(EnrichmentService::new(MockBackend::new(), shm_dir.clone()));
+        let mut server = EnrichmentServer::start(sock.clone(), handler).unwrap();
+        let mut client = UnixStream::connect(&sock).unwrap();
+
+        // semantic_load (Jina v2) + deduplication + text + images
+        let (resp, _) = rpc_call(
+            &mut client,
+            &json!({
+                "op": "semantic_load",
+                "kind": "jina_v2",
+                "model_path": "/models/jina_v2.onnx",
+                "device": "CPU",
+                "tokenizer_path": tok_path.display().to_string(),
+                "preprocessor_config_path": null
+            }),
+            &[],
+        );
+        assert_eq!(resp["ok"], true);
+        let v2_id = resp["model_id"].as_u64().unwrap();
+
+        let (resp, payload) = rpc_call(
+            &mut client,
+            &json!({
+                "op": "semantic_embed_text",
+                "model_id": v2_id,
+                "texts": ["hello", "hello world"]
+            }),
+            &[],
+        );
+        assert_eq!(resp["ok"], true);
+        assert_eq!(resp["outputs"][0]["shape"], json!([2, 768]));
+        assert_eq!(payload.len(), 2 * 768 * 4);
+
+        let (resp, payload) = rpc_call(
+            &mut client,
+            &json!({
+                "op": "semantic_embed_images",
+                "model_id": v2_id,
+                "lengths": [png_bytes.len()]
+            }),
+            &png_bytes,
+        );
+        assert_eq!(resp["ok"], true);
+        assert_eq!(resp["outputs"][0]["shape"], json!([1, 768]));
+        assert_eq!(payload.len(), 768 * 4);
+
+        // semantic_load (Jina v1 vision)
+        let (resp, _) = rpc_call(
+            &mut client,
+            &json!({
+                "op": "semantic_load",
+                "kind": "jina_v1_vision",
+                "model_path": "/models/jina_v1_vis.onnx",
+                "device": "CPU",
+                "tokenizer_path": null,
+                "preprocessor_config_path": cfg_path.display().to_string()
+            }),
+            &[],
+        );
+        assert_eq!(resp["ok"], true);
+        let v1_vis_id = resp["model_id"].as_u64().unwrap();
+        let (resp, payload) = rpc_call(
+            &mut client,
+            &json!({
+                "op": "semantic_embed_images",
+                "model_id": v1_vis_id,
+                "lengths": [png_bytes.len()]
+            }),
+            &png_bytes,
+        );
+        assert_eq!(resp["ok"], true);
+        assert_eq!(resp["outputs"][0]["shape"], json!([1, 768]));
+        assert_eq!(payload.len(), 768 * 4);
+
+        // face_configure + wait for gallery + face_recognize + face_detect_crop + face_reprocess + face_process_shm
+        let (resp, _) = rpc_call(
+            &mut client,
+            &json!({
+                "op": "face_configure",
+                "detector_path": "/models/scrfd.onnx",
+                "detector_device": "CPU",
+                "embedder_path": "/models/arcface.onnx",
+                "embedder_device": "CPU",
+                "embedder_model_type": "arcface",
+                "face_dir": face_dir.display().to_string(),
+                "unknown_score": 0.8,
+                "blur_confidence_filter": true
+            }),
+            &[],
+        );
+        assert_eq!(resp["ok"], true);
+        assert_eq!(resp["detector_device"], "CPU");
+        assert_eq!(resp["embedder_device"], "CPU");
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let rec = loop {
+            let (r, _) = rpc_call(
+                &mut client,
+                &json!({"op": "face_recognize", "image_bytes": png_bytes.len(), "threshold": 0.5}),
+                &png_bytes,
+            );
+            if r["status"] != "building" || Instant::now() >= deadline {
+                break r;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        assert_eq!(rec["ok"], true);
+        assert_eq!(rec["found"], true);
+        assert_eq!(rec["face_name"], "alice");
+
+        let (det_crop, _) = rpc_call(
+            &mut client,
+            &json!({"op": "face_detect_crop", "image_bytes": png_bytes.len(), "threshold": 0.5}),
+            &png_bytes,
+        );
+        assert_eq!(det_crop["ok"], true);
+        assert_eq!(det_crop["found"], true);
+        assert!(det_crop["bbox"].is_array());
+
+        let (reproc, _) = rpc_call(
+            &mut client,
+            &json!({
+                "op": "face_reprocess",
+                "image_path": alice_img_path.display().to_string(),
+                "threshold": 0.5
+            }),
+            &[],
+        );
+        assert_eq!(reproc["ok"], true);
+        assert_eq!(reproc["found"], true);
+        assert_eq!(reproc["face_name"], "alice");
+
+        // Write an I420 frame into shm_dir and run face_process_shm with return_crop=true.
+        let (fw, fh) = (200usize, 200usize);
+        let mut i420 = vec![128u8; fw * fh * 3 / 2];
+        for y in 0..fh {
+            for x in 0..fw {
+                i420[y * fw + x] = if ((x / 4) + (y / 4)) % 2 == 0 {
+                    200
+                } else {
+                    50
+                };
+            }
+        }
+        let ft = 1700000500.25f64;
+        std::fs::write(shm_dir.join("cam_frame0"), &i420).unwrap();
+        std::fs::write(shm_dir.join("cam_frame_times"), ft.to_ne_bytes()).unwrap();
+
+        let (shm_resp, crop_payload) = rpc_call(
+            &mut client,
+            &json!({
+                "op": "face_process_shm",
+                "shm_name": "cam_frame0",
+                "camera": "cam",
+                "frame_time": ft,
+                "width": fw,
+                "height": fh,
+                "bbox": [10, 10, 190, 190],
+                "mode": "manual",
+                "detection_threshold": 0.7,
+                "min_area": 100,
+                "return_crop": true
+            }),
+            &[],
+        );
+        assert_eq!(shm_resp["ok"], true);
+        assert_eq!(shm_resp["status"], "ok");
+        assert_eq!(shm_resp["face_name"], "alice");
+        assert_eq!(
+            crop_payload.len(),
+            shm_resp["crop_bytes"].as_u64().unwrap() as usize
+        );
+        assert!(!crop_payload.is_empty());
+
+        let (clear_resp, _) = rpc_call(&mut client, &json!({"op": "face_clear_gallery"}), &[]);
+        assert_eq!(clear_resp, json!({"ok": true}));
+
+        drop(client);
+        server.shutdown();
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

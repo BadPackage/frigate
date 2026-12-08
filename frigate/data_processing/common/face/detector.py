@@ -1,17 +1,17 @@
-"""Face detection with SCRFD."""
+"""Face detection metadata, download management, and SCRFD helpers."""
 
 import logging
 import os
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 
 import cv2
 import numpy as np
 
 from frigate.const import MODEL_CACHE_DIR
-from frigate.detectors.detection_runners import BaseModelRunner, get_optimized_runner
-from frigate.embeddings.types import EnrichmentModelTypeEnum
+from frigate.detectors.detection_runners import BaseModelRunner
 from frigate.util.image import area
 
 logger = logging.getLogger(__name__)
@@ -142,7 +142,12 @@ def decode(
 
 
 class FaceDetector:
-    """Face detection runner."""
+    """SCRFD face detector model manager.
+
+    In normal operation SCRFD inference runs natively inside frigate-detector
+    through the `face_*` RPC ops configured by `FaceRecognizer`. This class
+    manages model selection, legacy file cleanup, and downloading.
+    """
 
     def __init__(
         self,
@@ -151,13 +156,16 @@ class FaceDetector:
         on_ready: Callable[[], None] | None = None,
     ) -> None:
         self.runner: BaseModelRunner | None = None
+        self.input_name: str = "input.1"
         self.on_ready = on_ready
-        self.device = device if model_size == "large" else "CPU"
+        self.device = (device or "AUTO") if model_size == "large" else "CPU"
         self.model_file, model_url = SCRFD_MODELS[model_size]
         self.model_path = os.path.join(FACE_DET_DIR, self.model_file)
+        self._ready = False
 
-        # the session is shared by the processing thread and API requests
+        # kept for direct runner callers and unit tests
         self.lock = threading.Lock()
+        self.downloader: Any = None
 
         self.__remove_legacy_files()
 
@@ -172,11 +180,12 @@ class FaceDetector:
                 download_path=FACE_DET_DIR,
                 file_names=[self.model_file],
                 download_func=self.__download_model,
-                complete_func=self.__load_model,
+                complete_func=self.__mark_ready,
             )
             self.downloader.ensure_model_files()
         else:
-            self.__load_model()
+            self.downloader = None
+            self.__mark_ready()
 
     @staticmethod
     def __remove_legacy_files() -> None:
@@ -198,32 +207,19 @@ class FaceDetector:
 
         ModelDownloader.download_from_url(self.model_url, path)
 
-    def __load_model(self) -> None:
-        self.runner = get_optimized_runner(
-            self.model_path,
-            self.device,
-            EnrichmentModelTypeEnum.scrfd.value,
-        )
-        self.input_name = self.runner.get_input_names()[0]
+    def __mark_ready(self) -> None:
+        self._ready = True
 
         if self.on_ready is not None:
             self.on_ready()
 
     @property
     def is_ready(self) -> bool:
-        """Whether the detection model is loaded."""
-        return self.runner is not None
+        """Whether the detection model file is ready for Rust configuration."""
+        return self._ready or self.runner is not None
 
     def detect_all(self, input: np.ndarray, threshold: float) -> list[DetectionResult]:
-        """Detect every face in a BGR image, best scoring first.
-
-        Args:
-            input: The image to run detection on
-            threshold: Minimum detection confidence to accept a face
-
-        Returns:
-            The detected faces in image coordinates
-        """
+        """Detect every face in a BGR image using an attached runner, best first."""
         if self.runner is None:
             return []
 
@@ -271,15 +267,7 @@ class FaceDetector:
         return faces
 
     def detect(self, input: np.ndarray, threshold: float) -> DetectionResult | None:
-        """Detect the largest face in a BGR image.
-
-        Args:
-            input: The image to run detection on
-            threshold: Minimum detection confidence to accept a face
-
-        Returns:
-            The largest detected face with its landmarks, or None
-        """
+        """Detect the largest face in a BGR image using an attached runner."""
         faces = self.detect_all(input, threshold)
 
         if not faces:
@@ -290,15 +278,7 @@ class FaceDetector:
     def detect_in_crop(
         self, input: np.ndarray, threshold: float = 0.5
     ) -> DetectionResult | None:
-        """Detect the face in an image that is already a crop around it.
-
-        Args:
-            input: The face crop
-            threshold: Minimum detection confidence to accept a face
-
-        Returns:
-            The face in crop coordinates, or None
-        """
+        """Detect the face in an image that is already a crop around it."""
         height, width = input.shape[:2]
         pad_x = int(width * CROP_PADDING)
         pad_y = int(height * CROP_PADDING)

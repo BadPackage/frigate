@@ -55,9 +55,20 @@ class MockEnrichmentServer:
         self._lock = threading.Lock()
         self._next_id = 1
         self.models: dict[int, dict[str, Any]] = {}
+        self.semantic_models: dict[int, dict[str, Any]] = {}
+        self.face_config: dict[str, Any] | None = None
         self.load_calls: list[dict[str, Any]] = []
         self.run_calls: list[dict[str, Any]] = []
         self.unload_calls: list[int] = []
+        self.semantic_load_calls: list[dict[str, Any]] = []
+        self.semantic_text_calls: list[dict[str, Any]] = []
+        self.semantic_image_calls: list[tuple[int, list[bytes]]] = []
+        self.face_configure_calls: list[dict[str, Any]] = []
+        self.face_process_calls: list[tuple[dict[str, Any], bytes]] = []
+        self.face_recognize_calls: list[tuple[bytes, float]] = []
+        self.face_detect_crop_calls: list[tuple[bytes, float]] = []
+        self.face_reprocess_calls: list[tuple[str, float]] = []
+        self.face_clear_calls: int = 0
         self.fail_load_error: str | None = None
         self.fail_run_error: str | None = None
 
@@ -140,6 +151,24 @@ class MockEnrichmentServer:
                     self._handle_unload(conn, header)
                 elif op == "loaded_devices":
                     self._handle_loaded_devices(conn)
+                elif op == "semantic_load":
+                    self._handle_semantic_load(conn, header)
+                elif op == "semantic_embed_text":
+                    self._handle_semantic_embed_text(conn, header)
+                elif op == "semantic_embed_images":
+                    self._handle_semantic_embed_images(conn, header)
+                elif op == "face_configure":
+                    self._handle_face_configure(conn, header)
+                elif op == "face_process_shm":
+                    self._handle_face_process_shm(conn, header)
+                elif op == "face_recognize":
+                    self._handle_face_recognize(conn, header)
+                elif op == "face_detect_crop":
+                    self._handle_face_detect_crop(conn, header)
+                elif op == "face_reprocess":
+                    self._handle_face_reprocess(conn, header)
+                elif op == "face_clear_gallery":
+                    self._handle_face_clear_gallery(conn)
                 else:
                     self._send_response(
                         conn, {"ok": False, "error": f"unknown op: {op}"}
@@ -265,9 +294,217 @@ class MockEnrichmentServer:
             ]
         self._send_response(conn, {"ok": True, "models": models})
 
+    def _handle_semantic_load(
+        self, conn: socket.socket, header: dict[str, Any]
+    ) -> None:
+        with self._lock:
+            self.semantic_load_calls.append(dict(header))
+            if self.fail_load_error:
+                self._send_response(conn, {"ok": False, "error": self.fail_load_error})
+                return
+            model_id = self._next_id
+            self._next_id += 1
+            entry = {
+                "model_id": model_id,
+                "kind": header["kind"],
+                "model_path": header["model_path"],
+                "device": self.device,
+            }
+            self.semantic_models[model_id] = entry
+        self._send_response(
+            conn,
+            {
+                "ok": True,
+                "model_id": entry["model_id"],
+                "device": entry["device"],
+            },
+        )
+
+    def _handle_semantic_embed_text(
+        self, conn: socket.socket, header: dict[str, Any]
+    ) -> None:
+        model_id = int(header["model_id"])
+        texts = list(header.get("texts", []))
+        with self._lock:
+            self.semantic_text_calls.append({"model_id": model_id, "texts": texts})
+            entry = self.semantic_models.get(model_id)
+        if entry is None:
+            self._send_response(
+                conn,
+                {"ok": False, "error": f"unknown semantic model_id {model_id}"},
+            )
+            return
+        embs = np.zeros((len(texts), 768), dtype=np.float32)
+        for idx, text in enumerate(texts):
+            embs[idx, 0] = float(len(text))
+        specs, views = _encode_inputs({"embeddings": embs})
+        self._send_response(conn, {"ok": True, "outputs": specs}, views)
+
+    def _handle_semantic_embed_images(
+        self, conn: socket.socket, header: dict[str, Any]
+    ) -> None:
+        model_id = int(header["model_id"])
+        lengths = [int(x) for x in header.get("lengths", [])]
+        total = sum(lengths)
+        payload = _recv_exact(conn, total) if total > 0 else bytearray()
+        images: list[bytes] = []
+        offset = 0
+        for length in lengths:
+            images.append(bytes(payload[offset : offset + length]))
+            offset += length
+        with self._lock:
+            self.semantic_image_calls.append((model_id, images))
+            entry = self.semantic_models.get(model_id)
+        if entry is None:
+            self._send_response(
+                conn,
+                {"ok": False, "error": f"unknown semantic model_id {model_id}"},
+            )
+            return
+        embs = np.zeros((len(images), 768), dtype=np.float32)
+        for idx, img_bytes in enumerate(images):
+            embs[idx, 0] = float(len(img_bytes))
+        specs, views = _encode_inputs({"embeddings": embs})
+        self._send_response(conn, {"ok": True, "outputs": specs}, views)
+
+    def _handle_face_configure(
+        self, conn: socket.socket, header: dict[str, Any]
+    ) -> None:
+        with self._lock:
+            self.face_configure_calls.append(dict(header))
+            det_id = self._next_id
+            emb_id = self._next_id + 1
+            self._next_id += 2
+            self.face_config = {
+                "detector_model_id": det_id,
+                "detector_device": self.device,
+                "embedder_model_id": emb_id,
+                "embedder_device": self.device,
+                "header": dict(header),
+            }
+        self._send_response(
+            conn,
+            {
+                "ok": True,
+                "detector_model_id": det_id,
+                "detector_device": self.device,
+                "embedder_model_id": emb_id,
+                "embedder_device": self.device,
+            },
+        )
+
+    def _handle_face_process_shm(
+        self, conn: socket.socket, header: dict[str, Any]
+    ) -> None:
+        raw_len = int(header.get("raw_rgb_bytes") or 0)
+        raw_payload = bytes(_recv_exact(conn, raw_len)) if raw_len > 0 else b""
+        with self._lock:
+            self.face_process_calls.append((dict(header), raw_payload))
+            configured = self.face_config is not None
+        if not configured:
+            self._send_response(
+                conn, {"ok": False, "error": "face engine not configured"}
+            )
+            return
+        crop = bytes([10, 20, 30] * 16) if header.get("return_crop") else b""
+        resp: dict[str, Any] = {
+            "ok": True,
+            "status": "ok",
+            "face_name": "alice",
+            "score": 0.96,
+            "face_box": [1, 2, 5, 6],
+            "face_area": 16,
+            "crop_width": 4 if crop else 0,
+            "crop_height": 4 if crop else 0,
+            "crop_bytes": len(crop),
+        }
+        views = [memoryview(crop)] if crop else None
+        self._send_response(conn, resp, views)
+
+    def _handle_face_recognize(
+        self, conn: socket.socket, header: dict[str, Any]
+    ) -> None:
+        img_len = int(header.get("image_bytes") or 0)
+        raw = bytes(_recv_exact(conn, img_len)) if img_len > 0 else b""
+        threshold = float(header.get("threshold", 0.5))
+        with self._lock:
+            self.face_recognize_calls.append((raw, threshold))
+            configured = self.face_config is not None
+        if not configured:
+            self._send_response(
+                conn, {"ok": False, "error": "face engine not configured"}
+            )
+            return
+        self._send_response(
+            conn,
+            {
+                "ok": True,
+                "found": True,
+                "status": "ok",
+                "face_name": "alice",
+                "score": 0.94,
+            },
+        )
+
+    def _handle_face_detect_crop(
+        self, conn: socket.socket, header: dict[str, Any]
+    ) -> None:
+        img_len = int(header.get("image_bytes") or 0)
+        raw = bytes(_recv_exact(conn, img_len)) if img_len > 0 else b""
+        threshold = float(header.get("threshold", 0.5))
+        with self._lock:
+            self.face_detect_crop_calls.append((raw, threshold))
+            configured = self.face_config is not None
+        if not configured:
+            self._send_response(
+                conn, {"ok": False, "error": "face engine not configured"}
+            )
+            return
+        self._send_response(
+            conn,
+            {
+                "ok": True,
+                "found": True,
+                "status": "ok",
+                "bbox": [10, 20, 90, 100],
+                "score": 0.92,
+            },
+        )
+
+    def _handle_face_reprocess(
+        self, conn: socket.socket, header: dict[str, Any]
+    ) -> None:
+        image_path = str(header["image_path"])
+        threshold = float(header.get("threshold", 0.5))
+        with self._lock:
+            self.face_reprocess_calls.append((image_path, threshold))
+            configured = self.face_config is not None
+        if not configured:
+            self._send_response(
+                conn, {"ok": False, "error": "face engine not configured"}
+            )
+            return
+        self._send_response(
+            conn,
+            {
+                "ok": True,
+                "found": True,
+                "status": "ok",
+                "face_name": "bob",
+                "score": 0.91,
+            },
+        )
+
+    def _handle_face_clear_gallery(self, conn: socket.socket) -> None:
+        with self._lock:
+            self.face_clear_calls += 1
+        self._send_response(conn, {"ok": True})
+
     def clear_models(self) -> None:
         with self._lock:
             self.models.clear()
+            self.semantic_models.clear()
+            self.face_config = None
             self._next_id = 1
 
     def drop_connections_and_restart(self, delay: float = 0.1) -> None:
@@ -606,6 +843,75 @@ class TestEnrichmentClient(unittest.TestCase):
         )
         self.assertNotIn("onnxruntime", sys.modules)
         self.assertFalse(hasattr(detection_runners, "ort"))
+
+    def test_semantic_and_face_rpc_client_round_trips(self) -> None:
+        server = self._start_server(device="CUDA")
+        client = self._client()
+
+        sem = client.semantic_load(
+            kind="jina_v2",
+            model_path="/models/jina_v2.onnx",
+            device="GPU",
+            tokenizer_path="/models/tokenizer.json",
+        )
+        self.assertEqual(sem.device, "CUDA")
+        self.assertEqual(server.semantic_load_calls[0]["kind"], "jina_v2")
+
+        text_embs = client.semantic_embed_text(sem.model_id, ["hi", "hello"])
+        self.assertEqual(text_embs.shape, (2, 768))
+        self.assertEqual(text_embs[0, 0], 2.0)
+        self.assertEqual(text_embs[1, 0], 5.0)
+
+        img_embs = client.semantic_embed_images(sem.model_id, [b"jpeg1", b"png222"])
+        self.assertEqual(img_embs.shape, (2, 768))
+        self.assertEqual(img_embs[0, 0], 5.0)
+        self.assertEqual(img_embs[1, 0], 6.0)
+        self.assertEqual(server.semantic_image_calls[0][1], [b"jpeg1", b"png222"])
+
+        face_cfg = client.face_configure(
+            detector_path="/models/scrfd_10g.onnx",
+            detector_device="GPU",
+            embedder_path="/models/arcface.onnx",
+            embedder_device="GPU",
+            embedder_model_type="arcface",
+            face_dir="/faces",
+            unknown_score=0.8,
+            blur_confidence_filter=True,
+        )
+        self.assertEqual(face_cfg.detector_device, "CUDA")
+        self.assertEqual(face_cfg.embedder_device, "CUDA")
+
+        shm_res, crop_bytes = client.face_process_shm(
+            bbox=(10, 20, 110, 220),
+            width=1280,
+            height=720,
+            mode="manual",
+            detection_threshold=0.7,
+            min_area=750,
+            shm_name="front_frame0",
+            camera="front",
+            frame_time=1700000000.5,
+            return_crop=True,
+        )
+        self.assertEqual(shm_res["status"], "ok")
+        self.assertEqual(shm_res["face_name"], "alice")
+        self.assertEqual(len(crop_bytes), 48)
+        self.assertEqual(server.face_process_calls[0][1], b"")
+
+        rec = client.face_recognize(b"imgbytes", threshold=0.5)
+        self.assertTrue(rec["found"])
+        self.assertEqual(rec["face_name"], "alice")
+
+        det = client.face_detect_crop(b"imgbytes", threshold=0.5)
+        self.assertTrue(det["found"])
+        self.assertEqual(det["bbox"], [10, 20, 90, 100])
+
+        reproc = client.face_reprocess("/faces/train/test.webp", threshold=0.5)
+        self.assertTrue(reproc["found"])
+        self.assertEqual(reproc["face_name"], "bob")
+
+        client.face_clear_gallery()
+        self.assertEqual(server.face_clear_calls, 1)
 
 
 if __name__ == "__main__":

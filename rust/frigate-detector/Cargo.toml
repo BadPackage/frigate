@@ -7,6 +7,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
 libc = "0.2"
 memmap2 = "0.9"
 # load-dynamic: each image ships its own libonnxruntime (CPU, CUDA/TensorRT,
@@ -15,4 +16,5 @@ memmap2 = "0.9"
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-24", "cuda", "tensorrt", "openvino"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
+tokenizers = { version = "0.23.2", default-features = false, features = ["fancy-regex"] }
 zmq = "0.10"

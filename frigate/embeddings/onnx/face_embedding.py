@@ -1,7 +1,8 @@
-"""ArcFace face embeddings."""
+"""ArcFace face embedding model metadata and download management."""
 
 import logging
 import os
+from collections.abc import Callable
 
 import numpy as np
 
@@ -38,9 +39,18 @@ ARCFACE_MODELS = {
 
 
 class ArcfaceEmbedding(BaseEmbedding):
-    """Embeds faces aligned to the ArcFace template."""
+    """Manages ArcFace/MobileFaceNet model files and device selection.
 
-    def __init__(self, config: FaceRecognitionConfig):
+    In normal operation face inference runs natively inside frigate-detector via
+    the `face_configure` RPC. The standalone runner path is loaded lazily only if
+    the instance is invoked directly.
+    """
+
+    def __init__(
+        self,
+        config: FaceRecognitionConfig,
+        on_ready: Callable[[], None] | None = None,
+    ):
         model_file, url, self.model_type, self.default_device = ARCFACE_MODELS[
             config.model_size
         ]
@@ -55,43 +65,57 @@ class ArcfaceEmbedding(BaseEmbedding):
             },
         )
         self.config = config
+        self.on_ready = on_ready
         self.download_path = os.path.join(MODEL_CACHE_DIR, self.model_name)
+        self.model_path = os.path.join(self.download_path, self.model_file)
+        # the small model is meant for the CPU, the device override only
+        # applies to the large one
+        self.device = (
+            self.config.device
+            if self.config.model_size == "large" and self.config.device
+            else self.default_device
+        )
         self.tokenizer = None
         self.feature_extractor = None
         self.runner = None
+        self._ready = False
         files_names = list(self.download_urls.keys())
 
         if not all(
             os.path.exists(os.path.join(self.download_path, n)) for n in files_names
         ):
-            logger.debug(f"starting model download for {self.model_name}")
+            logger.debug("starting model download for %s", self.model_name)
             self.downloader = ModelDownloader(
                 model_name=self.model_name,
                 download_path=self.download_path,
                 file_names=files_names,
                 download_func=self._download_model,
+                complete_func=self._mark_ready,
             )
             self.downloader.ensure_model_files()
         else:
             self.downloader = None
-            self._load_model_and_utils()
-            logger.debug(f"models are already downloaded for {self.model_name}")
+            self._mark_ready()
+            logger.debug("models are already downloaded for %s", self.model_name)
+
+    def _mark_ready(self) -> None:
+        self._ready = True
+        if self.on_ready is not None:
+            self.on_ready()
+
+    @property
+    def is_ready(self) -> bool:
+        """Whether the embedding model file has finished downloading."""
+        return self._ready
 
     def _load_model_and_utils(self):
         if self.runner is None:
             if self.downloader:
                 self.downloader.wait_for_download()
 
-            # the small model is meant for the CPU, the device override only
-            # applies to the large one
-            device = self.default_device
-
-            if self.config.model_size == "large" and self.config.device:
-                device = self.config.device
-
             self.runner = get_optimized_runner(
-                os.path.join(self.download_path, self.model_file),
-                device=device,
+                self.model_path,
+                device=self.device,
                 model_type=self.model_type.value,
             )
 

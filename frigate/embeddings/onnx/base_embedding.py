@@ -1,5 +1,6 @@
 """Base class for onnx embedding implementations."""
 
+import json
 import logging
 import os
 import shutil
@@ -10,7 +11,6 @@ from typing import Any
 import httpx
 import numpy as np
 from PIL import Image
-from tokenizers import Tokenizer
 
 from frigate.const import UPDATE_MODEL_STATE
 from frigate.types import ModelStatusTypesEnum
@@ -19,37 +19,6 @@ from frigate.util.downloader import ModelDownloader
 logger = logging.getLogger(__name__)
 
 TOKENIZER_FILE = "tokenizer.json"
-
-
-def load_tokenizer(path: str, pad_to_longest: bool = False) -> Tokenizer:
-    """Load a tokenizer.json without the truncation and padding saved in it.
-
-    The file carries the settings it was exported with, which the embedding
-    models never used: they encode without truncation, either unpadded or
-    padded to the longest text in the batch.
-
-    Args:
-        path: Path to the tokenizer.json file
-        pad_to_longest: Pad each batch to its longest encoding with the pad
-            token the file defines
-
-    Returns:
-        The configured tokenizer
-    """
-    tokenizer = Tokenizer.from_file(path)
-    padding = tokenizer.padding
-    tokenizer.no_truncation()
-    tokenizer.no_padding()
-
-    if pad_to_longest:
-        tokenizer.enable_padding(
-            direction=padding["direction"],
-            pad_id=padding["pad_id"],
-            pad_type_id=padding["pad_type_id"],
-            pad_token=padding["pad_token"],
-        )
-
-    return tokenizer
 
 
 def migrate_legacy_tokenizer(download_path: str) -> None:
@@ -72,8 +41,11 @@ def migrate_legacy_tokenizer(download_path: str) -> None:
         # an interrupted save leaves a file that does not parse, which is
         # downloaded again instead
         try:
-            Tokenizer.from_file(legacy_file)
-        except Exception:
+            with open(legacy_file, encoding="utf-8") as f:
+                data = json.load(f)
+            if not isinstance(data, dict) or not isinstance(data.get("model"), dict):
+                raise ValueError("missing tokenizer model definition")
+        except OSError, UnicodeDecodeError, ValueError:
             logger.warning("Ignoring unreadable saved tokenizer in %s", legacy_dir)
         else:
             os.replace(legacy_file, target)
@@ -138,6 +110,33 @@ class BaseEmbedding(ABC):
             image = Image.fromarray(image)
 
         return image
+
+    def _image_to_bytes(self, image: Any) -> bytes:
+        """Convert supported image inputs into encoded bytes for Rust preprocessing."""
+        if isinstance(image, bytes):
+            return image
+        if isinstance(image, bytearray):
+            return bytes(image)
+        if isinstance(image, memoryview):
+            return image.tobytes()
+        if isinstance(image, str):
+            if image.startswith("http"):
+                response = httpx.get(image, timeout=None, follow_redirects=True)
+                return response.content
+            with open(image, "rb") as f:
+                return f.read()
+        if isinstance(image, np.ndarray):
+            image = Image.fromarray(image)
+        if isinstance(image, Image.Image):
+            if (
+                image.info.get("transparency") is not None
+                and "A" not in image.getbands()
+            ):
+                image = image.convert("RGBA")
+            buf = BytesIO()
+            image.save(buf, format="PNG")
+            return buf.getvalue()
+        raise TypeError(f"Unsupported image input type: {type(image).__name__}")
 
     def _postprocess_outputs(self, outputs: Any) -> Any:
         return outputs
