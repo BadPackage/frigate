@@ -277,15 +277,28 @@ def write_image(path: str, image: np.ndarray, params: Sequence[int] = ()) -> boo
 
     OpenCV 4.11 keeps a reference to every path string passed to cv2.imwrite
     or cv2.imread (opencv/opencv#28047), so recurring writes encode in memory.
+
+    The image goes to a hidden temporary file that then replaces the target,
+    so a process stopped mid-write never leaves a truncated image behind for
+    readers (or ffmpeg) to choke on.
     """
     ok, encoded = cv2.imencode(os.path.splitext(path)[1], image, list(params))
 
     if not ok:
         return False
 
+    directory, name = os.path.split(path)
+    temp_path = os.path.join(directory, f".{name}.{os.getpid()}.tmp")
+
     try:
-        encoded.tofile(path)
+        encoded.tofile(temp_path)
+        os.replace(temp_path, path)
     except OSError:
+        try:
+            os.unlink(temp_path)
+        except OSError:
+            pass
+
         return False
 
     return True
