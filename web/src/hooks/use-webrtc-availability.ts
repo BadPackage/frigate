@@ -16,7 +16,8 @@ import {
 } from "@/utils/cameraUtil";
 import { probeWebRTCAvailability, resetWebRTCProbe } from "@/utils/webrtcProbe";
 
-const WEBRTC_AUDIO_CODECS = new Set(["OPUS", "PCMA", "PCMU"]);
+// The stream server converts AAC (MPEG4-GENERIC) to Opus for WebRTC viewers.
+const WEBRTC_AUDIO_CODECS = new Set(["OPUS", "PCMA", "PCMU", "MPEG4-GENERIC"]);
 
 type GlobalAvailability = {
   globallyAvailable: boolean;

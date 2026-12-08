@@ -41,7 +41,7 @@ Frigate [defaults to MSE](#why-does-frigate-prefer-mse-over-webrtc-for-live-view
   - **Not configured**: no `candidates` or `ice_servers` are set under `restream.webrtc`, and the connectivity check failed with the default candidates (see [WebRTC extra configuration](#webrtc-extra-configuration)). This is a setup note rather than an error, since live view works without WebRTC.
   - **Could not connect**: e.g. port `8555` isn't reachable, or a STUN/TURN server is misconfigured. Frigate runs a one-time WebRTC connectivity check when the Live view opens; the option may briefly show as "checking" while it runs.
   - **Unsupported video codec**: the stream's video codec can't be played over WebRTC in your browser, most commonly H.265/HEVC in Firefox or Edge.
-  - **Unsupported audio codec**: WebRTC needs opus or G.711 audio, so a stream whose playback audio is only AAC (without an added opus/G.711 track) can't carry audio over WebRTC. See [Audio Support](#audio-support) for how to add one.
+  - **Unsupported audio codec**: WebRTC needs opus, G.711 or AAC audio (Frigate converts AAC to opus for WebRTC viewers), so a stream whose playback audio is only another codec can't carry audio over WebRTC. See [Audio Support](#audio-support) for how to add one.
   - **Unsupported browser**: the browser doesn't support WebRTC.
 
 When WebRTC isn't available, Frigate automatically uses MSE (or falls back to JSMpeg), so live view keeps working regardless of the selection.
@@ -58,27 +58,13 @@ The default video and audio codec on your camera may not always be compatible wi
 
 ### Audio Support
 
-MSE Requires PCMA/PCMU or AAC audio, WebRTC requires PCMA/PCMU or opus audio. If you want to support both MSE and WebRTC then your restream config needs to make sure both are enabled.
-
-```yaml
-restream:
-  streams:
-    rtsp_cam: # <- for RTSP streams
-      - rtsp://192.168.1.5:554/live0 # <- stream which supports video & aac audio
-      - "ffmpeg:rtsp_cam#audio=opus" # <- copy of the stream which transcodes audio to the missing codec (usually will be opus)
-    http_cam: # <- for http streams
-      - http://192.168.50.155/flv?port=1935&app=bcs&stream=channel0_main.bcs&user=user&password=password # <- stream which supports video & aac audio
-      - "ffmpeg:http_cam#audio=opus" # <- copy of the stream which transcodes audio to the missing codec (usually will be opus)
-```
-
-If your camera does not support AAC audio or are having problems with Live view, try transcoding to AAC audio directly:
+MSE requires PCMA/PCMU or AAC audio, WebRTC requires PCMA/PCMU, opus or AAC audio (Frigate converts AAC to opus for WebRTC viewers). A camera with AAC audio therefore works with both. If your camera does not support AAC audio or you are having problems with Live view, transcode the audio to AAC:
 
 ```yaml
 restream:
   streams:
     rtsp_cam: # <- for RTSP streams
       - "ffmpeg:rtsp://192.168.1.5:554/live0#video=copy#audio=aac" # <- copies video stream and transcodes to aac audio
-      - "ffmpeg:rtsp_cam#audio=opus" # <- provides support for WebRTC
 ```
 
 If your camera does not have audio and you are having problems with Live view, you should have the restream send video only:

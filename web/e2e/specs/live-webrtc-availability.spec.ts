@@ -166,6 +166,108 @@ test.describe("WebRTC availability gating @critical", () => {
     expect(warnings[0]).toContain("docs.frigate.video");
   });
 
+  test("desktop: AAC playback audio does not rule out WebRTC", async ({
+    frigateApp,
+  }) => {
+    test.skip(frigateApp.isMobile, "Desktop dropdown only");
+
+    // the stream server converts AAC to Opus, so only the probe decides
+    const warnings: string[] = [];
+    frigateApp.page.on("console", (msg) => {
+      if (msg.type() === "warning" && msg.text().includes("WebRTC unavailable"))
+        warnings.push(msg.text());
+    });
+
+    // a peer that connects as soon as it gets the answer, so the probe passes
+    await frigateApp.page.addInitScript(() => {
+      class ConnectingPeer extends EventTarget {
+        iceConnectionState = "new";
+        localDescription: RTCSessionDescriptionInit | null = null;
+        oniceconnectionstatechange: (() => void) | null = null;
+        addTransceiver() {}
+        createOffer() {
+          return Promise.resolve({ type: "offer", sdp: "v=0\r\n" });
+        }
+        setLocalDescription(offer: RTCSessionDescriptionInit) {
+          this.localDescription = offer;
+          return Promise.resolve();
+        }
+        setRemoteDescription() {
+          setTimeout(() => {
+            this.iceConnectionState = "connected";
+            this.oniceconnectionstatechange?.();
+          }, 0);
+          return Promise.resolve();
+        }
+        addIceCandidate() {
+          return Promise.resolve();
+        }
+        close() {}
+      }
+      Object.defineProperty(window, "RTCPeerConnection", {
+        value: ConnectingPeer,
+      });
+    });
+    await frigateApp.page.routeWebSocket("**/live/webrtc/api/ws**", (ws) => {
+      ws.onMessage((message) => {
+        if (JSON.parse(message.toString()).type === "webrtc/offer") {
+          ws.send(JSON.stringify({ type: "webrtc/answer", value: "v=0\r\n" }));
+        }
+      });
+    });
+
+    await frigateApp.installDefaults({
+      config: {
+        restream: {
+          streams: { front_door: ["rtsp://127.0.0.1:8554/front_door"] },
+          webrtc: { candidates: ["192.168.1.10:8555"], ice_servers: [] },
+        },
+      },
+    });
+
+    await frigateApp.page.route(
+      "**/api/restream/streams/front_door**",
+      (route) =>
+        route.fulfill({
+          json: {
+            producers: [
+              {
+                medias: [
+                  "video, recvonly, H264",
+                  "audio, recvonly, MPEG4-GENERIC/16000",
+                ],
+              },
+            ],
+            consumers: [],
+          },
+        }),
+    );
+
+    await frigateApp.goto("/#front_door");
+
+    const live = new LivePage(frigateApp.page, true);
+    await expect(live.backButton).toBeVisible({ timeout: 10_000 });
+
+    await frigateApp.page.locator("button:has(svg)").last().click();
+    const menu = frigateApp.page
+      .locator('[role="menu"], [data-radix-menu-content]')
+      .first();
+    await expect(menu).toBeVisible({ timeout: 3_000 });
+    await menu
+      .locator('div:has(> label[for="streaming-mode"]) [role="combobox"]')
+      .first()
+      .click();
+
+    const webrtcOption = frigateApp.page.getByRole("option", {
+      name: /WebRTC/,
+    });
+    await expect(webrtcOption).toBeVisible({ timeout: 3_000 });
+    await expect(webrtcOption).not.toHaveAttribute("aria-disabled", "true", {
+      timeout: 10_000,
+    });
+    expect(warnings).toHaveLength(0);
+  });
+
   test("desktop: the WebRTC option reports the pending connectivity check", async ({
     frigateApp,
   }) => {
