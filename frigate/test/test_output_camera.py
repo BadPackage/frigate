@@ -1,6 +1,7 @@
 """Tests for lazy JSMpeg camera FFmpeg lifecycle."""
 
 import os
+import shutil
 import threading
 import time
 import unittest
@@ -271,6 +272,96 @@ class TestJsmpegCameraLazySpawning(unittest.TestCase):
 
             cam.stop()
             self.assertIsNotNone(self.spawned[1].poll())
+
+
+class _SlowWebSocket(_FakeWebSocket):
+    """Viewer whose sends take a while, so FFmpeg output backs up in the pipe."""
+
+    def __init__(self, path: str, delay: float) -> None:
+        super().__init__(path)
+        self.delay = delay
+
+    def send(self, data: bytes, binary: bool = False) -> None:
+        time.sleep(self.delay)
+        super().send(data, binary)
+
+
+class _StuckWebSocket(_FakeWebSocket):
+    """Viewer whose send never returns until released."""
+
+    def __init__(self, path: str) -> None:
+        super().__init__(path)
+        self.release = threading.Event()
+
+    def send(self, data: bytes, binary: bool = False) -> None:
+        self.received_event.set()
+        self.release.wait()
+
+
+@unittest.skipIf(shutil.which("ffmpeg") is None, "ffmpeg is not installed")
+class TestJsmpegCameraShutdownWithRealFfmpeg(unittest.TestCase):
+    """Stopping a camera must not hang while FFmpeg has frames in flight."""
+
+    def setUp(self) -> None:
+        self.stop_event = threading.Event()
+        self.ws_server = _FakeWebSocketServer()
+        self.camera_config = _make_camera_config("front_door")
+        self.camera_config.ffmpeg.ffmpeg_path = shutil.which("ffmpeg")
+        # Random noise compresses badly, so each frame produces plenty of
+        # mpeg1video output and fills the stdout pipe quickly
+        height, width = self.camera_config.frame_shape
+        self.frame = os.urandom(width * height * 3 // 2)
+
+    def _camera(self) -> JsmpegCamera:
+        return JsmpegCamera(
+            self.camera_config,
+            SimpleNamespace(),  # type: ignore[arg-type]
+            self.stop_event,  # type: ignore[arg-type]
+            self.ws_server,
+        )
+
+    def _feed_until_backed_up(self, cam: JsmpegCamera, viewer: Any) -> None:
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline:
+            cam.write_frame(self.frame)
+            time.sleep(0.02)
+        self.assertTrue(viewer.received_event.is_set())
+
+    def _assert_stop_returns(self, cam: JsmpegCamera, timeout: float) -> None:
+        stopper = threading.Thread(target=cam.stop, daemon=True)
+        stopper.start()
+        stopper.join(timeout=timeout)
+        self.assertFalse(stopper.is_alive(), "JsmpegCamera.stop() deadlocked")
+
+    def test_stop_with_slow_viewer_drains_output_and_returns(self) -> None:
+        with patch(
+            "frigate.output.camera.ws_has_camera_access", return_value=True
+        ):
+            cam = self._camera()
+            viewer = _SlowWebSocket("/front_door", delay=0.2)
+            self.ws_server.add_client("slow", viewer)
+            self._feed_until_backed_up(cam, viewer)
+            converter = cam._converter
+            assert converter is not None
+
+            self._assert_stop_returns(cam, timeout=8.0)
+            self.assertIsNotNone(converter.process.poll())
+
+    def test_stop_with_stuck_viewer_is_bounded(self) -> None:
+        with (
+            patch("frigate.output.camera.ws_has_camera_access", return_value=True),
+            patch("frigate.output.camera.SHUTDOWN_TIMEOUT_SECONDS", 1.0),
+        ):
+            cam = self._camera()
+            viewer = _StuckWebSocket("/front_door")
+            self.ws_server.add_client("stuck", viewer)
+            self.addCleanup(viewer.release.set)
+            self._feed_until_backed_up(cam, viewer)
+            converter = cam._converter
+            assert converter is not None
+
+            self._assert_stop_returns(cam, timeout=8.0)
+            self.assertIsNotNone(converter.process.poll())
 
 
 if __name__ == "__main__":
