@@ -111,7 +111,6 @@ jobs:
           # /dev/stdout logs and the docker exec pipe is root-owned
           docker exec frigate /command/s6-setuidgid frigate bash -c '/usr/local/nginx/sbin/nginx -e stderr -t -c /tmp/nginx/conf/nginx.conf >/dev/null'
           docker exec frigate stat -c %a /config/tls/privkey.pem | grep -qx 600
-          docker exec frigate stat -c %a /dev/shm/go2rtc.yaml | grep -qx 640
       - name: Assert services run as non-root
         run: |
           ps_out=$(docker exec frigate ps -eo user=,comm=)
@@ -124,7 +123,7 @@ jobs:
             fi
           }
           assert_nonroot python3
-          assert_nonroot go2rtc
+          assert_nonroot frigate-stream
           assert_nonroot nginx
           # root-era jwt secret must have been captured by the sweep and the
           # auth stack must be functional: wrong creds => clean 401, not 500
@@ -146,7 +145,7 @@ jobs:
           docker exec frigate rm /tmp/cache/.write-probe
           # models are baked in as root and archive members can carry root-only modes
           docker exec frigate /command/s6-setuidgid frigate sh -c '
-            for f in /yolox_nano.onnx /cpu_audio_model.tflite \
+            for f in /yolox_nano.onnx /cpu_audio_model.onnx \
                      /labelmap.txt /audio-labelmap.txt; do
               [ -e "$f" ] || continue
               test -r "$f" || { echo "$f is not readable by the runtime user"; exit 1; }
@@ -161,7 +160,6 @@ jobs:
           acl=$(docker exec frigate getfacl -p /dev/nvidia9)
           echo "$acl"
           echo "$acl" | grep -q "user:frigate:rw-"
-          echo "$acl" | grep -q "user:go2rtc:rw-"
           # a fifo at the sentinel path is rejected at once instead of hanging the boot
           docker exec frigate sh -c 'mkfifo /tmp/sentinel-fifo && timeout 5 /usr/local/bin/safe-sentinel read /tmp/sentinel-fifo; test $? -eq 1'
           # hardware that is absent must stay silent: the literal table entries
@@ -191,7 +189,7 @@ jobs:
           ps_out=$(docker exec frigate-root ps -eo user=,comm=)
           echo "$ps_out"
           echo "$ps_out" | grep -w python3 | grep -q '^root'
-          echo "$ps_out" | grep -w go2rtc  | grep -q '^root'
+          echo "$ps_out" | grep -w frigate-stream | grep -q '^root'
           echo "$ps_out" | grep -w nginx   | grep -q '^root'
           # an if, not ! test: bash exempts negated commands from set -e
           if docker exec frigate-root test -f /config/.permissions_version; then
@@ -215,12 +213,10 @@ jobs:
           if [ "$up" -ne 1 ]; then echo "granular container never became healthy"; docker logs frigate-granular; exit 1; fi
           ps_out=$(docker exec frigate-granular ps -eo user=,comm=)
           echo "$ps_out"
-          # the listed service runs as root
+          # the listed service runs as root, and the stream server with it
           echo "$ps_out" | grep -w python3 | grep -q '^root'
+          echo "$ps_out" | grep -w frigate-stream | grep -q '^root'
           # unlisted services still drop; ifs because set -e exempts negated commands
-          if echo "$ps_out" | grep -w go2rtc | grep -q '^root'; then
-            echo "go2rtc is unexpectedly running as root"; exit 1
-          fi
           if echo "$ps_out" | grep -w nginx | grep -q '^root'; then
             echo "nginx is unexpectedly running as root"; exit 1
           fi
@@ -392,15 +388,13 @@ jobs:
             echo "a service tried to write to the read-only rootfs"; exit 1
           fi
           # the point of this mode over docker's user:: the drop still happens
-          # and go2rtc still gets its own separate user
           ps_out=$(docker exec frigate-rod ps -eo user=,comm=)
           echo "$ps_out"
-          for svc in python3 nginx; do
+          for svc in python3 frigate-stream nginx; do
             if echo "$ps_out" | grep -w "$svc" | grep -q '^root'; then
               echo "$svc is running as root"; exit 1
             fi
           done
-          echo "$ps_out" | grep -w go2rtc | grep -q '^go2rtc'
           # the ownership sweep still ran and recorded itself in /config
           docker exec frigate-rod cat /config/.permissions_version | grep -qx "2:1000:1000"
           # setfacl under a read-only rootfs, which nothing else covers:
@@ -411,8 +405,7 @@ jobs:
           docker rm -f frigate-rod
       - name: "Assert switching that install to user: still starts"
         run: |
-          # the config dir above now holds a go2rtc-owned go2rtc_homekit.yml,
-          # which user: keeps readable but not writable (no supplementary groups)
+          # the config dir above was swept to the runtime user, which user: matches
           docker run -d --name frigate-rod-user --shm-size 256m \
             --read-only --tmpfs /tmp:rw,size=1g --tmpfs /run:exec,nosuid,nodev,mode=0755,uid=1000,gid=1000 \
             --user 1000:1000 \
@@ -425,7 +418,6 @@ jobs:
             sleep 5
           done
           if [ "$up" -ne 1 ]; then echo "container did not survive the switch to user:"; docker logs frigate-rod-user; exit 1; fi
-          docker logs frigate-rod-user 2>&1 | grep -q "HomeKit pairing changes will not persist"
           docker rm -f frigate-rod-user
       - name: Teardown
         if: always()

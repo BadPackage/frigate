@@ -47,8 +47,8 @@ The following ports are used by Frigate and can be mapped via docker as required
 | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `8971` | Authenticated UI and API access without TLS. Reverse proxies should use this port.                                                                                         |
 | `5000` | Internal unauthenticated UI and API access. Access to this port should be limited. Intended to be used within the docker network for services that integrate with Frigate. |
-| `8554` | RTSP restreaming. By default, these streams are unauthenticated. Authentication can be configured in go2rtc section of config.                                             |
-| `8555` | WebRTC connections for cameras with two-way talk support.                                                                                                                  |
+| `8554` | RTSP restreaming. By default, these streams are unauthenticated. Authentication can be configured in the restream section of config.                                       |
+| `8555` | WebRTC connections (UDP).                                                                                                                                                  |
 
 #### Common Docker Compose storage configurations
 
@@ -147,8 +147,7 @@ services:
       - "8971:8971"
       # - "5000:5000" # Internal unauthenticated access. Expose carefully.
       - "8554:8554" # RTSP feeds
-      - "8555:8555/tcp" # WebRTC over tcp
-      - "8555:8555/udp" # WebRTC over udp
+      - "8555:8555/udp" # WebRTC
     environment:
       FRIGATE_RTSP_PASSWORD: "password"
 ```
@@ -197,7 +196,6 @@ docker run -d \
   -e FRIGATE_RTSP_PASSWORD='password' \
   -p 8971:8971 \
   -p 8554:8554 \
-  -p 8555:8555/tcp \
   -p 8555:8555/udp \
   ghcr.io/blakeblackshear/frigate:stable
 ```
@@ -366,7 +364,6 @@ docker run \
   --workdir=/opt/frigate \
   -p 8971:8971 \
   -p 8554:8554 \
-  -p 8555:8555 \
   -p 8555:8555/udp \
   --label='com.qnap.qcs.network.mode=nat' \
   --label='com.qnap.qcs.gpu=False' \

@@ -70,26 +70,12 @@ ports:
     host: 8554
     container: 8554
     protocol: "tcp"
-    description: "Access RTSP feeds from go2rtc"
-    defaultEnabled: true
-
-  - id: "8555-tcp"
-    host: 8555
-    container: 8555
-    protocol: "tcp"
-    description: "WebRTC over TCP"
+    description: "Access RTSP restreams"
     defaultEnabled: true
 
   - id: "8555-udp"
     host: 8555
     container: 8555
     protocol: "udp"
-    description: "WebRTC over UDP"
+    description: "WebRTC"
     defaultEnabled: true
-
-  - id: "1984"
-    host: 1984
-    container: 1984
-    protocol: "tcp"
-    description: "Go2RTC Web UI"
-    defaultEnabled: false

@@ -1,218 +1,188 @@
-"""Tests for face detection results, landmark selection, and face alignment."""
+"""Tests for SCRFD face detection, face alignment, quality checks, matching, and Rust RPC."""
 
+import os
+import tempfile
 import threading
 import unittest
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import cv2
 import numpy as np
 
+from frigate.data_processing.common.face import detector as detector_module
 from frigate.data_processing.common.face.detector import (
     FACE_TEMPLATE,
     FACE_TEMPLATE_SIZE,
-    MAX_LANDMARK_FIT_ERROR,
+    SCRFD_INPUT_SIZE,
+    SCRFD_STRIDES,
+    DetectionResult,
     FaceDetector,
-    landmark_fit_error,
 )
-from frigate.data_processing.common.face.recognizer import FaceRecognizer
-
-# a real detection from a 27x30 crop where the left mouth corner landed above
-# the eye line, the case the fit error check exists to catch
-BROKEN_LANDMARKS = (
-    (7.07, 8.98),
-    (16.98, 9.59),
-    (10.79, 15.78),
-    (6.76, 6.50),
-    (15.43, 21.05),
+from frigate.data_processing.common.face.recognizer import (
+    MAX_YAW,
+    MIN_MARGIN,
+    FaceRecognizer,
+    build_class_mean,
+    edge_balance,
+    similarity_to_confidence,
+    yaw,
 )
+from frigate.detectors.detection_runners import (
+    clear_loaded_devices,
+    snapshot_loaded_devices,
+)
+from frigate.detectors.enrichment_client import EnrichmentClient
+from frigate.embeddings.types import EnrichmentModelTypeEnum
+from frigate.test.test_enrichment_client import MockEnrichmentServer
+
+TEMPLATE_LANDMARKS = tuple((float(x), float(y)) for x, y in FACE_TEMPLATE)
 
 
-def _yunet_row(x: float, y: float, w: float, h: float, score: float = 0.9):
-    """Build a YuNet detection row of box, 5 landmarks, and score."""
-    landmarks = [
-        x + w * 0.3, y + h * 0.35,
-        x + w * 0.7, y + h * 0.35,
-        x + w * 0.5, y + h * 0.55,
-        x + w * 0.35, y + h * 0.75,
-        x + w * 0.65, y + h * 0.75,
-    ]  # fmt: skip
-    return np.array([x, y, w, h, *landmarks, score], dtype=np.float32)
+def _scrfd_outputs(faces: list[tuple[int, int, float]]) -> list[np.ndarray]:
+    """SCRFD outputs with a 40px face centered on each (x, y) at stride 8.
 
-
-def _row_with_landmarks(landmarks, x=0.0, y=0.0, w=30.0, h=30.0):
-    """Build a YuNet detection row carrying specific landmarks."""
-    flat = [v for point in landmarks for v in point]
-    return np.array([x, y, w, h, *flat, 0.9], dtype=np.float32)
-
-
-def _detector(rows=None, lbf_points=None, lbf_shape=(1, 68, 2)) -> FaceDetector:
-    """Build a detector with stubbed models, bypassing model downloads.
-
-    lbf_shape is the per face array shape FacemarkLBF fit() returns, which is
-    (1, 68, 2) on OpenCV 4 and (68, 1, 2) on OpenCV 5.
+    Every face has a box reaching 20px from its anchor on all sides and
+    landmarks at the template positions relative to the box.
     """
+    outputs = []
+    sizes = {s: (SCRFD_INPUT_SIZE // s) ** 2 * 2 for s in SCRFD_STRIDES}
+
+    for stride in SCRFD_STRIDES:
+        outputs.append(np.zeros((sizes[stride], 1), np.float32))
+    for stride in SCRFD_STRIDES:
+        outputs.append(np.zeros((sizes[stride], 4), np.float32))
+    for stride in SCRFD_STRIDES:
+        outputs.append(np.zeros((sizes[stride], 10), np.float32))
+
+    columns = SCRFD_INPUT_SIZE // 8
+    for x, y, score in faces:
+        index = ((y // 8) * columns + x // 8) * 2
+        outputs[0][index] = score
+        outputs[3][index] = np.full(4, 20 / 8)
+        # template landmarks scaled from 112px onto the 40px box
+        offsets = FACE_TEMPLATE * (40 / FACE_TEMPLATE_SIZE) - 20
+        outputs[6][index] = (offsets / 8).reshape(-1)
+
+    return outputs
+
+
+def _detector(outputs: list[np.ndarray]) -> FaceDetector:
+    """A detector with a stubbed model, bypassing downloads."""
     detector = FaceDetector.__new__(FaceDetector)
     detector.lock = threading.Lock()
-    detector.detector = MagicMock()
-    detector.detector.detect.return_value = (
-        1,
-        None if rows is None else np.array(rows, dtype=np.float32),
-    )
-
-    if lbf_points is None:
-        detector.landmark_detector = None
-    else:
-        detector.landmark_detector = MagicMock()
-        detector.landmark_detector.fit.return_value = (
-            True,
-            (np.asarray(lbf_points, dtype=np.float32).reshape(lbf_shape),),
-        )
-
+    detector.runner = MagicMock()
+    detector.runner.run.return_value = outputs
+    detector.input_name = "input.1"
+    detector._ready = True
     return detector
 
 
-class TestFaceBox(unittest.TestCase):
-    """The reported bug: YuNet returns floats outside of the image."""
+class TestScrfdDecoding(unittest.TestCase):
+    def test_face_is_scaled_back_to_the_image(self):
+        # a 1280px wide image is halved to fit the 640px input
+        detector = _detector(_scrfd_outputs([(200, 120, 0.9)]))
 
-    def test_face_cut_off_at_near_edge_stays_inside_image(self):
-        detector = _detector([_yunet_row(-6.4, -3.2, 50, 60)])
-
-        result = detector.detect(np.zeros((200, 200, 3), np.uint8), 0.5)
-
-        assert result is not None
-        # clamping the near edges must not drag the far edges out with them
-        self.assertEqual(result.face, (0, 0, 43, 56))
-
-    def test_face_past_far_edge_is_clamped_to_image(self):
-        detector = _detector([_yunet_row(80, 70, 50, 60)])
-
-        result = detector.detect(np.zeros((100, 100, 3), np.uint8), 0.5)
+        result = detector.detect(np.zeros((960, 1280, 3), np.uint8), 0.5)
 
         assert result is not None
-        self.assertEqual(result.face, (80, 70, 100, 100))
+        self.assertEqual(result.face, (360, 200, 440, 280))
+        self.assertAlmostEqual(result.landmarks[2][0], 400, delta=1)
+        self.assertAlmostEqual(result.score, 0.9, places=5)
 
-    def test_box_and_landmarks_are_scaled_back_to_full_resolution(self):
-        """Tall images are downscaled for detection before being reported."""
-        detector = _detector([_yunet_row(100, 200, 50, 60)])
+    def test_faces_below_the_threshold_are_dropped(self):
+        detector = _detector(_scrfd_outputs([(200, 120, 0.4)]))
 
-        result = detector.detect(np.zeros((2160, 400, 3), np.uint8), 0.5)
-
-        assert result is not None
-        # detection runs at 1080 height, so results come back at half scale
-        self.assertEqual(result.face, (200, 400, 300, 520))
-        self.assertEqual(result.landmarks[0], (230.0, 442.0))
+        self.assertIsNone(detector.detect(np.zeros((640, 640, 3), np.uint8), 0.5))
 
     def test_largest_face_is_returned(self):
-        detector = _detector([_yunet_row(0, 0, 20, 20), _yunet_row(50, 50, 60, 60)])
+        outputs = _scrfd_outputs([(100, 100, 0.95), (400, 400, 0.8)])
+        # widen the second face to 80px
+        index = ((400 // 8) * (SCRFD_INPUT_SIZE // 8) + 400 // 8) * 2
+        outputs[3][index] = np.full(4, 40 / 8)
+        detector = _detector(outputs)
 
-        result = detector.detect(np.zeros((200, 200, 3), np.uint8), 0.5)
+        result = detector.detect(np.zeros((640, 640, 3), np.uint8), 0.5)
 
         assert result is not None
-        self.assertEqual(result.face, (50, 50, 110, 110))
+        self.assertEqual(result.face, (360, 360, 440, 440))
 
+    def test_overlapping_duplicates_are_suppressed(self):
+        detector = _detector(_scrfd_outputs([(200, 200, 0.9), (208, 200, 0.8)]))
 
-class TestLandmarkFitError(unittest.TestCase):
-    def test_error_ignores_scale_rotation_and_position(self):
-        """The metric must only measure shape, so the threshold is meaningful."""
-        angle = np.radians(20)
-        rotate = np.array(
-            [[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]],
-            dtype=np.float32,
-        )
-        moved = (FACE_TEMPLATE * 3.7) @ rotate.T + np.array([250.0, -40.0])
+        faces = detector.detect_all(np.zeros((640, 640, 3), np.uint8), 0.5)
 
-        self.assertLess(landmark_fit_error(tuple(map(tuple, FACE_TEMPLATE))), 0.01)
-        self.assertLess(landmark_fit_error(tuple(map(tuple, moved))), 0.01)
+        self.assertEqual(len(faces), 1)
+        self.assertAlmostEqual(faces[0].score, 0.9, places=5)
 
-    def test_implausible_landmarks_score_above_the_threshold(self):
-        self.assertGreater(landmark_fit_error(BROKEN_LANDMARKS), MAX_LANDMARK_FIT_ERROR)
+    def test_face_cut_off_at_the_edge_stays_inside_the_image(self):
+        detector = _detector(_scrfd_outputs([(0, 0, 0.9)]))
 
+        result = detector.detect(np.zeros((640, 640, 3), np.uint8), 0.5)
 
-class TestLandmarkSelection(unittest.TestCase):
-    """get_face_landmarks prefers detection and falls back to the landmark model."""
+        assert result is not None
+        self.assertEqual(result.face[:2], (0, 0))
+        # landmarks stay unclamped for the alignment fit
+        self.assertLess(result.landmarks[0][0], 0)
 
-    def _lbf_points(self):
-        # only the points the 5 point mapping reads have to be real
-        points = np.zeros((68, 2), dtype=np.float32)
-        points[36:42] = [10.0, 20.0]
-        points[42:48] = [30.0, 20.0]
-        points[30] = [20.0, 30.0]
-        points[48] = [12.0, 40.0]
-        points[54] = [28.0, 40.0]
-        return points
-
-    def test_plausible_detection_landmarks_are_used(self):
-        detector = _detector([_yunet_row(10, 20, 40, 50)], self._lbf_points())
-
-        result = detector.get_face_landmarks(np.zeros((200, 200, 3), np.uint8))
-
-        self.assertEqual(result[0], (22.0, 37.5))
-        detector.landmark_detector.fit.assert_not_called()
-
-    def test_implausible_detection_landmarks_fall_back_to_landmark_model(self):
-        detector = _detector(
-            [_row_with_landmarks(BROKEN_LANDMARKS)], self._lbf_points()
+    def test_crop_landmarks_come_back_in_crop_coordinates(self):
+        detector = _detector([])
+        crop = np.zeros((100, 80, 3), np.uint8)
+        padded_face = DetectionResult(
+            face=(50, 60, 120, 150), landmarks=((60.0, 70.0),) * 5, score=0.8
         )
 
-        result = detector.get_face_landmarks(np.zeros((30, 27, 3), np.uint8))
+        with patch.object(detector, "detect", return_value=padded_face) as detect:
+            result = detector.detect_in_crop(crop)
 
-        # the 68 point model maps to eyes, nose tip, then mouth corners
-        self.assertEqual(
-            result,
-            ((10.0, 20.0), (30.0, 20.0), (20.0, 30.0), (12.0, 40.0), (28.0, 40.0)),
-        )
-
-    def test_opencv5_landmark_model_shape_is_supported(self):
-        # OpenCV 5 returns (68, 1, 2) per face, which used to raise IndexError
-        detector = _detector(
-            [_row_with_landmarks(BROKEN_LANDMARKS)],
-            self._lbf_points(),
-            lbf_shape=(68, 1, 2),
-        )
-
-        result = detector.get_face_landmarks(np.zeros((30, 27, 3), np.uint8))
-
-        self.assertEqual(
-            result,
-            ((10.0, 20.0), (30.0, 20.0), (20.0, 30.0), (12.0, 40.0), (28.0, 40.0)),
-        )
-
-    def test_no_usable_landmarks_returns_none(self):
-        detector = _detector([_row_with_landmarks(BROKEN_LANDMARKS)])
-
-        self.assertIsNone(detector.get_face_landmarks(np.zeros((30, 27, 3), np.uint8)))
+        # padded by half of the crop on every side
+        self.assertEqual(detect.call_args.args[0].shape, (200, 160, 3))
+        assert result is not None
+        self.assertEqual(result.face, (10, 10, 80, 100))
+        self.assertEqual(result.landmarks[0], (20.0, 20.0))
 
 
-class _StubRecognizer(FaceRecognizer):
-    """Concrete recognizer so align_face can be exercised without a model."""
+class TestLegacyModels(unittest.TestCase):
+    def test_replaced_models_are_removed_from_the_cache(self):
+        with tempfile.TemporaryDirectory() as cache:
+            for name in ("facedet.onnx", "landmarkdet.yaml", "facenet.tflite"):
+                open(os.path.join(cache, name), "w").close()
+            open(os.path.join(cache, "scrfd_10g.onnx"), "w").close()
 
-    def build(self) -> None:
-        pass
+            with patch.object(detector_module, "FACE_DET_DIR", cache):
+                det = FaceDetector(model_size="large")
 
-    def clear(self) -> None:
-        pass
+            self.assertTrue(det.is_ready)
+            self.assertEqual(os.listdir(cache), ["scrfd_10g.onnx"])
 
-    def classify(self, face_image):
-        return None
+
+def _recognizer(blur_filter: bool = True) -> FaceRecognizer:
+    """A recognizer with stubbed models."""
+    recognizer = FaceRecognizer.__new__(FaceRecognizer)
+    recognizer.config = MagicMock()
+    recognizer.config.face_recognition.blur_confidence_filter = blur_filter
+    recognizer.config.face_recognition.unknown_score = 0.8
+    recognizer.detector = MagicMock()
+    recognizer.detector.is_ready = True
+    recognizer.face_embedder = MagicMock()
+    recognizer.mean_embs = {}
+    recognizer._client = None
+    recognizer._config_lock = threading.Lock()
+    recognizer._configured = False
+    recognizer._config_generation = 0
+    return recognizer
 
 
 class TestAlignFace(unittest.TestCase):
-    def _recognizer(self, landmarks):
-        detector = MagicMock()
-        detector.get_face_landmarks.return_value = landmarks
-        return _StubRecognizer(MagicMock(), detector)
-
     def _assert_lands_on_template(self, output_size: int):
         # place the landmarks as a scaled and shifted copy of the template, so
         # a correct warp puts them back onto the template exactly
         source = tuple(map(tuple, FACE_TEMPLATE * 2.0 + np.array([60.0, 25.0])))
-        recognizer = self._recognizer(source)
 
         image = np.zeros((300, 300, 3), np.uint8)
         for x, y in source:
             cv2.circle(image, (int(round(x)), int(round(y))), 4, (255, 255, 255), -1)
 
-        aligned = recognizer.align_face(image, output_size)
+        aligned = FaceRecognizer.align_face(image, source, output_size)
 
         assert aligned is not None
         self.assertEqual(aligned.shape, (output_size, output_size, 3))
@@ -230,10 +200,191 @@ class TestAlignFace(unittest.TestCase):
         self._assert_lands_on_template(FACE_TEMPLATE_SIZE)
 
     def test_template_is_scaled_to_the_model_input_size(self):
-        """The facenet model takes 160px, the template has to scale with it."""
         self._assert_lands_on_template(160)
 
-    def test_missing_landmarks_return_none(self):
+    def test_face_without_landmarks_is_detected_in_the_crop(self):
+        recognizer = _recognizer()
+        recognizer.detector.detect_in_crop.return_value = None
+
+        self.assertIsNone(recognizer.embed(np.zeros((60, 60, 3), np.uint8)))
+        recognizer.detector.detect_in_crop.assert_called_once()
+
+
+class TestQuality(unittest.TestCase):
+    def test_frontal_face_has_no_yaw(self):
+        self.assertAlmostEqual(yaw(TEMPLATE_LANDMARKS), 0, delta=0.02)
+
+    def test_turned_face_is_skipped(self):
+        left_eye, right_eye, nose, *mouth = TEMPLATE_LANDMARKS
+        # nose in line with the right eye
+        turned = (left_eye, right_eye, (right_eye[0], nose[1]), *mouth)
+        self.assertGreater(yaw(turned), MAX_YAW)
+
+        issue = _recognizer().quality_issue(np.zeros((112, 112, 3)), turned)
+
+        assert issue is not None
+        self.assertIn("turned away", issue)
+
+    def test_flat_face_is_too_blurry(self):
+        flat = np.full((112, 112, 3), 128, np.uint8)
+
+        issue = _recognizer().quality_issue(flat, TEMPLATE_LANDMARKS)
+
+        assert issue is not None
+        self.assertIn("blurry", issue)
+
+    def test_detailed_face_passes(self):
+        rng = np.random.default_rng(0)
+        detailed = rng.integers(0, 255, (112, 112, 3), dtype=np.uint8)
+
+        self.assertGreater(edge_balance(detailed), 0.8)
+        self.assertIsNone(_recognizer().quality_issue(detailed, TEMPLATE_LANDMARKS))
+
+    def test_motion_blurred_face_is_too_blurry(self):
+        rng = np.random.default_rng(0)
+        detailed = rng.integers(0, 255, (112, 112, 3), dtype=np.uint8)
+        kernel = np.zeros((15, 15), np.float32)
+        kernel[7, :] = 1 / 15
+        smeared = cv2.filter2D(detailed, -1, kernel)
+
+        issue = _recognizer().quality_issue(smeared, TEMPLATE_LANDMARKS)
+
+        assert issue is not None
+        self.assertIn("blurry", issue)
+
+    def test_soft_face_is_still_usable(self):
+        # evenly soft detail, as from focus or distance, keeps its balance
+        rng = np.random.default_rng(0)
+        detailed = rng.integers(0, 255, (112, 112, 3), dtype=np.uint8)
+        soft = cv2.GaussianBlur(detailed, (0, 0), 2.0)
+
+        self.assertIsNone(_recognizer().quality_issue(soft, TEMPLATE_LANDMARKS))
+
+    def test_blur_check_follows_the_filter_setting(self):
+        flat = np.full((112, 112, 3), 128, np.uint8)
+
         self.assertIsNone(
-            self._recognizer(None).align_face(np.zeros((60, 60, 3), np.uint8), 112)
+            _recognizer(blur_filter=False).quality_issue(flat, TEMPLATE_LANDMARKS)
         )
+
+
+class TestBuildClassMean(unittest.TestCase):
+    def test_drops_corrupted_outlier_vectors_without_scipy(self):
+        good = [
+            np.array([1.0, (i - 3.5) * 0.02, 0.01], dtype=np.float32) for i in range(8)
+        ]
+        good = [v / np.linalg.norm(v) for v in good]
+        outliers = [
+            np.array([0.0, 1.0, 0.0], dtype=np.float32),
+            np.array([-1.0, 0.0, 0.0], dtype=np.float32),
+        ]
+        mean = build_class_mean(good + outliers)
+        unit = mean / np.linalg.norm(mean)
+        self.assertGreater(float(unit[0]), 0.995)
+
+
+class TestMatching(unittest.TestCase):
+    def _classify(self, means: dict[str, list[float]], embedding: list[float]):
+        recognizer = _recognizer()
+        recognizer.mean_embs = {
+            name: np.array(mean) / np.linalg.norm(mean) for name, mean in means.items()
+        }
+        recognizer.face_embedder.return_value = [np.array(embedding, np.float32)]
+        return recognizer.classify(
+            np.zeros((112, 112, 3), np.uint8), TEMPLATE_LANDMARKS
+        )
+
+    def test_closest_person_is_returned(self):
+        result = self._classify({"tom": [1, 0, 0], "sam": [0, 1, 0]}, [0.9, 0.1, 0.4])
+
+        assert result is not None
+        name, score = result
+        self.assertEqual(name, "tom")
+        expected = similarity_to_confidence(0.9 / np.linalg.norm([0.9, 0.1, 0.4]))
+        self.assertAlmostEqual(score, expected, places=2)
+
+    def test_guess_between_two_people_is_unknown(self):
+        # equally close to both, well within the margin
+        result = self._classify({"tom": [1, 0, 0], "sam": [0, 1, 0]}, [1, 1, 0.2])
+
+        assert result is not None
+        self.assertLessEqual(result[1], 0.8)
+        self.assertGreater(MIN_MARGIN, 0)
+
+    def test_single_person_is_not_held_to_a_margin(self):
+        result = self._classify({"tom": [1, 0, 0]}, [1, 0.05, 0])
+
+        assert result is not None
+        self.assertGreater(result[1], 0.99)
+
+
+class TestFaceRecognizerRpc(unittest.TestCase):
+    def setUp(self):
+        clear_loaded_devices()
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.socket_path = os.path.join(self.tmp.name, "enrichment.sock")
+        self.server = MockEnrichmentServer(self.socket_path, device="CUDA")
+        self.addCleanup(self.server.stop)
+        self.client = EnrichmentClient(self.socket_path, connect_timeout=3.0)
+        self.addCleanup(self.client.close)
+
+        self.det_path = os.path.join(self.tmp.name, "scrfd_10g.onnx")
+        self.emb_path = os.path.join(self.tmp.name, "arcface.onnx")
+        open(self.det_path, "wb").close()
+        open(self.emb_path, "wb").close()
+
+    def test_configure_rpc_calls_device_recording_and_auto_reconfigure(self):
+        recognizer = _recognizer()
+        recognizer._client = self.client
+        recognizer.detector.model_path = self.det_path
+        recognizer.detector.device = "GPU"
+        recognizer.face_embedder.is_ready = True
+        recognizer.face_embedder.model_path = self.emb_path
+        recognizer.face_embedder.device = "GPU"
+        recognizer.face_embedder.model_type = EnrichmentModelTypeEnum.arcface
+
+        res = recognizer.process_shm(
+            bbox=(10, 20, 110, 220),
+            width=1280,
+            height=720,
+            shm_name="cam_frame0",
+            camera="cam",
+            frame_time=100.5,
+            return_crop=True,
+        )
+        assert res is not None
+        header, crop = res
+        self.assertEqual(header["status"], "ok")
+        self.assertEqual(header["face_name"], "alice")
+        self.assertEqual(len(crop), 48)
+
+        devices = snapshot_loaded_devices()
+        self.assertEqual(devices[self.det_path], ("scrfd", "CUDA"))
+        self.assertEqual(devices[self.emb_path], ("arcface", "CUDA"))
+
+        rec = recognizer.recognize_image(b"img", threshold=0.5)
+        assert rec is not None
+        self.assertTrue(rec["found"])
+
+        det = recognizer.detect_crop(b"img", threshold=0.5)
+        assert det is not None
+        self.assertEqual(det["bbox"], [10, 20, 90, 100])
+
+        reproc = recognizer.reprocess_image("/faces/train/img.webp", threshold=0.5)
+        assert reproc is not None
+        self.assertEqual(reproc["face_name"], "bob")
+
+        recognizer.clear()
+        self.assertEqual(self.server.face_clear_calls, 1)
+
+        # Simulate frigate-detector restart clearing face config -> auto reconfigures
+        self.server.clear_models()
+        rec2 = recognizer.recognize_image(b"img", threshold=0.5)
+        assert rec2 is not None
+        self.assertTrue(rec2["found"])
+        self.assertEqual(len(self.server.face_configure_calls), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

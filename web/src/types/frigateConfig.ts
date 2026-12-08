@@ -524,7 +524,7 @@ export interface FrigateConfig {
 
   genai: Record<string, GenAIAgentConfig>;
 
-  go2rtc: {
+  restream: {
     streams: Record<string, string | string[]>;
     webrtc: {
       candidates: string[];

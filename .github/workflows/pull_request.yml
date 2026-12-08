@@ -115,6 +115,21 @@ jobs:
           persist-credentials: false
       - name: Update the Rust toolchain
         run: rustup update stable && rustup default stable && rustup component add clippy rustfmt
+      # frigate-stream builds against the FFmpeg the image ships
+      - name: Fetch FFmpeg
+        shell: bash
+        env:
+          TARGETARCH: amd64
+        run: |
+          set -euo pipefail
+          source ../docker/main/fetch_ffmpeg.sh
+          fetch_ffmpeg "$RUNNER_TEMP/ffmpeg.tar.xz"
+          mkdir -p "$RUNNER_TEMP/ffmpeg"
+          tar -xf "$RUNNER_TEMP/ffmpeg.tar.xz" -C "$RUNNER_TEMP/ffmpeg" --strip-components 1 \
+            "${ffmpeg_name}/include" "${ffmpeg_name}/lib" "${ffmpeg_name}/bin/ffmpeg"
+          echo "FFMPEG_DIR=$RUNNER_TEMP/ffmpeg" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$RUNNER_TEMP/ffmpeg/lib" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/ffmpeg/bin" >> "$GITHUB_PATH"
       - name: Check formatting
         run: cargo fmt --check
       - name: Check lint

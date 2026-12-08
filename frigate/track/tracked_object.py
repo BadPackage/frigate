@@ -21,11 +21,9 @@ from frigate.review.severity import get_review_severity
 from frigate.review.types import SeverityEnum
 from frigate.util.builtin import sanitize_float
 from frigate.util.image import (
-    area,
     get_snapshot_bytes,
     is_better_thumbnail,
 )
-from frigate.util.object import box_inside
 from frigate.util.velocity import calculate_real_world_speed
 
 logger = logging.getLogger(__name__)
@@ -573,53 +571,3 @@ def zone_filtered(obj: TrackedObject, object_config: dict[str, FilterConfig]) ->
             return True
 
     return False
-
-
-class TrackedObjectAttribute:
-    def __init__(self, raw_data: tuple) -> None:
-        self.label = raw_data[0]
-        self.score = raw_data[1]
-        self.box = raw_data[2]
-        self.area = raw_data[3]
-        self.ratio = raw_data[4]
-        self.region = raw_data[5]
-
-    def get_tracking_data(self) -> dict[str, Any]:
-        """Return data saved to the object."""
-        return {
-            "label": self.label,
-            "score": self.score,
-            "box": self.box,
-        }
-
-    def find_best_object(self, objects: list[dict[str, Any]]) -> str | None:
-        """Find the best attribute for each object and return its ID."""
-        best_object_area: float | None = None
-        best_object_id: str | None = None
-        best_object_label: str | None = None
-
-        for obj in objects:
-            if not box_inside(obj["box"], self.box):
-                continue
-
-            object_area = area(obj["box"])
-
-            # if multiple objects have the same attribute then they
-            # are overlapping, it is most likely that the smaller object
-            # is the one with the attribute
-            if best_object_area is None:
-                best_object_area = object_area
-                best_object_id = obj["id"]
-                best_object_label = obj["label"]
-            else:
-                if best_object_label == obj["label"]:
-                    # if multiple objects of the same type are overlapping
-                    # then the attribute will not be assigned
-                    return None
-                elif object_area < best_object_area:
-                    # if a car and person are overlapping then assign the label to the smaller object (which should be the person)
-                    best_object_area = object_area
-                    best_object_id = obj["id"]
-                    best_object_label = obj["label"]
-
-        return best_object_id

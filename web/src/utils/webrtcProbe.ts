@@ -1,7 +1,7 @@
 import { baseUrl } from "@/api/baseUrl";
 
 /**
- * Performs a real WebRTC handshake against go2rtc to verify that a media
+ * Performs a real WebRTC handshake against the stream server to verify that a media
  * connection can actually be established (validates candidates, port 8555
  * reachability, and STUN/TURN end-to-end). A success is cached for the page
  * session, and a failure for PROBE_FAILURE_TTL_MS and only for probes that
@@ -11,7 +11,7 @@ import { baseUrl } from "@/api/baseUrl";
 export type WebRTCProbeResult = {
   ok: boolean;
   detail?: string;
-  // go2rtc could not open the stream's source, which says nothing about
+  // the stream server could not open the stream's source, which says nothing about
   // whether WebRTC itself can connect
   streamError?: boolean;
 };
@@ -81,11 +81,15 @@ function runProbe(
     try {
       ws = new WebSocket(wsURL);
     } catch (err) {
-      fail(`WebSocket to go2rtc could not be opened: ${describeError(err)}`);
+      fail(
+        `WebSocket to the stream server could not be opened: ${describeError(err)}`,
+      );
       return;
     }
 
-    ws.addEventListener("error", () => fail("WebSocket to go2rtc errored"));
+    ws.addEventListener("error", () =>
+      fail("WebSocket to the stream server errored"),
+    );
 
     ws.addEventListener("open", () => {
       pc.addEventListener("icecandidate", (ev) => {
@@ -157,7 +161,7 @@ async function runProbes(
   return result;
 }
 
-/** Probes the streams in order, moving on only when go2rtc refuses one. */
+/** Probes the streams in order, moving on only when the stream server refuses one. */
 export function probeWebRTCAvailability(
   testStreams: string[],
   iceServers: RTCIceServer[],
@@ -204,7 +208,7 @@ export function probeWebRTCAvailability(
   return entry.promise;
 }
 
-/** Clears the cached probe result (e.g. when go2rtc config changes). */
+/** Clears the cached probe result (e.g. when restream config changes). */
 export function resetWebRTCProbe(): void {
   cachedProbe = null;
 }

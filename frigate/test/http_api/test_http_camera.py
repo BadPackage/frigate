@@ -92,7 +92,11 @@ class TestDeleteCameraRuntimeConfig(BaseTestHttp):
     @patch("frigate.api.camera.cleanup_camera_db")
     @patch("frigate.api.camera.find_config_file")
     def test_delete_syncs_dispatcher_and_prunes_runtime_state(
-        self, mock_find_config, mock_cleanup_db, mock_cleanup_files, mock_go2rtc_delete
+        self,
+        mock_find_config,
+        mock_cleanup_db,
+        mock_cleanup_files,
+        mock_restream_delete,
     ):
         """Deleting a camera swaps every config reference and prunes its state."""
         config_path = self._write_config_file()

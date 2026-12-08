@@ -54,7 +54,7 @@ const ffmpeg: SectionConfigOverrides = {
         },
       },
       {
-        key: "inputs-missing-go2rtc-stream",
+        key: "inputs-missing-restream",
         health: true,
         field: "inputs",
         position: "before",
@@ -62,7 +62,7 @@ const ffmpeg: SectionConfigOverrides = {
         severity: "warning",
         docLink: "/configuration/restream",
         condition: (ctx) => {
-          const streams = ctx.fullConfig?.go2rtc?.streams;
+          const streams = ctx.fullConfig?.restream?.streams;
           const inputs = ctx.formData?.inputs;
           if (!Array.isArray(inputs)) {
             return false;

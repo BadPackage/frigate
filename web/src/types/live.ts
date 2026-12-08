@@ -12,7 +12,7 @@ export type LiveStreamMetadata = {
   producers: LiveProducerMetadata[];
 };
 
-// mse-codec is go2rtc's proof that it has no codec this browser plays;
+// mse-codec is the stream server's proof that it has no codec this browser plays;
 // mse-decode also covers transient Safari failures
 export type LivePlayerError =
   "stalled" | "startup" | "mse-decode" | "mse-codec";

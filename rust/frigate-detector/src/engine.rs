@@ -1,26 +1,38 @@
-//! Loads the model into ONNX Runtime on the configured hardware and runs it.
+//! Loads ONNX models into ONNX Runtime on the configured hardware and runs them.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use ort::environment::Environment;
 use ort::ep::{self, ArbitrarilyConfigurableExecutionProvider, ExecutionProvider};
 use ort::logging::LogLevel;
 use ort::session::Session;
-use ort::session::builder::{AutoDevicePolicy, SessionBuilder};
+use ort::session::builder::{AutoDevicePolicy, GraphOptimizationLevel, SessionBuilder};
 use ort::value::{DynValue, Tensor, TensorElementType, ValueType};
 
-use crate::config::Config;
+use crate::config::{Config, ProviderOptions};
 use crate::decode::{self, Detections, ModelType, Output};
 use crate::log::{self, Level};
 use crate::transform::{Input, input_shape, transform};
 use crate::{info, warning};
 
 const MIGRAPHX: &str = "MIGraphXExecutionProvider";
+const CPU_EP: &str = "CPUExecutionProvider";
 
 /// The image's Python installation, whose onnxruntime package carries the
 /// ONNX Runtime build of the GPU images and the arm64 image.
 const PYTHON_LIB: &str = "/usr/local/python/current/lib";
+
+/// Serializes MIGraphX EP plugin library registration so concurrent model loads
+/// never race double-registering the plugin.
+static MIGRAPHX_LOCK: Mutex<()> = Mutex::new(());
+
+/// Serializes GPU session creation (CUDA, TensorRT, MIGraphX) so concurrent
+/// detection and enrichment model loads do not race writing TensorRT cache
+/// files or running cuDNN workspace searches.
+///
+/// Lock ordering: always acquire `GPU_SESSION_LOCK` before `MIGRAPHX_LOCK`.
+static GPU_SESSION_LOCK: Mutex<()> = Mutex::new(());
 
 /// Load the ONNX Runtime library of the image's build.
 pub fn init_runtime() -> Result<Environment, String> {
@@ -84,7 +96,7 @@ fn package_library(python_lib: &Path) -> Option<PathBuf> {
 
 /// Execution provider setups, tried in order until one loads the model.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Provider {
+pub enum EnrichmentProvider {
     /// AMD GPUs through the MIGraphX plugin, in the ROCm image
     MiGraphX,
     Cuda(i32),
@@ -95,20 +107,37 @@ enum Provider {
     Cpu,
 }
 
-impl Provider {
-    fn label(self) -> String {
+type Provider = EnrichmentProvider;
+
+impl EnrichmentProvider {
+    fn detector_label(self) -> String {
         match self {
-            Provider::MiGraphX => "MIGraphX".to_string(),
-            Provider::Cuda(id) => format!("CUDA {id}"),
-            Provider::TensorRt => "TensorRT".to_string(),
-            Provider::OpenVino => "OpenVINO CPU".to_string(),
-            Provider::Cpu => "CPU".to_string(),
+            Self::MiGraphX => "MIGraphX".to_string(),
+            Self::Cuda(id) => format!("CUDA {id}"),
+            Self::TensorRt => "TensorRT".to_string(),
+            Self::OpenVino => "OpenVINO CPU".to_string(),
+            Self::Cpu => "CPU".to_string(),
         }
+    }
+
+    /// Normalized device label matching Python's `_PROVIDER_LABELS`.
+    pub fn enrichment_label(self) -> &'static str {
+        match self {
+            Self::MiGraphX => "MIGraphX",
+            Self::Cuda(_) => "CUDA",
+            Self::TensorRt => "TensorRT",
+            Self::OpenVino => "OpenVINO",
+            Self::Cpu => "CPU",
+        }
+    }
+
+    fn is_gpu(self) -> bool {
+        matches!(self, Self::MiGraphX | Self::Cuda(_) | Self::TensorRt)
     }
 }
 
-/// What to try for a device, best first. Every device ends with the CPU, so
-/// a GPU that fails to load the model doesn't stop detection.
+/// What to try for a detection device, best first. Every device ends with the
+/// CPU, so a GPU that fails to load the model doesn't stop detection.
 fn plan(device: &str, model_type: ModelType) -> Result<Vec<Provider>, String> {
     // MIGraphX compiles these slowly or not at all
     let migraphx = !matches!(model_type, ModelType::Rfdetr | ModelType::Dfine);
@@ -138,15 +167,69 @@ fn plan(device: &str, model_type: ModelType) -> Result<Vec<Provider>, String> {
     })
 }
 
+/// Execution provider fallback plan for an enrichment model.
+///
+/// Unlike object detection:
+/// - `"CPU"` binds `CPUExecutionProvider` directly (not OpenVINO).
+/// - `""`, `"AUTO"`, and `"GPU"` try GPU 0 (MIGraphX if allowed, then CUDA 0)
+///   and fall back to CPU.
+/// - `"paddleocr"` and `"jina_v2"` are excluded from MIGraphX.
+pub fn enrichment_plan(device: &str, model_type: &str) -> Result<Vec<EnrichmentProvider>, String> {
+    let migraphx_allowed = !matches!(model_type, "paddleocr" | "jina_v2");
+    let gpu = |id: i32| {
+        let mut providers = if id == 0 && migraphx_allowed {
+            vec![EnrichmentProvider::MiGraphX]
+        } else {
+            vec![]
+        };
+        providers.extend([EnrichmentProvider::Cuda(id), EnrichmentProvider::Cpu]);
+        providers
+    };
+
+    Ok(match device {
+        "" | "AUTO" | "GPU" => gpu(0),
+        "CPU" => vec![EnrichmentProvider::Cpu],
+        "OpenVINO" => vec![EnrichmentProvider::OpenVino, EnrichmentProvider::Cpu],
+        "Tensorrt" => vec![
+            EnrichmentProvider::TensorRt,
+            EnrichmentProvider::Cuda(0),
+            EnrichmentProvider::Cpu,
+        ],
+        id => {
+            let index: i32 = id.parse().map_err(|_| {
+                format!(
+                    "unknown device {id:?}, expected AUTO, GPU, CPU, OpenVINO, Tensorrt or a GPU index"
+                )
+            })?;
+            if index < 0 {
+                return Err(format!("invalid negative GPU index {id:?}"));
+            }
+            gpu(index)
+        }
+    })
+}
+
+/// Graph optimization level for an enrichment model type.
+pub fn enrichment_opt_level(model_type: &str) -> GraphOptimizationLevel {
+    match model_type {
+        // Aggressive optimizations create or expect nodes that do not exist in Jina v1.
+        "jina_v1" => GraphOptimizationLevel::Level1,
+        // Below EXTENDED the CUDA EP returns identical vectors; ALL fails on CPU
+        // with a SimplifiedLayerNormFusion error.
+        "jina_v2" => GraphOptimizationLevel::Level2,
+        _ => GraphOptimizationLevel::All,
+    }
+}
+
 fn create_dir(path: &Path) -> Result<String, String> {
     std::fs::create_dir_all(path).map_err(|e| format!("can't create {}: {e}", path.display()))?;
     Ok(path.display().to_string())
 }
 
 /// Whether this ONNX Runtime build has the provider, so it is worth trying.
-fn available(provider: Provider, config: &Config) -> bool {
+fn available(provider: Provider, options: &ProviderOptions) -> bool {
     match provider {
-        Provider::MiGraphX => config.migraphx_library.is_some(),
+        Provider::MiGraphX => options.migraphx_library.is_some(),
         Provider::Cuda(_) => ep::CUDA::is_available().unwrap_or(false),
         Provider::TensorRt => ep::TensorRT::is_available().unwrap_or(false),
         Provider::OpenVino => ep::OpenVINO::is_available().unwrap_or(false),
@@ -163,24 +246,32 @@ fn cuda(id: i32) -> ep::ExecutionProviderDispatch {
         .error_on_failure()
 }
 
+fn ensure_migraphx_registered(env: &Environment, library: &Path) -> Result<(), String> {
+    let _guard = MIGRAPHX_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    if !env.devices().any(|d| d.ep().is_ok_and(|ep| ep == MIGRAPHX)) {
+        env.register_ep_library(MIGRAPHX, library)
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 fn configure(
     mut builder: SessionBuilder,
     provider: Provider,
     env: &Environment,
-    config: &Config,
+    options: &ProviderOptions,
+    enrichment: bool,
 ) -> Result<SessionBuilder, String> {
     let fail = |e: ort::Error| e.to_string();
 
     match provider {
         Provider::MiGraphX => {
-            let library = config
+            let library = options
                 .migraphx_library
                 .as_ref()
                 .expect("checked by available");
 
-            if !env.devices().any(|d| d.ep().is_ok_and(|ep| ep == MIGRAPHX)) {
-                env.register_ep_library(MIGRAPHX, library).map_err(fail)?;
-            }
+            ensure_migraphx_registered(env, library)?;
 
             // only the first AMD GPU is used, as the provider takes no index
             let devices: Vec<_> = env
@@ -193,21 +284,21 @@ fn configure(
                 return Err("the MIGraphX provider found no GPU".to_string());
             }
 
-            let options = [(
+            let ep_options = [(
                 format!("{MIGRAPHX}.cache_dir"),
-                create_dir(&config.cache_dir.join("migraphx/ort"))?,
+                create_dir(&options.cache_dir.join("migraphx/ort"))?,
             )];
             builder = builder
-                .with_devices(devices, Some(&options))
+                .with_devices(devices, Some(&ep_options))
                 .map_err(|e| e.to_string())?;
         }
         Provider::Cuda(id) => cuda(id).register(&mut builder).map_err(fail)?,
         Provider::TensorRt => {
-            let timing = create_dir(&config.cache_dir.join("tensorrt/ort"))?;
-            let engines = create_dir(&config.cache_dir.join("tensorrt/ort/trt-engines"))?;
+            let timing = create_dir(&options.cache_dir.join("tensorrt/ort"))?;
+            let engines = create_dir(&options.cache_dir.join("tensorrt/ort/trt-engines"))?;
             ep::TensorRT::default()
                 .with_device_id(0)
-                .with_fp16(config.tensorrt_fp16)
+                .with_fp16(options.tensorrt_fp16)
                 .with_timing_cache(true)
                 .with_timing_cache_path(timing)
                 .with_engine_cache(true)
@@ -221,11 +312,40 @@ fn configure(
         Provider::OpenVino => {
             ep::OpenVINO::default()
                 .with_device_type("CPU")
-                .with_cache_dir(create_dir(&config.cache_dir.join("openvino/ort"))?)
+                .with_cache_dir(create_dir(&options.cache_dir.join("openvino/ort"))?)
                 .build()
                 .error_on_failure()
                 .register(&mut builder)
                 .map_err(fail)?;
+        }
+        Provider::Cpu if enrichment => {
+            let cpu_devices: Vec<_> = env
+                .devices()
+                .filter(|d| d.ep().is_ok_and(|ep| ep == CPU_EP))
+                .collect();
+
+            if !cpu_devices.is_empty() {
+                builder = builder
+                    .with_devices(cpu_devices, None)
+                    .map_err(|e| e.to_string())?;
+            } else {
+                builder = builder
+                    .with_auto_device(AutoDevicePolicy::PreferCPU)
+                    .map_err(|e| e.to_string())?;
+            }
+
+            // Disable the CPU memory arena and thread spinning so periodic
+            // enrichments do not retain large arenas or burn cores while idle.
+            ep::CPU::default()
+                .with_arena_allocator(false)
+                .register(&mut builder)
+                .map_err(fail)?;
+            builder = builder
+                .with_memory_pattern(true)
+                .map_err(|e| e.to_string())?;
+            builder = builder
+                .with_intra_op_spinning(false)
+                .map_err(|e| e.to_string())?;
         }
         // a session with no providers appended lets ONNX Runtime pick
         // hardware by policy, and ort defaults that to the most efficient
@@ -238,6 +358,134 @@ fn configure(
     }
 
     Ok(builder)
+}
+
+/// A loaded enrichment ORT session paired with its normalized device label.
+pub struct LoadedEnrichment {
+    pub session: Session,
+    pub device: &'static str,
+}
+
+/// Load a generic ONNX enrichment model using the shared ONNX Runtime
+/// environment and provider options.
+pub fn load_enrichment_session(
+    env: &Environment,
+    path: &Path,
+    device: &str,
+    model_type: &str,
+    options: &ProviderOptions,
+) -> Result<LoadedEnrichment, String> {
+    if !path.is_file() {
+        return Err(format!("model file not found: {}", path.display()));
+    }
+
+    let plan = enrichment_plan(device, model_type)?;
+    let opt_level = enrichment_opt_level(model_type);
+    let mut last_error = String::new();
+
+    for &provider in &plan {
+        if !available(provider, options) {
+            continue;
+        }
+
+        let session = {
+            let _gpu_guard = if provider.is_gpu() {
+                Some(GPU_SESSION_LOCK.lock().unwrap_or_else(|p| p.into_inner()))
+            } else {
+                None
+            };
+
+            Session::builder(env)
+                .map_err(|e| e.to_string())
+                .and_then(|builder| {
+                    builder
+                        .with_optimization_level(opt_level)
+                        .map_err(|e| e.to_string())
+                })
+                .and_then(|builder| configure(builder, provider, env, options, true))
+                .and_then(|mut builder| builder.commit_from_file(path).map_err(|e| e.to_string()))
+        };
+
+        match session {
+            Ok(session) => {
+                return Ok(LoadedEnrichment {
+                    session,
+                    device: provider.enrichment_label(),
+                });
+            }
+            Err(e) => {
+                warning!(
+                    "Failed to load enrichment {} on {}: {e}",
+                    path.display(),
+                    provider.enrichment_label()
+                );
+                last_error = e;
+            }
+        }
+    }
+
+    Err(format!("failed to load {}: {last_error}", path.display()))
+}
+
+/// Loads a Whisper ONNX encoder or decoder session on either CUDA (serialized
+/// behind `GPU_SESSION_LOCK`, with `kSameAsRequested` arena strategy and
+/// unified stream, without CUDA graphs) or CPU (`with_arena_allocator(false)`,
+/// no intra-op spinning, bounded threads).
+pub fn load_whisper_session(
+    env: &Environment,
+    path: &Path,
+    use_cuda: bool,
+    threads: usize,
+) -> Result<Session, String> {
+    if !path.is_file() {
+        return Err(format!("model file not found: {}", path.display()));
+    }
+
+    let fail = |e: ort::Error| format!("failed to load {}: {e}", path.display());
+
+    if use_cuda {
+        let _gpu_guard = GPU_SESSION_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        let mut builder = Session::builder(env)
+            .map_err(fail)?
+            .with_optimization_level(GraphOptimizationLevel::Level3)
+            .map_err(|e| e.to_string())?;
+        cuda(0).register(&mut builder).map_err(|e| e.to_string())?;
+        return builder.commit_from_file(path).map_err(fail);
+    }
+
+    let cpu_devices: Vec<_> = env
+        .devices()
+        .filter(|d| d.ep().is_ok_and(|ep| ep == CPU_EP))
+        .collect();
+    let mut builder = Session::builder(env)
+        .map_err(fail)?
+        .with_optimization_level(GraphOptimizationLevel::Level3)
+        .map_err(|e| e.to_string())?
+        .with_intra_threads(threads.clamp(1, 4))
+        .map_err(|e| e.to_string())?
+        .with_inter_threads(1)
+        .map_err(|e| e.to_string())?
+        .with_intra_op_spinning(false)
+        .map_err(|e| e.to_string())?
+        .with_memory_pattern(true)
+        .map_err(|e| e.to_string())?;
+
+    if !cpu_devices.is_empty() {
+        builder = builder
+            .with_devices(cpu_devices, None)
+            .map_err(|e| e.to_string())?;
+    } else {
+        builder = builder
+            .with_auto_device(AutoDevicePolicy::PreferCPU)
+            .map_err(|e| e.to_string())?;
+    }
+
+    ep::CPU::default()
+        .with_arena_allocator(false)
+        .register(&mut builder)
+        .map_err(|e| e.to_string())?;
+
+    builder.commit_from_file(path).map_err(fail)
 }
 
 pub struct Engine {
@@ -253,22 +501,30 @@ impl Engine {
     /// that takes it.
     pub fn load(env: &Environment, config: &Config) -> Result<Self, String> {
         let mut last_error = String::new();
-
+        let options = config.provider_options();
         let plan = plan(&config.device, config.model_type)?;
 
         for &provider in &plan {
-            if !available(provider, config) {
+            if !available(provider, &options) {
                 continue;
             }
 
-            let session = Session::builder(env)
-                .map_err(|e| e.to_string())
-                .and_then(|builder| configure(builder, provider, env, config))
-                .and_then(|mut builder| {
-                    builder
-                        .commit_from_file(&config.path)
-                        .map_err(|e| e.to_string())
-                });
+            let session = {
+                let _gpu_guard = if provider.is_gpu() {
+                    Some(GPU_SESSION_LOCK.lock().unwrap_or_else(|p| p.into_inner()))
+                } else {
+                    None
+                };
+
+                Session::builder(env)
+                    .map_err(|e| e.to_string())
+                    .and_then(|builder| configure(builder, provider, env, &options, false))
+                    .and_then(|mut builder| {
+                        builder
+                            .commit_from_file(&config.path)
+                            .map_err(|e| e.to_string())
+                    })
+            };
 
             match session {
                 Ok(session) => {
@@ -289,7 +545,7 @@ impl Engine {
                         warning!(
                             "Device {} is not available, running on {} instead",
                             config.device,
-                            provider.label()
+                            provider.detector_label()
                         );
                     }
 
@@ -297,14 +553,14 @@ impl Engine {
                         session,
                         input_name,
                         config: config.clone(),
-                        provider: provider.label(),
+                        provider: provider.detector_label(),
                     });
                 }
                 Err(e) => {
                     warning!(
                         "Failed to load {} on {}: {e}",
                         config.path.display(),
-                        provider.label()
+                        provider.detector_label()
                     );
                     last_error = e;
                 }
@@ -443,5 +699,98 @@ mod tests {
             [Provider::TensorRt, Provider::Cuda(0)]
         );
         assert!(plan("GPU", ModelType::Yolox).is_err());
+    }
+
+    #[test]
+    fn enrichment_plans_match_device_and_migraphx_rules() {
+        assert_eq!(
+            enrichment_plan("", "scrfd").unwrap(),
+            vec![
+                EnrichmentProvider::MiGraphX,
+                EnrichmentProvider::Cuda(0),
+                EnrichmentProvider::Cpu
+            ]
+        );
+        assert_eq!(
+            enrichment_plan("AUTO", "jina_v1").unwrap(),
+            vec![
+                EnrichmentProvider::MiGraphX,
+                EnrichmentProvider::Cuda(0),
+                EnrichmentProvider::Cpu
+            ]
+        );
+        assert_eq!(
+            enrichment_plan("GPU", "arcface").unwrap(),
+            vec![
+                EnrichmentProvider::MiGraphX,
+                EnrichmentProvider::Cuda(0),
+                EnrichmentProvider::Cpu
+            ]
+        );
+        assert_eq!(
+            enrichment_plan("GPU", "paddleocr").unwrap(),
+            vec![EnrichmentProvider::Cuda(0), EnrichmentProvider::Cpu]
+        );
+        assert_eq!(
+            enrichment_plan("AUTO", "jina_v2").unwrap(),
+            vec![EnrichmentProvider::Cuda(0), EnrichmentProvider::Cpu]
+        );
+        assert_eq!(
+            enrichment_plan("CPU", "jina_v1").unwrap(),
+            vec![EnrichmentProvider::Cpu]
+        );
+        assert_eq!(
+            enrichment_plan("OpenVINO", "arcface").unwrap(),
+            vec![EnrichmentProvider::OpenVino, EnrichmentProvider::Cpu]
+        );
+        assert_eq!(
+            enrichment_plan("Tensorrt", "yolov9_license_plate").unwrap(),
+            vec![
+                EnrichmentProvider::TensorRt,
+                EnrichmentProvider::Cuda(0),
+                EnrichmentProvider::Cpu
+            ]
+        );
+        assert_eq!(
+            enrichment_plan("0", "arcface").unwrap(),
+            vec![
+                EnrichmentProvider::MiGraphX,
+                EnrichmentProvider::Cuda(0),
+                EnrichmentProvider::Cpu
+            ]
+        );
+        assert_eq!(
+            enrichment_plan("0", "paddleocr").unwrap(),
+            vec![EnrichmentProvider::Cuda(0), EnrichmentProvider::Cpu]
+        );
+        assert_eq!(
+            enrichment_plan("1", "arcface").unwrap(),
+            vec![EnrichmentProvider::Cuda(1), EnrichmentProvider::Cpu]
+        );
+        assert!(enrichment_plan("-1", "arcface").is_err());
+        assert!(enrichment_plan("UNKNOWN", "arcface").is_err());
+    }
+
+    #[test]
+    fn enrichment_opt_levels_and_labels_match_python_contract() {
+        assert_eq!(
+            enrichment_opt_level("jina_v1"),
+            GraphOptimizationLevel::Level1
+        );
+        assert_eq!(
+            enrichment_opt_level("jina_v2"),
+            GraphOptimizationLevel::Level2
+        );
+        assert_eq!(
+            enrichment_opt_level("paddleocr"),
+            GraphOptimizationLevel::All
+        );
+        assert_eq!(enrichment_opt_level(""), GraphOptimizationLevel::All);
+
+        assert_eq!(EnrichmentProvider::Cuda(0).enrichment_label(), "CUDA");
+        assert_eq!(EnrichmentProvider::TensorRt.enrichment_label(), "TensorRT");
+        assert_eq!(EnrichmentProvider::MiGraphX.enrichment_label(), "MIGraphX");
+        assert_eq!(EnrichmentProvider::OpenVino.enrichment_label(), "OpenVINO");
+        assert_eq!(EnrichmentProvider::Cpu.enrichment_label(), "CPU");
     }
 }

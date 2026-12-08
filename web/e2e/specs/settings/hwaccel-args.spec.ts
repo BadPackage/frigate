@@ -41,7 +41,7 @@ async function openSettings(
   );
   await page.route("**/api/config", (route) => route.fulfill({ json: config }));
   await page.route("**/api/config/raw_paths", (route) =>
-    route.fulfill({ json: { cameras: {}, go2rtc: { streams: {} } } }),
+    route.fulfill({ json: { cameras: {}, restream: { streams: {} } } }),
   );
   await page.route("**/api/config/set", async (route) => {
     lastSaved = route.request().postDataJSON();

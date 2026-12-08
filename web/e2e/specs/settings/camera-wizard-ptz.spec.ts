@@ -11,7 +11,7 @@
  *   4. Absent entirely when the probe reports no PTZ support.
  *
  * The save path (writing the `onvif` section to config/set) runs through
- * Step 4's live-validation flow, which registers go2rtc streams and renders
+ * Step 4's live-validation flow, which registers restreams and renders
  * MSE previews that are unreliable in headless Chromium. Consistent with
  * clone-camera.spec.ts, that assertion is deferred to manual QA; the logic is
  * covered by the Step 4 -> parent handleSave wiring.

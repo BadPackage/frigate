@@ -53,7 +53,7 @@ export default function WebRtcPlayer({
   // Keyed on the serialized list so an unrelated config update doesn't
   // reconnect every WebRTC player.
   const iceServersKey = JSON.stringify(
-    config?.go2rtc?.webrtc?.ice_servers ?? [],
+    config?.restream?.webrtc?.ice_servers ?? [],
   );
   const iceServers = useMemo(
     () => webRTCIceServers(JSON.parse(iceServersKey)),
@@ -81,7 +81,7 @@ export default function WebRtcPlayer({
   const pcRef = useRef<RTCPeerConnection | undefined>(undefined);
   const wsRef = useRef<WebSocket | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  // Separate sendonly-audio connection for two-way talk: go2rtc only wires the
+  // Separate sendonly-audio connection for two-way talk: the stream server only wires the
   // backchannel from a connection's initial offer.
   const micPcRef = useRef<RTCPeerConnection | undefined>(undefined);
   const micWsRef = useRef<WebSocket | null>(null);
@@ -269,7 +269,7 @@ export default function WebRtcPlayer({
       micWsRef.current = ws;
       startSignaling(pc, ws);
 
-      // go2rtc sends an error instead of an answer when it can't attach the
+      // the stream server sends an error instead of an answer when it can't attach the
       // microphone to the camera's backchannel.
       ws.addEventListener("message", (ev) => {
         const msg = JSON.parse(ev.data);

@@ -1,16 +1,29 @@
-//! `frigate-detector` reads its config as one line of JSON on stdin and serves
-//! detection requests until stdin closes.
+//! `frigate-detector` reads its config as one line of JSON on stdin, hosts all
+//! configured object detection runners plus the optional ONNX enrichment RPC
+//! server, and tracks the cameras the commands after it give it, until stdin
+//! closes.
 //!
 //! `frigate-detector bench [runs] [key=value ...]` times inference instead,
 //! with the same config keys given on the command line (see `usage`).
 
-use std::io::{BufRead, Read};
+use std::collections::HashMap;
+use std::io::BufRead;
 use std::process::ExitCode;
-use std::time::Instant;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::channel;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
-use frigate_detector::config::Config;
+use frigate_detector::config::{Config, ServerConfig};
 use frigate_detector::engine::{Engine, init_runtime};
-use frigate_detector::{error, info, server};
+use frigate_detector::enrichment::{EnrichmentRegistry, EnrichmentServer};
+use frigate_detector::host::{Command, DetectorFactory, EngineDetector, Host, write_stats};
+use frigate_detector::shm::Stats;
+use frigate_detector::{error, info};
+
+/// How often the camera stats file is written. Frigate's camera watchdog
+/// counts a stall when a camera's tracked frame time lags 2 seconds.
+const STATS_INTERVAL: Duration = Duration::from_millis(250);
 
 const USAGE: &str = "usage: frigate-detector < config.json
        frigate-detector bench [runs] [key=value ...]
@@ -51,21 +64,126 @@ fn run() -> Result<(), String> {
     stdin
         .read_line(&mut line)
         .map_err(|e| format!("can't read the config: {e}"))?;
-    let config = Config::from_json(&line)?;
+    let config = ServerConfig::from_json(&line)?;
     drop(stdin);
 
-    // the supervisor holds stdin open while it wants the detector, so EOF
-    // means it closed it or is gone
-    std::thread::spawn(|| {
-        let _ = std::io::copy(&mut std::io::stdin().lock().by_ref(), &mut std::io::sink());
-        std::process::exit(0);
+    // The supervisor holds stdin open while it wants the detector, so EOF means
+    // it closed it or is gone. Commands queue while detection runners load; if
+    // stdin closes before startup completes we exit immediately so slow GPU
+    // compilation cannot orphan the process.
+    let (tx, rx) = channel::<String>();
+    let ready = Arc::new(AtomicBool::new(false));
+    let stdin_ready = ready.clone();
+    let stdin_socket = config.enrichment_socket.clone();
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lock().lines() {
+            let Ok(line) = line else {
+                break;
+            };
+
+            if tx.send(line).is_err() {
+                break;
+            }
+        }
+
+        drop(tx);
+        if !stdin_ready.load(Ordering::Acquire) {
+            if let Some(path) = stdin_socket {
+                let _ = std::fs::remove_file(path);
+            }
+            std::process::exit(0);
+        }
     });
 
-    info!("Loading {} for {}", config.path.display(), config.name);
     let env = init_runtime()?;
-    let mut engine = Engine::load(&env, &config)?;
-    engine.warm_up()?;
-    server::serve(&config, &mut engine)
+
+    // Start the enrichment RPC server immediately so Python enrichment startup
+    // does not wait on detector runner warm-up. Concurrent GPU session builds
+    // are serialized inside engine.rs.
+    let mut enrichment_server = if let Some(socket_path) = config.enrichment_socket.clone() {
+        let registry = Arc::new(EnrichmentRegistry::new(
+            env.clone(),
+            config.provider_options(),
+        ));
+        let server = EnrichmentServer::start(socket_path.clone(), registry)?;
+        info!(
+            "Enrichment RPC server listening on {}",
+            socket_path.display()
+        );
+        Some(server)
+    } else {
+        None
+    };
+
+    // Load and warm up each detection runner sequentially so TensorRT and cuDNN
+    // caches are never built concurrently.
+    let mut factories: HashMap<String, DetectorFactory> =
+        HashMap::with_capacity(config.runners.len());
+    for runner in &config.runners {
+        let runner_config = config.runner_as_config(runner);
+        info!(
+            "Loading {} for {}",
+            runner_config.path.display(),
+            runner_config.name
+        );
+        let mut engine = Engine::load(&env, &runner_config)?;
+        engine.warm_up()?;
+        info!(
+            "Detecting objects with {} for {} on {}",
+            runner_config.path.display(),
+            runner_config.name,
+            engine.provider
+        );
+
+        let stats = Stats::open(runner_config.stats_path.as_deref())?;
+        let shared = Arc::new(Mutex::new((engine, stats)));
+        let factory: DetectorFactory =
+            Arc::new(move |setup| Box::new(EngineDetector::new(shared.clone(), setup)));
+        factories.insert(runner.name.clone(), factory);
+    }
+
+    let mut host = Host::new(factories, &config.output_endpoint, &config.shm_dir);
+
+    if let Some(path) = config.camera_stats_path.clone() {
+        let stats = host.stats.clone();
+        std::thread::spawn(move || {
+            loop {
+                let snapshot = stats.lock().unwrap_or_else(|p| p.into_inner()).clone();
+
+                if let Err(e) = write_stats(&path, &snapshot) {
+                    error!("Failed to write the camera stats {}: {e}", path.display());
+                }
+
+                std::thread::sleep(STATS_INTERVAL);
+            }
+        });
+    }
+
+    ready.store(true, Ordering::Release);
+
+    for line in rx {
+        if line.trim().is_empty() {
+            continue;
+        }
+
+        let command: Command = match serde_json::from_str(&line) {
+            Ok(c) => c,
+            Err(e) => {
+                error!("Invalid command: {e}");
+                continue;
+            }
+        };
+
+        if let Err(e) = host.handle(command) {
+            error!("{e}");
+        }
+    }
+
+    host.shutdown();
+    if let Some(mut server) = enrichment_server.take() {
+        server.shutdown();
+    }
+    Ok(())
 }
 
 /// The detector config `bench` runs, from its key=value arguments.

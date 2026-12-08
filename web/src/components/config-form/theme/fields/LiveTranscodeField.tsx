@@ -59,8 +59,8 @@ export function LiveTranscodeField(props: FieldProps) {
     [formContext?.formData?.streams],
   );
   const go2rtcStreams = useMemo(
-    () => Object.keys(formContext?.fullConfig?.go2rtc?.streams ?? {}),
-    [formContext?.fullConfig?.go2rtc?.streams],
+    () => Object.keys(formContext?.fullConfig?.restream?.streams ?? {}),
+    [formContext?.fullConfig?.restream?.streams],
   );
   const sources = useMemo(
     () =>

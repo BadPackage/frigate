@@ -110,10 +110,10 @@ export type CameraAudioFeatures = {
 };
 
 /**
- * Detects camera audio features from go2rtc stream metadata.
+ * Detects camera audio features from restream metadata.
  * Checks for two-way audio (backchannel) and audio output capabilities.
  *
- * @param metadata - The LiveStreamMetadata from go2rtc stream
+ * @param metadata - The LiveStreamMetadata from restream
  * @param requireSecureContext - If true, two-way audio requires secure context (default: true)
  * @returns CameraAudioFeatures object with detected capabilities
  */
@@ -201,7 +201,7 @@ const MEDIA_DIRECTIONS = new Set(["sendonly", "recvonly", "sendrecv"]);
 // "sendonly" is the two-way-talk backchannel, not playback audio.
 const PLAYBACK_DIRECTIONS = new Set(["recvonly", "sendrecv"]);
 
-// Parses a go2rtc media line: "audio, recvonly, OPUS/48000/2" -> ["OPUS"],
+// Parses a stream server media line: "audio, recvonly, OPUS/48000/2" -> ["OPUS"],
 // stripping the "/clockrate[/channels]" suffix.
 function codecsFromMedia(media: string): string[] {
   const parts = media.split(",").map((p) => p.trim());
@@ -244,7 +244,7 @@ export function getStreamVideoCodecs(
   return codecsForKind(metadata, "video");
 }
 
-// go2rtc exposes a WebRTC-capable playback codec only when one is configured
+// the stream server exposes a WebRTC-capable playback codec only when one is configured
 // (e.g. an opus transcode) or the camera streams G.711 natively.
 export function getPlaybackAudioCodecs(
   metadata: LiveStreamMetadata | null | undefined,

@@ -232,7 +232,7 @@ export default function LiveCameraView({
 
   const { data: cameraMetadata, isLoading: cameraMetadataLoading } =
     useSWR<LiveStreamMetadata>(
-      isRestreamed ? `go2rtc/streams/${streamName}` : null,
+      isRestreamed ? `restream/streams/${streamName}` : null,
       {
         revalidateOnFocus: false,
         revalidateOnReconnect: false,

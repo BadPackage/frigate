@@ -4,7 +4,7 @@
  * The wizard asks the camera for its resolution, then probes http-flv first
  * above 5MP and falls back to RTSP. The Step 4 RTSP warning is only for
  * cameras that should be on http-flv. An http-flv stream the wizard selects
- * is registered with go2rtc through the ffmpeg module.
+ * is registered with the stream server through the ffmpeg module.
  */
 
 import { test, expect } from "../../fixtures/frigate-test";
@@ -109,7 +109,7 @@ test.describe("Camera wizard Reolink stream selection @medium @mobile", () => {
     await expect(dialog.locator(`input[value*="${FLV_PATH}"]`)).toBeVisible();
 
     const registered: string[] = [];
-    await frigateApp.page.route("**/api/go2rtc/streams/**", (route) => {
+    await frigateApp.page.route("**/api/restream/streams/**", (route) => {
       const src = new URL(route.request().url()).searchParams.get("src");
       if (src) registered.push(src);
       return route.fulfill({ json: {} });

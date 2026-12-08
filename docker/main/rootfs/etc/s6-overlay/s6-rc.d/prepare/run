@@ -86,7 +86,7 @@ function migrate_addon_config_dir() {
 
     echo "[INFO] Migrating other files from '${home_assistant_config_dir}' to '${config_dir}'..." >&2
     local file
-    for file in .exports .jwt_secret .timeline .vacuum go2rtc; do
+    for file in .exports .jwt_secret .timeline .vacuum; do
         file="${home_assistant_config_dir}/${file}"
         if [[ -f "${file}" ]]; then
             mv -vf "${file}" "${config_dir}"

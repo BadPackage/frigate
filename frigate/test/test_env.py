@@ -17,7 +17,7 @@ from frigate.util.env import (
 
 
 class TestGo2RtcAddStreamSubstitution(unittest.TestCase):
-    """Covers the API path: PUT /go2rtc/streams/{stream_name}.
+    """Covers the API path: PUT /restream/streams/{stream_name}.
 
     The route shells out to go2rtc via `httpx.put`; we mock the HTTP call
     and assert that the substituted `src` parameter handles the same mixed
@@ -32,7 +32,7 @@ class TestGo2RtcAddStreamSubstitution(unittest.TestCase):
         FRIGATE_ENV_VARS.update(self._original_env_vars)
 
     def _call_route(self, src: str) -> str:
-        """Invoke go2rtc_add_stream and return the substituted src param."""
+        """Invoke add_restream and return the substituted src param."""
         from frigate.api import camera as camera_api
 
         captured = {}
@@ -46,9 +46,7 @@ class TestGo2RtcAddStreamSubstitution(unittest.TestCase):
             return resp
 
         with patch.object(camera_api.httpx, "put", side_effect=fake_put):
-            camera_api.go2rtc_add_stream(
-                request=MagicMock(), stream_name="cam1", src=src
-            )
+            camera_api.add_restream(request=MagicMock(), stream_name="cam1", src=src)
         return captured["params"]["src"]
 
     def test_mixed_localtime_and_frigate_var(self):
@@ -248,9 +246,9 @@ class TestEnvVars(unittest.TestCase):
         result = validate_env_string("{FRIGATE_BROKER}")
         self.assertEqual(result, "mqtt.local")
 
-    def test_install_ignores_go2rtc_exec_override(self):
+    def test_install_ignores_restream_exec_override(self):
         """The go2rtc exec override cannot be enabled from the config."""
-        from frigate.util.services import is_go2rtc_arbitrary_exec_allowed
+        from frigate.util.services import is_arbitrary_exec_allowed
 
         env_patch = patch.dict(os.environ)
         env_patch.start()
@@ -261,10 +259,10 @@ class TestEnvVars(unittest.TestCase):
             for key in ("GO2RTC_ALLOW_ARBITRARY_EXEC", "go2rtc_allow_arbitrary_exec"):
                 validate_env_vars({key: "true", "USE_FP16": "False"}, ctx)
                 self.assertNotIn(key, os.environ)
-                self.assertFalse(is_go2rtc_arbitrary_exec_allowed())
+                self.assertFalse(is_arbitrary_exec_allowed())
         self.assertEqual(os.environ.get("USE_FP16"), "False")
 
-    def test_install_keeps_container_go2rtc_exec_override(self):
+    def test_install_keeps_container_restream_exec_override(self):
         """An override set in the container environment is left untouched."""
         ctx = self._make_context(install=True)
         with patch.dict(os.environ, {"GO2RTC_ALLOW_ARBITRARY_EXEC": "true"}):

@@ -6,10 +6,6 @@ from enum import Enum
 from multiprocessing.managers import DictProxy, SyncManager, ValueProxy
 from typing import Any
 
-import sherpa_onnx
-
-from frigate.data_processing.real_time.whisper_online import FasterWhisperASR
-
 
 class DataProcessorMetrics:
     image_embeddings_speed: ValueProxy[float]
@@ -61,6 +57,3 @@ class PostProcessDataEnum(str, Enum):
     recording = "recording"
     review = "review"
     tracked_object = "tracked_object"
-
-
-AudioTranscriptionModel = FasterWhisperASR | sherpa_onnx.OnlineRecognizer | None

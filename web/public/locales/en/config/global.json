@@ -79,9 +79,9 @@
       "description": "Filesystem path where the Frigate SQLite database file will be stored."
     }
   },
-  "go2rtc": {
-    "label": "go2rtc",
-    "description": "Settings for the integrated go2rtc restreaming service used for live stream relaying and translation."
+  "restream": {
+    "label": "Restream",
+    "description": "Settings for the integrated stream server that restreams cameras for live view over MSE, WebRTC and RTSP. Stream sources use go2rtc's syntax."
   },
   "mqtt": {
     "label": "MQTT",
@@ -585,21 +585,21 @@
   },
   "live": {
     "label": "Live playback",
-    "description": "Settings to control the jsmpeg live stream resolution and quality. This does not affect restreamed cameras that use go2rtc for live view.",
+    "description": "Settings to control the jsmpeg live stream resolution and quality. This does not affect restreamed cameras.",
     "streams": {
       "label": "Live stream names",
-      "description": "Mapping of configured stream names to restream/go2rtc names used for live playback."
+      "description": "Mapping of configured stream names to the restream names used for live playback."
     },
     "transcode": {
       "label": "Transcoded streams",
-      "description": "Lower-quality live streams transcoded on demand by go2rtc.",
+      "description": "Lower-quality live streams transcoded on demand.",
       "enabled": {
         "label": "Enable transcoded streams",
-        "description": "Add lower-quality live streams that go2rtc transcodes in real time while someone is watching."
+        "description": "Add lower-quality live streams that Frigate transcodes in real time while someone is watching."
       },
       "source": {
         "label": "Source stream",
-        "description": "go2rtc stream to transcode. Defaults to the first live stream."
+        "description": "Restream to transcode. Defaults to the first live stream."
       },
       "qualities": {
         "label": "Qualities",
@@ -1323,7 +1323,7 @@
     },
     "blur_confidence_filter": {
       "label": "Blur confidence filter",
-      "description": "Adjust confidence scores based on image blur to reduce false positives for poor quality faces."
+      "description": "Skip faces too smeared by motion blur to recognize reliably, and leave such faces out of a person's model when the person has sharper ones."
     },
     "device": {
       "label": "Device",

@@ -6,7 +6,7 @@
     "enrichments": "Enrichments Stats - Frigate",
     "logs": {
       "frigate": "Frigate Logs - Frigate",
-      "go2rtc": "Go2RTC Logs - Frigate",
+      "stream": "Stream Server Logs - Frigate",
       "nginx": "Nginx Logs - Frigate",
       "websocket": "Messages Logs - Frigate"
     },
@@ -50,7 +50,7 @@
         "detector_stuck": "Detector {{detector}} was restarted after it stopped responding",
         "model_download_failed": "Downloading {{file}} for {{model}} failed: {{error}}",
         "skipped_detections": "Detection could not keep up and skipped {{pct}}% of frames for over a minute",
-        "ffmpeg_high_cpu": "FFmpeg CPU usage is high ({{cpu}}% average)",
+        "ffmpeg_high_cpu": "Stream CPU usage is high ({{cpu}}% average)",
         "detect_high_cpu": "Detection CPU usage is high ({{cpu}}% average)",
         "shm_too_low": "/dev/shm allocation ({{total}} MB) should be increased to at least {{min}} MB",
         "object_processing_behind": "Tracked object processing could not keep up, so camera frames were dropped. Check CPU utilization, and whether CPU limits or pinning on the container or VM are leaving Frigate too little CPU",
@@ -59,7 +59,7 @@
         "update_available": "Frigate {{version}} is available"
       },
       "streamPrefix": "Stream {{index}}: {{message}}",
-      "streamPrefixRestream": "Stream {{index}} (via go2rtc): {{message}}",
+      "streamPrefixRestream": "Stream {{index}} (via restream): {{message}}",
       "streamProbeFailed": "Stream {{index}} could not be probed: {{error}}",
       "cameraProbeFailed": "Streams could not be probed: {{error}}"
     },
@@ -210,11 +210,10 @@
       "processCpuUsage": "Process CPU Usage",
       "processMemoryUsage": "Process Memory Usage",
       "series": {
-        "go2rtc": "go2rtc",
+        "stream_server": "stream server",
         "recording": "recording",
         "review_segment": "review segment",
-        "embeddings": "embeddings",
-        "audio_detector": "audio detector"
+        "embeddings": "embeddings"
       }
     }
   },

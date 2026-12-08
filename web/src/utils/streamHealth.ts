@@ -11,8 +11,15 @@ import {
   type StreamIssue,
 } from "@/utils/streamIssues";
 
-// rules the add camera wizard shows that do not belong on the Health tab
-const WIZARD_ONLY_RULES = new Set(["restream", "reolink-rtsp", "reolink-http"]);
+// rules the add camera wizard shows that do not belong on the Health tab; a
+// high stream resolution only costs anything as the detect resolution, which
+// has its own notice, and is what a record stream should have
+const WIZARD_ONLY_RULES = new Set([
+  "restream",
+  "reolink-rtsp",
+  "reolink-http",
+  "resolution-high",
+]);
 
 /**
  * Whether the record output keeps the camera's audio codec. The default
@@ -104,11 +111,11 @@ export function streamHealth(
 
       const restream = resolveRestreamSource(
         input.path,
-        config.go2rtc?.streams,
+        config.restream?.streams,
       );
       const url = restream?.url ?? input.path;
-      // a restreamed input's probe describes go2rtc's output, and a missing
-      // AAC track is fixed on the go2rtc stream, not on the camera
+      // a restreamed input's probe describes the stream server's output, and a missing
+      // AAC track is fixed on the restream, not on the camera
       const streamLink = restream ? "/settings?page=systemGo2rtcStreams" : link;
       const prefixKey = restream
         ? "health.notices.streamPrefixRestream"

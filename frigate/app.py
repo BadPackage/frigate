@@ -11,7 +11,6 @@ from multiprocessing.managers import DictProxy, SyncManager
 from multiprocessing.synchronize import Event as MpEvent
 from pathlib import Path
 
-import psutil
 import uvicorn
 from peewee import SqliteDatabase
 from peewee_migrate import Router
@@ -49,9 +48,7 @@ from frigate.debug_replay import (
     DebugReplayManager,
     cleanup_replay_cameras,
 )
-from frigate.detectors.device import build_detector_config
 from frigate.embeddings import EmbeddingProcess, EmbeddingsContext
-from frigate.events.audio import AudioProcessor
 from frigate.events.cleanup import EventCleanup
 from frigate.events.maintainer import EventProcessor
 from frigate.jobs.export import reap_stale_exports
@@ -75,11 +72,10 @@ from frigate.notices import install_registry
 from frigate.notices.registry import NoticeRegistry
 from frigate.object_detection.base import (
     SHM_DIR,
+    InferenceServer,
     ObjectDetectProcess,
-    detection_endpoints,
     detector_runners,
 )
-from frigate.object_detection.util import create_detection_input_shm
 from frigate.output.output import OutputProcess
 from frigate.ptz.autotrack import PtzAutoTracker
 from frigate.ptz.onvif import OnvifController
@@ -92,11 +88,13 @@ from frigate.stats.util import stats_init
 from frigate.storage import StorageMaintainer
 from frigate.timeline import TimelineProcessor
 from frigate.track.object_processing import TrackedObjectProcessor
+from frigate.track.receiver import TrackedObjectReceiver
 from frigate.util.builtin import empty_and_close_queue
 from frigate.util.ownership import chown_to_runtime, find_unwritable_database_path
 from frigate.util.process import FrigateProcess
 from frigate.util.services import set_file_limit
 from frigate.version import VERSION
+from frigate.video.stream_server import StreamServer
 from frigate.watchdog import FrigateWatchdog
 
 logger = logging.getLogger(__name__)
@@ -107,10 +105,9 @@ class FrigateApp:
         self, config: FrigateConfig, manager: SyncManager, stop_event: MpEvent
     ) -> None:
         self.metrics_manager = manager
-        self.audio_process: mp.Process | None = None
         self.stop_event = stop_event
+        self.inference_server: InferenceServer | None = None
         self.detectors: dict[str, ObjectDetectProcess] = {}
-        self.detection_shms: list[mp.shared_memory.SharedMemory] = []
         self.log_queue: Queue = mp.Queue()
         self.camera_metrics: DictProxy = self.metrics_manager.dict()
 
@@ -163,21 +160,11 @@ class FrigateApp:
         # create camera_metrics
         for camera_name in self.config.cameras.keys():
             self.camera_metrics[camera_name] = CameraMetrics(self.metrics_manager)
-            self.ptz_metrics[camera_name] = PTZMetrics()
+            self.ptz_metrics[camera_name] = PTZMetrics(camera_name)
 
     def init_queues(self) -> None:
-        # Queue for cameras to push tracked objects to
-        # leaving room for 2 extra cameras to be added
-        self.detected_frames_queue: Queue = mp.Queue(
-            maxsize=(
-                sum(
-                    camera.enabled_in_config == True
-                    for camera in self.config.cameras.values()
-                )
-                + 2
-            )
-            * 2
-        )
+        # the cameras' trackers in the detectors push tracked objects here
+        self.detected_frames_queue = TrackedObjectReceiver()
 
         # Queue for timeline events
         self.timeline_queue: Queue = mp.Queue()
@@ -257,11 +244,10 @@ class FrigateApp:
             if os.path.exists(db_file):
                 chown_to_runtime(db_file)
 
-    def init_go2rtc(self) -> None:
-        for proc in psutil.process_iter(["pid", "name"]):
-            if proc.info["name"] == "go2rtc":
-                logger.info(f"go2rtc process pid: {proc.info['pid']}")
-                self.processes["go2rtc"] = proc.info["pid"]
+    def start_stream_server(self) -> None:
+        # live view works before any camera runs: the cameras are added by
+        # the camera maintainer once their frame slots exist
+        self.stream_server = StreamServer(self.config, self.stop_event)
 
     def init_recording_manager(self) -> None:
         recording_process = RecordProcess(self.config, self.stop_event)
@@ -383,19 +369,20 @@ class FrigateApp:
         self.dispatcher.profile_manager = self.profile_manager
 
     def start_detectors(self) -> None:
-        for name in self.config.cameras.keys():
-            self.detection_shms.append(
-                create_detection_input_shm(name, self.config.models)
-            )
+        runners = detector_runners(self.config)
+        stats_paths = {
+            runner.name: os.path.join(SHM_DIR, f"frigate_detector_{runner.index}")
+            for runner in runners
+        }
+        self.inference_server = InferenceServer(
+            runners,
+            self.stop_event,
+            stats_paths=stats_paths,
+        )
 
-        for runner in detector_runners(self.config):
-            self.detectors[runner.name] = ObjectDetectProcess(
-                runner.name,
-                runner.model,
-                build_detector_config(runner.device, runner.model),
-                self.stop_event,
-                endpoint=runner.endpoint,
-                stats_path=os.path.join(SHM_DIR, f"frigate_detector_{runner.index}"),
+        for runner in runners:
+            self.detectors[runner.name] = self.inference_server.create_handle(
+                runner, stats_paths[runner.name]
             )
 
     def start_ptz_autotracker(self) -> None:
@@ -427,21 +414,14 @@ class FrigateApp:
     def start_camera_processor(self) -> None:
         self.camera_maintainer = CameraMaintainer(
             self.config,
-            detection_endpoints(self.config),
-            self.detected_frames_queue,
+            self.detectors,
             self.camera_metrics,
             self.ptz_metrics,
             self.stop_event,
             self.metrics_manager,
+            self.stream_server,
         )
         self.camera_maintainer.start()
-
-    def start_audio_processor(self) -> None:
-        self.audio_process = AudioProcessor(
-            self.config, self.camera_metrics, self.embeddings_metrics, self.stop_event
-        )
-        self.audio_process.start()
-        self.processes["audio_detector"] = self.audio_process.pid or 0
 
     def start_timeline_processor(self) -> None:
         self.timeline_processor = TimelineProcessor(
@@ -510,16 +490,6 @@ class FrigateApp:
                 "output_processor",
                 "output",
                 lambda: OutputProcess(self.config, self.stop_event),
-            ),
-            (
-                "audio_process",
-                "audio_detector",
-                lambda: AudioProcessor(
-                    self.config,
-                    self.camera_metrics,
-                    self.embeddings_metrics,
-                    self.stop_event,
-                ),
             ),
         ]
 
@@ -623,7 +593,8 @@ class FrigateApp:
         self.init_onvif()
         self.init_recording_manager()
         self.init_review_segment_manager()
-        self.init_go2rtc()
+        self.start_stream_server()
+        self.start_detectors()
         self.init_embeddings_manager()
         self.bind_database()
         self.check_db_data_migrations()
@@ -638,7 +609,6 @@ class FrigateApp:
         reap_stale_exports()
 
         self.init_inter_process_communicator()
-        self.start_detectors()
         self.init_dispatcher()
         self.init_profile_manager()
 
@@ -653,7 +623,6 @@ class FrigateApp:
         self.start_ptz_autotracker()
         self.start_detected_frames_processor()
         self.start_camera_processor()
-        self.start_audio_processor()
         self.start_storage_maintainer()
         self.start_stats_emitter()
         self.start_timeline_processor()
@@ -715,21 +684,26 @@ class FrigateApp:
             ReviewSegment.end_time == None
         ).execute()
 
-        # stop the audio process
-        if self.audio_process:
-            self.audio_process.terminate()
-            self.audio_process.join()
-
         # stop the onvif controller
         if self.onvif_controller:
             self.onvif_controller.close()
 
-        # ensure the detectors are done
-        for detector in self.detectors.values():
-            detector.stop()
+        # stop watchdog, cameras, and embeddings before the shared inference
+        # server so untracked cameras and in-flight enrichment RPCs wind down
+        # cleanly without broken pipe errors
+        self.frigate_watchdog.join()
+        self.camera_maintainer.join()
+
+        self.embedding_process.join(timeout=15)
+        if self.embedding_process.is_alive():
+            self.embedding_process.terminate()
+            self.embedding_process.join(timeout=5)
+
+        if self.inference_server is not None:
+            self.inference_server.stop()
 
         self.detected_frames_processor.join()
-        empty_and_close_queue(self.detected_frames_queue)
+        self.detected_frames_queue.close()
         logger.info("Detected frames queue closed")
 
         self.timeline_processor.join()
@@ -737,8 +711,12 @@ class FrigateApp:
         empty_and_close_queue(self.timeline_queue)
         logger.info("Timeline queue closed")
 
-        self.output_processor.terminate()
-        self.output_processor.join()
+        # the output process holds its preview frames over in clips on the way
+        # out; terminating it mid-move left truncated frames on slow storage
+        self.output_processor.join(timeout=30)
+        if self.output_processor.is_alive():
+            self.output_processor.terminate()
+            self.output_processor.join()
 
         self.recording_process.terminate()
         self.recording_process.join()
@@ -752,8 +730,12 @@ class FrigateApp:
         self.event_cleanup.join()
         self.record_cleanup.join()
         self.stats_emitter.join()
-        self.frigate_watchdog.join()
-        self.camera_maintainer.join()
+
+        for ptz_metrics in self.ptz_metrics.values():
+            ptz_metrics.close()
+
+        # after the cameras, so the segments being written get finished
+        self.stream_server.stop()
         self.db.stop()
 
         # Save embeddings stats to disk
@@ -765,11 +747,6 @@ class FrigateApp:
         self.inter_config_updater.stop()
         self.event_metadata_updater.stop()
         self.inter_zmq_proxy.stop()
-
-        while len(self.detection_shms) > 0:
-            shm = self.detection_shms.pop()
-            shm.close()
-            shm.unlink()
 
         _stop_logging()
         self.metrics_manager.shutdown()

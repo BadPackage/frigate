@@ -28,13 +28,6 @@ LOG_HANDLER.setFormatter(
     )
 )
 
-# filter out norfair warning
-LOG_HANDLER.addFilter(
-    lambda record: (
-        not record.getMessage().startswith("You are using a scalar distance function")
-    )
-)
-
 # filter out tflite logging
 LOG_HANDLER.addFilter(
     lambda record: (
@@ -238,7 +231,12 @@ def __redirect_fd_to_queue(queue: Queue[str]) -> Generator[None]:
             if not stop_event.is_set():
                 stop_event.set()
 
-    reader_thread = threading.Thread(target=reader, daemon=False)
+    # A library that copied fd 1 during the call (TensorFlow does) keeps the
+    # pipe open, so the reader may never see EOF: as a daemon it can't hold
+    # the interpreter open. It owns read_fd and closes it when it finishes;
+    # closing it here as well could close an unrelated file reusing the
+    # number.
+    reader_thread = threading.Thread(target=reader, daemon=True)
     reader_thread.start()
 
     try:
@@ -248,10 +246,6 @@ def __redirect_fd_to_queue(queue: Queue[str]) -> Generator[None]:
         os.close(stdout_fd)
         stop_event.set()
         reader_thread.join(timeout=1.0)
-        try:
-            os.close(read_fd)
-        except OSError:
-            pass
 
 
 def redirect_output_to_logger(logger: logging.Logger, level: int) -> Callable[[_F], _F]:

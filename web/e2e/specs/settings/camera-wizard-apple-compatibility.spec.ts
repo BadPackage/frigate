@@ -6,7 +6,7 @@
  * pins an explicit Safari and Chrome UA instead of relying on the project's
  * own.
  *
- * The save tests drive Step 4, which registers go2rtc streams and renders MSE
+ * The save tests drive Step 4, which registers restreams and renders MSE
  * previews; they mock those and assert only the captured config/set body.
  */
 
@@ -335,7 +335,7 @@ async function saveHevcCamera(
   await expect(save).toBeEnabled({ timeout: 15_000 });
   await save.click();
 
-  // the camera PUT is the one carrying update_topic; go2rtc follows without it
+  // the camera PUT is the one carrying update_topic; the stream server follows without it
   await expect
     .poll(() => saved.some((body) => "update_topic" in body), {
       timeout: 15_000,

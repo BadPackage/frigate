@@ -1,7 +1,7 @@
 /**
  * WebRTC streaming-technology availability gating.
  *
- * The connectivity probe needs a live go2rtc, so this covers the
+ * The connectivity probe needs a live stream server, so this covers the
  * statically-determinable gate: with no webrtc candidates/ice_servers
  * configured, the WebRTC option must be disabled in the stream-technology
  * selector (label "Streaming Technology").
@@ -56,23 +56,25 @@ test.describe("WebRTC availability gating @critical", () => {
 
     await frigateApp.installDefaults({
       config: {
-        go2rtc: {
+        restream: {
           streams: { front_door: ["rtsp://127.0.0.1:8554/front_door"] },
           webrtc: { candidates: [], ice_servers: [] },
         },
       },
     });
 
-    // The single-camera view fetches go2rtc stream metadata once restreamed.
+    // The single-camera view fetches restream metadata once restreamed.
     // The default mock returns {} which lacks `producers` and crashes the
     // capability parser, so return a minimal valid metadata payload.
-    await frigateApp.page.route("**/api/go2rtc/streams/front_door**", (route) =>
-      route.fulfill({
-        json: {
-          producers: [{ medias: ["video, recvonly, H264"] }],
-          consumers: [],
-        },
-      }),
+    await frigateApp.page.route(
+      "**/api/restream/streams/front_door**",
+      (route) =>
+        route.fulfill({
+          json: {
+            producers: [{ medias: ["video, recvonly, H264"] }],
+            consumers: [],
+          },
+        }),
     );
 
     await frigateApp.goto("/#front_door");
@@ -113,7 +115,7 @@ test.describe("WebRTC availability gating @critical", () => {
 
     // a missing setting, shown as a neutral note rather than an error
     await expect(webrtcOption).toContainText(
-      "under go2rtc → webrtc → candidates",
+      "under restream → webrtc → candidates",
     );
     await expect(webrtcOption).toContainText(
       "Optional: live view works without it.",
@@ -134,20 +136,22 @@ test.describe("WebRTC availability gating @critical", () => {
 
     await frigateApp.installDefaults({
       config: {
-        go2rtc: {
+        restream: {
           streams: { front_door: ["rtsp://127.0.0.1:8554/front_door"] },
           webrtc: { candidates: [], ice_servers: [] },
         },
       },
     });
 
-    await frigateApp.page.route("**/api/go2rtc/streams/front_door**", (route) =>
-      route.fulfill({
-        json: {
-          producers: [{ medias: ["video, recvonly, H264"] }],
-          consumers: [],
-        },
-      }),
+    await frigateApp.page.route(
+      "**/api/restream/streams/front_door**",
+      (route) =>
+        route.fulfill({
+          json: {
+            producers: [{ medias: ["video, recvonly, H264"] }],
+            consumers: [],
+          },
+        }),
     );
 
     await frigateApp.goto("/#front_door");
@@ -158,7 +162,7 @@ test.describe("WebRTC availability gating @critical", () => {
 
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toContain("WebRTC unavailable 'not-configured'");
-    expect(warnings[0]).toContain("go2rtc.webrtc");
+    expect(warnings[0]).toContain("restream.webrtc");
     expect(warnings[0]).toContain("docs.frigate.video");
   });
 
@@ -178,20 +182,22 @@ test.describe("WebRTC availability gating @critical", () => {
     // stopping at not-configured.
     await frigateApp.installDefaults({
       config: {
-        go2rtc: {
+        restream: {
           streams: { front_door: ["rtsp://127.0.0.1:8554/front_door"] },
           webrtc: { candidates: ["192.168.1.10:8555"], ice_servers: [] },
         },
       },
     });
 
-    await frigateApp.page.route("**/api/go2rtc/streams/front_door**", (route) =>
-      route.fulfill({
-        json: {
-          producers: [{ medias: ["video, recvonly, H264"] }],
-          consumers: [],
-        },
-      }),
+    await frigateApp.page.route(
+      "**/api/restream/streams/front_door**",
+      (route) =>
+        route.fulfill({
+          json: {
+            producers: [{ medias: ["video, recvonly, H264"] }],
+            consumers: [],
+          },
+        }),
     );
 
     await frigateApp.goto("/#front_door");
@@ -229,7 +235,7 @@ test.describe("WebRTC availability gating @critical", () => {
     test.skip(frigateApp.isMobile, "Desktop dropdown only");
 
     // Count probe connections. The probe fails fast against the preview
-    // server, which with go2rtc's default candidates means setup is missing.
+    // server, which with the default candidates means setup is missing.
     let probes = 0;
     await frigateApp.page.routeWebSocket("**/live/webrtc/api/ws**", (ws) => {
       probes++;
@@ -238,19 +244,21 @@ test.describe("WebRTC availability gating @critical", () => {
 
     await frigateApp.installDefaults({
       config: {
-        go2rtc: {
+        restream: {
           streams: { front_door: ["rtsp://127.0.0.1:8554/front_door"] },
         },
       },
     });
 
-    await frigateApp.page.route("**/api/go2rtc/streams/front_door**", (route) =>
-      route.fulfill({
-        json: {
-          producers: [{ medias: ["video, recvonly, H264"] }],
-          consumers: [],
-        },
-      }),
+    await frigateApp.page.route(
+      "**/api/restream/streams/front_door**",
+      (route) =>
+        route.fulfill({
+          json: {
+            producers: [{ medias: ["video, recvonly, H264"] }],
+            consumers: [],
+          },
+        }),
     );
 
     await frigateApp.goto("/#front_door");
@@ -274,7 +282,7 @@ test.describe("WebRTC availability gating @critical", () => {
     });
     await expect(webrtcOption).toBeVisible({ timeout: 3_000 });
     await expect(webrtcOption).toContainText(
-      "under go2rtc → webrtc → candidates",
+      "under restream → webrtc → candidates",
     );
     expect(probes).toBeGreaterThan(0);
   });
@@ -286,20 +294,22 @@ test.describe("WebRTC availability gating @critical", () => {
 
     await frigateApp.installDefaults({
       config: {
-        go2rtc: {
+        restream: {
           streams: { front_door: ["rtsp://127.0.0.1:8554/front_door"] },
           webrtc: { candidates: [], ice_servers: [] },
         },
       },
     });
 
-    await frigateApp.page.route("**/api/go2rtc/streams/front_door**", (route) =>
-      route.fulfill({
-        json: {
-          producers: [{ medias: ["video, recvonly, H264"] }],
-          consumers: [],
-        },
-      }),
+    await frigateApp.page.route(
+      "**/api/restream/streams/front_door**",
+      (route) =>
+        route.fulfill({
+          json: {
+            producers: [{ medias: ["video, recvonly, H264"] }],
+            consumers: [],
+          },
+        }),
     );
 
     await frigateApp.goto("/#front_door");
@@ -337,20 +347,22 @@ test.describe("WebRTC availability gating @critical", () => {
 
     await frigateApp.installDefaults({
       config: {
-        go2rtc: {
+        restream: {
           streams: { front_door: ["rtsp://127.0.0.1:8554/front_door"] },
           webrtc: { candidates: [], ice_servers: [] },
         },
       },
     });
 
-    await frigateApp.page.route("**/api/go2rtc/streams/front_door**", (route) =>
-      route.fulfill({
-        json: {
-          producers: [{ medias: ["video, recvonly, H264"] }],
-          consumers: [],
-        },
-      }),
+    await frigateApp.page.route(
+      "**/api/restream/streams/front_door**",
+      (route) =>
+        route.fulfill({
+          json: {
+            producers: [{ medias: ["video, recvonly, H264"] }],
+            consumers: [],
+          },
+        }),
     );
 
     await frigateApp.goto("/#front_door");
@@ -404,20 +416,22 @@ test.describe("WebRTC availability gating @critical", () => {
 
     await frigateApp.installDefaults({
       config: {
-        go2rtc: {
+        restream: {
           streams: { front_door: ["rtsp://127.0.0.1:8554/front_door"] },
           webrtc: { candidates: [], ice_servers: [] },
         },
       },
     });
 
-    await frigateApp.page.route("**/api/go2rtc/streams/front_door**", (route) =>
-      route.fulfill({
-        json: {
-          producers: [{ medias: ["video, recvonly, H264"] }],
-          consumers: [],
-        },
-      }),
+    await frigateApp.page.route(
+      "**/api/restream/streams/front_door**",
+      (route) =>
+        route.fulfill({
+          json: {
+            producers: [{ medias: ["video, recvonly, H264"] }],
+            consumers: [],
+          },
+        }),
     );
 
     const saved = {
@@ -461,20 +475,22 @@ test.describe("WebRTC availability gating @critical @mobile", () => {
 
     await frigateApp.installDefaults({
       config: {
-        go2rtc: {
+        restream: {
           streams: { front_door: ["rtsp://127.0.0.1:8554/front_door"] },
           webrtc: { candidates: [], ice_servers: [] },
         },
       },
     });
 
-    await frigateApp.page.route("**/api/go2rtc/streams/front_door**", (route) =>
-      route.fulfill({
-        json: {
-          producers: [{ medias: ["video, recvonly, H264"] }],
-          consumers: [],
-        },
-      }),
+    await frigateApp.page.route(
+      "**/api/restream/streams/front_door**",
+      (route) =>
+        route.fulfill({
+          json: {
+            producers: [{ medias: ["video, recvonly, H264"] }],
+            consumers: [],
+          },
+        }),
     );
 
     await frigateApp.goto("/#front_door");

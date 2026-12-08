@@ -7,18 +7,18 @@ import { WebRTCUnavailableReason } from "@/types/live";
  * decodable over WebRTC on Chrome 136+ / Safari 18+ with HEVC hardware).
  */
 
-const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
-  { urls: "stun:stun.l.google.com:19302" },
-];
+type ConfiguredIceServers = FrigateConfig["restream"]["webrtc"]["ice_servers"];
 
-type ConfiguredIceServers = FrigateConfig["go2rtc"]["webrtc"]["ice_servers"];
-
-/** ICE servers for browser peer connections, falling back to public STUN. */
+/**
+ * ICE servers for browser peer connections. There is no public STUN
+ * fallback: on a LAN the browser reaches the stream server's own
+ * candidates, and remote access needs servers set in the config.
+ */
 export function webRTCIceServers(
   configured: ConfiguredIceServers,
 ): RTCIceServer[] {
   if (!configured?.length) {
-    return DEFAULT_ICE_SERVERS;
+    return [];
   }
 
   return configured.map((server) => ({
@@ -102,7 +102,7 @@ export function logWebRTCUnavailable(
   console.warn(message);
 }
 
-/** Clears the emitted messages (e.g. when go2rtc config changes). */
+/** Clears the emitted messages (e.g. when restream config changes). */
 export function resetWebRTCUnavailableLog(): void {
   loggedMessages.clear();
 }

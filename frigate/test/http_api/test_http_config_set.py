@@ -511,7 +511,7 @@ class TestConfigSetWildcardPropagation(BaseTestHttp):
         self.minimal_config["cameras"]["front_door"]["ffmpeg"]["inputs"][0]["path"] = (
             self.camera_path
         )
-        self.minimal_config["go2rtc"] = {
+        self.minimal_config["restream"] = {
             "rtsp": {"username": "rtspuser", "password": "rtsppass"},
             "api": {"username": "apiuser", "password": "apipass"},
             "mqtt": {"username": "mquser", "password": "mqpass"},
@@ -774,11 +774,11 @@ class TestConfigSetWildcardPropagation(BaseTestHttp):
                         },
                     ),
                     (
-                        "go2rtc streams",
+                        "restreams",
                         {
                             "json": {
                                 "config_data": {
-                                    "go2rtc": {"streams": {"cam": ["rtsp://*:*@h/x"]}}
+                                    "restream": {"streams": {"cam": ["rtsp://*:*@h/x"]}}
                                 },
                                 "requires_restart": 0,
                             }
@@ -791,7 +791,7 @@ class TestConfigSetWildcardPropagation(BaseTestHttp):
                                 "cameras.front_door.ffmpeg.inputs.0.path": (
                                     "rtsp://*:*@h/x"
                                 ),
-                                "go2rtc.rtsp.password": REDACTED_CREDENTIAL_SENTINEL,
+                                "restream.rtsp.password": REDACTED_CREDENTIAL_SENTINEL,
                             },
                             "json": {"requires_restart": 0},
                         },
@@ -809,7 +809,7 @@ class TestConfigSetWildcardPropagation(BaseTestHttp):
             os.unlink(config_path)
 
     @patch("frigate.api.app.find_config_file")
-    def test_go2rtc_credentials_redacted_and_round_trip(self, mock_find_config):
+    def test_restream_credentials_redacted_and_round_trip(self, mock_find_config):
         self._add_credentials()
         config_path = self._write_config_file()
         mock_find_config.return_value = config_path
@@ -830,7 +830,7 @@ class TestConfigSetWildcardPropagation(BaseTestHttp):
                 ):
                     self.assertNotIn(secret, body)
 
-                go2rtc = response["go2rtc"]
+                go2rtc = response["restream"]
                 self.assertEqual(go2rtc["webrtc"]["candidates"], ["10.0.0.5:8555"])
                 # browsers need the TURN account to relay WebRTC
                 self.assertEqual(
@@ -840,20 +840,22 @@ class TestConfigSetWildcardPropagation(BaseTestHttp):
                 go2rtc.pop("ngrok")
                 go2rtc["webrtc"]["candidates"] = ["10.0.0.9:8555"]
                 self.assertEqual(
-                    self._save(client, {"go2rtc": go2rtc}).status_code, 200
+                    self._save(client, {"restream": go2rtc}).status_code, 200
                 )
 
             raw, saved = self._read_config_file(config_path)
             self.assertNotIn(REDACTED_CREDENTIAL_SENTINEL, raw)
-            self.assertEqual(saved["go2rtc"]["rtsp"]["password"], "rtsppass")
-            self.assertEqual(saved["go2rtc"]["mqtt"]["password"], "mqpass")
+            self.assertEqual(saved["restream"]["rtsp"]["password"], "rtsppass")
+            self.assertEqual(saved["restream"]["mqtt"]["password"], "mqpass")
             self.assertEqual(
-                saved["go2rtc"]["homekit"]["front_door"]["pin"], "19550224"
+                saved["restream"]["homekit"]["front_door"]["pin"], "19550224"
             )
-            self.assertIn("streamkey", saved["go2rtc"]["publish"]["front_door"])
-            self.assertEqual(saved["go2rtc"]["webrtc"]["candidates"], ["10.0.0.9:8555"])
+            self.assertIn("streamkey", saved["restream"]["publish"]["front_door"])
             self.assertEqual(
-                saved["go2rtc"]["webrtc"]["ice_servers"][0]["credential"], "turnpass"
+                saved["restream"]["webrtc"]["candidates"], ["10.0.0.9:8555"]
+            )
+            self.assertEqual(
+                saved["restream"]["webrtc"]["ice_servers"][0]["credential"], "turnpass"
             )
         finally:
             os.unlink(config_path)

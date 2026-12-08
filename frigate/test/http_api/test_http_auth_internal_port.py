@@ -122,12 +122,12 @@ class TestAuthInternalPort(BaseTestHttp):
         )
         self.assertEqual(resp.status_code, 403)
 
-    def test_cross_origin_go2rtc_stream_denied(self):
+    def test_cross_origin_restream_stream_denied(self):
         resp = self._internal_auth(
             "/live/mse/api/ws?src=front_door",
             origin="https://evil.example",
             x_original_upgrade="websocket",
-            x_go2rtc_stream_proxy="1",
+            x_stream_proxy="1",
         )
         self.assertEqual(resp.status_code, 403)
 
@@ -136,7 +136,7 @@ class TestAuthInternalPort(BaseTestHttp):
         resp = self._internal_auth(
             "/api/go2rtc/webrtc?src=front_door",
             origin="https://evil.example",
-            x_go2rtc_stream_proxy="1",
+            x_stream_proxy="1",
         )
         self.assertEqual(resp.status_code, 403)
 
@@ -145,7 +145,7 @@ class TestAuthInternalPort(BaseTestHttp):
             "/live/mse/api/ws?src=front_door",
             origin="http://frigate.lan:5000",
             x_original_upgrade="websocket",
-            x_go2rtc_stream_proxy="1",
+            x_stream_proxy="1",
         )
         self.assertEqual(resp.status_code, 202)
 
@@ -159,7 +159,7 @@ class TestAuthInternalPort(BaseTestHttp):
             "/api/go2rtc/webrtc?src=front_door",
             origin="https://ha.example.com:8123",
             x_forwarded_host="ha.example.com:8123",
-            x_go2rtc_stream_proxy="1",
+            x_stream_proxy="1",
         )
         self.assertEqual(resp.status_code, 202)
 
@@ -239,7 +239,7 @@ class TestAuthInternalPort(BaseTestHttp):
         "frigate.api.auth.httpx.get",
         side_effect=httpx.ConnectError("go2rtc unavailable"),
     )
-    def test_internal_port_rejects_unknown_go2rtc_src(self, _mock_get):
+    def test_internal_port_rejects_unknown_restream_src(self, _mock_get):
         app = self._create_app()
 
         with AuthTestClient(app) as client:
@@ -254,7 +254,7 @@ class TestAuthInternalPort(BaseTestHttp):
                 )
                 self.assertEqual(resp.status_code, 403, url)
 
-    def test_internal_port_allows_existing_go2rtc_stream(self):
+    def test_internal_port_allows_existing_restream_stream(self):
         app = self._create_app()
 
         with AuthTestClient(app) as client:
@@ -269,11 +269,11 @@ class TestAuthInternalPort(BaseTestHttp):
             self.assertEqual(resp.status_code, 202)
             self.assertEqual(resp.headers["remote-role"], "admin")
 
-    def test_internal_port_skips_go2rtc_check_for_other_paths(self):
+    def test_internal_port_skips_restream_check_for_other_paths(self):
         app = self._create_app()
 
         with AuthTestClient(app) as client:
-            for url in ("/api/stats", "/api/go2rtc/streams?src=unknown"):
+            for url in ("/api/stats", "/api/restream/streams?src=unknown"):
                 resp = client.get(
                     "/auth",
                     headers={"x-server-port": "5000", "x-original-url": url},
@@ -284,7 +284,7 @@ class TestAuthInternalPort(BaseTestHttp):
         "frigate.api.auth.httpx.get",
         side_effect=httpx.ConnectError("go2rtc unavailable"),
     )
-    def test_live_stream_value_is_not_trusted_as_a_go2rtc_stream(self, _mock_get):
+    def test_live_stream_value_is_not_trusted_as_a_restream_stream(self, _mock_get):
         src = "ffmpeg:x#raw=-f"
         self.minimal_config["cameras"]["front_door"]["live"] = {
             "streams": {"Main": src}

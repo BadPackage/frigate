@@ -34,7 +34,7 @@ cameras:
 Note that mjpeg cameras require encoding the video into h264 for recording, and restream roles. This will use significantly more CPU than if the cameras supported h264 feeds directly. It is recommended to use the restream role to create an h264 restream and then use that as the source for ffmpeg.
 
 ```yaml {3,10}
-go2rtc:
+restream:
   streams:
     mjpeg_cam: "ffmpeg:http://your_mjpeg_stream_url#video=h264#hardware" # <- use hardware acceleration to create an h264 stream usable for other components.
 
@@ -174,7 +174,7 @@ The [Add Camera Wizard](cameras.md#adding-a-camera-with-the-add-camera-wizard) i
 
 If you use the **Probe camera** method instead, the discovered stream URLs will be RTSP. For Reolink cameras 5MP and lower, where http-flv is recommended, the wizard will show a warning in the validation step.
 
-The wizard covers standard single-camera setups. For two way talk, cameras connected through a Reolink NVR, or audio transcoding for WebRTC live view, configure the camera manually as shown below.
+The wizard covers standard single-camera setups. For cameras connected through a Reolink NVR, or audio transcoding for WebRTC live view, configure the camera manually as shown below.
 
 #### Manual configuration
 
@@ -188,29 +188,18 @@ The setup of main stream can be also done via RTSP, but isn't always reliable on
 
 :::tip
 
-Reolink's latest cameras support two way audio via go2rtc and other applications. It is important that the http-flv stream is still used for stability, a secondary rtsp stream can be added that will be using for the two way audio only.
-
-NOTE: The RTSP stream can not be prefixed with `ffmpeg:`, as go2rtc needs to handle the stream to support two way audio.
-
-Ensure [HTTP is enabled](https://support.reolink.com/articles/360003452893-How-to-Access-Reolink-Cameras-NVRs-Home-Hub-Locally-via-Web-Browsers/) in the camera's advanced network settings. To use two way talk with Frigate, see the [Live view documentation](/configuration/live#two-way-talk).
+Ensure [HTTP is enabled](https://support.reolink.com/articles/360003452893-How-to-Access-Reolink-Cameras-NVRs-Home-Hub-Locally-via-Web-Browsers/) in the camera's advanced network settings.
 
 :::
 
 ```yaml
-go2rtc:
+restream:
   streams:
     # example for connecting to a standard Reolink camera
     your_reolink_camera:
       - "ffmpeg:http://reolink_ip/flv?port=1935&app=bcs&stream=channel0_main.bcs&user=username&password=password#video=copy#audio=copy#audio=opus"
     your_reolink_camera_sub:
       - "ffmpeg:http://reolink_ip/flv?port=1935&app=bcs&stream=channel0_ext.bcs&user=username&password=password"
-    # example for connecting to a Reolink camera that supports two way talk
-    your_reolink_camera_twt:
-      - "ffmpeg:http://reolink_ip/flv?port=1935&app=bcs&stream=channel0_main.bcs&user=username&password=password#video=copy#audio=copy#audio=opus"
-      - "rtsp://username:password@reolink_ip/Preview_01_sub"
-    your_reolink_camera_twt_sub:
-      - "ffmpeg:http://reolink_ip/flv?port=1935&app=bcs&stream=channel0_ext.bcs&user=username&password=password"
-      - "rtsp://username:password@reolink_ip/Preview_01_sub"
     # example for connecting to a Reolink NVR
     your_reolink_camera_via_nvr:
       - "ffmpeg:http://reolink_nvr_ip/flv?port=1935&app=bcs&stream=channel3_main.bcs&user=username&password=password" # channel numbers are 0-15
@@ -253,18 +242,16 @@ Unifi G5s cameras and newer need a Unifi Protect server to enable rtsps stream, 
 
 :::
 
-Unifi protect cameras require the rtspx stream to be used with go2rtc.
+Unifi protect cameras require the rtspx stream, which the stream server reads through FFmpeg.
 To utilize a Unifi protect camera, modify the rtsps link to begin with rtspx.
 Additionally, remove the "?enableSrtp" from the end of the Unifi link.
 
 ```yaml
-go2rtc:
+restream:
   streams:
     front:
       - rtspx://192.168.1.1:7441/abcdefghijk
 ```
-
-[See the go2rtc docs for more information](https://github.com/AlexxIT/go2rtc/tree/v1.10.0#source-rtsp)
 
 In the Unifi 2.0 update Unifi Protect Cameras had a change in audio sample rate which causes issues for ffmpeg. The input rate needs to be set for record if used directly with unifi protect.
 
@@ -284,20 +271,20 @@ Some community members have found better performance on Wyze cameras by using an
 
 ## USB Cameras (aka Webcams)
 
-To use a USB camera (webcam) with Frigate, the recommendation is to use go2rtc's [FFmpeg Device](https://github.com/AlexxIT/go2rtc?tab=readme-ov-file#source-ffmpeg-device) support:
+The stream server doesn't support go2rtc's `ffmpeg:device` source. To use a USB camera (webcam) with Frigate, run FFmpeg yourself with an `exec:` source that publishes the camera as a restream. `exec:` sources are disabled by default, so this needs `GO2RTC_ALLOW_ARBITRARY_EXEC=true` (see [Restricted Stream Sources](/configuration/restream#security-restricted-stream-sources)):
 
 - Preparation outside of Frigate:
   - Get USB camera path. Run `v4l2-ctl --list-devices` to get a listing of locally-connected cameras available. (You may need to install `v4l-utils` in a way appropriate for your Linux distribution). In the sample configuration below, we use `video=0` to correlate with a detected device path of `/dev/video0`
   - Get USB camera formats & resolutions. Run `ffmpeg -f v4l2 -list_formats all -i /dev/video0` to get an idea of what formats and resolutions the USB Camera supports. In the sample configuration below, we use a width of 1024 and height of 576 in the stream and detection settings based on what was reported back.
   - If using Frigate in a container (e.g. Docker on TrueNAS), ensure you have USB Passthrough support enabled, along with a specific Host Device (`/dev/video0`) + Container Device (`/dev/video0`) listed.
 
-- In your Frigate Configuration File, add the go2rtc stream and roles as appropriate:
+- In your Frigate Configuration File, add the restream and roles as appropriate:
 
 ```yaml {4,11-12}
-go2rtc:
+restream:
   streams:
     usb_camera:
-      - "ffmpeg:device?video=0&video_size=1024x576#video=h264"
+      - "exec:ffmpeg -hide_banner -f v4l2 -video_size 1024x576 -i /dev/video0 -c:v libx264 -preset superfast -tune zerolatency -f rtsp -rtsp_transport tcp {{output}}"
 
 cameras:
   usb_camera:

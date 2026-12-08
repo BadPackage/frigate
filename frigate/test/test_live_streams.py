@@ -12,7 +12,7 @@ from frigate.util.live_streams import (
     default_transcode_source,
     generated_transcode_streams,
     is_transcode_stream_name,
-    is_valid_go2rtc_stream_name,
+    is_valid_restream_name,
     measure_stream_bitrate,
     raw_transcode_streams,
     sync_transcode_streams,
@@ -38,12 +38,12 @@ class TestTranscodeNaming(unittest.TestCase):
             "#raw=-b:v#raw=500k#raw=-maxrate#raw=500k#raw=-bufsize#raw=1000k",
         )
 
-    def test_valid_go2rtc_stream_names(self):
+    def test_valid_restream_stream_names(self):
         for name in ("front", "front_sub", "back-yard.main_2", "Haustür"):
-            self.assertTrue(is_valid_go2rtc_stream_name(name), name)
+            self.assertTrue(is_valid_restream_name(name), name)
 
         for name in ("x#raw=-f", "front door", "front\tdoor", "a'b", 'a"b', "a${X}"):
-            self.assertFalse(is_valid_go2rtc_stream_name(name), name)
+            self.assertFalse(is_valid_restream_name(name), name)
 
     def test_default_source_skips_transcoded_streams(self):
         streams = {"Low": "front_transcode_360p", "Main": "front_main"}
@@ -158,11 +158,11 @@ class TestRawTranscodeStreams(unittest.TestCase):
         )
 
 
-def camera_config(live: dict | None = None, go2rtc: dict | None = None) -> dict:
+def camera_config(live: dict | None = None, restream: dict | None = None) -> dict:
     config = {
         "mqtt": {"host": "mqtt"},
-        "go2rtc": {
-            "streams": go2rtc
+        "restream": {
+            "streams": restream
             or {
                 "front": ["rtsp://10.0.0.1:554/main"],
                 "front_sub": ["rtsp://10.0.0.1:554/sub"],
@@ -187,8 +187,8 @@ def camera_config(live: dict | None = None, go2rtc: dict | None = None) -> dict:
 
 
 class TestLiveTranscodeConfig(unittest.TestCase):
-    def streams(self, live: dict, go2rtc: dict | None = None) -> dict[str, str]:
-        config = FrigateConfig(**camera_config(live, go2rtc))
+    def streams(self, live: dict, restream: dict | None = None) -> dict[str, str]:
+        config = FrigateConfig(**camera_config(live, restream))
         return config.cameras["front"].live.streams
 
     def test_global_transcode_is_ignored(self):
@@ -285,10 +285,10 @@ class TestLiveTranscodeConfig(unittest.TestCase):
 
         self.assertEqual(streams, {"Main": "front", "540p": "front_transcode_540p"})
 
-    def test_real_go2rtc_stream_with_transcode_name_is_kept(self):
+    def test_real_restream_stream_with_transcode_name_is_kept(self):
         streams = self.streams(
             {"streams": {"Main": "front", "Odd": "front_transcode_720p"}},
-            go2rtc={
+            restream={
                 "front": ["rtsp://10.0.0.1:554/main"],
                 "front_transcode_720p": ["rtsp://10.0.0.1:554/odd"],
             },
@@ -296,17 +296,17 @@ class TestLiveTranscodeConfig(unittest.TestCase):
 
         self.assertEqual(streams, {"Main": "front", "Odd": "front_transcode_720p"})
 
-    def test_generated_name_colliding_with_go2rtc_stream_fails(self):
+    def test_generated_name_colliding_with_restream_stream_fails(self):
         with self.assertRaises(ValidationError):
             self.streams(
                 {"transcode": {"enabled": True}},
-                go2rtc={
+                restream={
                     "front": ["rtsp://10.0.0.1:554/main"],
                     "front_transcode_720p": ["rtsp://10.0.0.1:554/odd"],
                 },
             )
 
-    def test_source_must_be_a_go2rtc_stream(self):
+    def test_source_must_be_a_restream_stream(self):
         with self.assertRaises(ValidationError):
             self.streams({"transcode": {"enabled": True, "source": "missing"}})
 
@@ -315,7 +315,7 @@ class TestLiveTranscodeConfig(unittest.TestCase):
         with self.assertRaisesRegex(ValidationError, "contains '#'"):
             self.streams(
                 {"transcode": {"enabled": True, "source": name}},
-                go2rtc={
+                restream={
                     "front": ["rtsp://10.0.0.1:554/main"],
                     name: ["rtsp://10.0.0.1:554/main"],
                 },

@@ -49,7 +49,7 @@ import UiSettingsView from "@/views/settings/UiSettingsView";
 import ProfilesView from "@/views/settings/ProfilesView";
 import MediaSyncSettingsView from "@/views/settings/MediaSyncSettingsView";
 import RegionGridSettingsView from "@/views/settings/RegionGridSettingsView";
-import Go2RtcStreamsSettingsView from "@/views/settings/Go2RtcStreamsSettingsView";
+import RestreamsSettingsView from "@/views/settings/RestreamsSettingsView";
 import {
   SingleSectionPage,
   type SettingsPageProps,
@@ -282,7 +282,7 @@ const SECTION_VIEWS = {
   integrationObjectClassification: IntegrationObjectClassificationSettingsPage,
   triggers: TriggerView,
   integrationAudioTranscription: IntegrationAudioTranscriptionSettingsPage,
-  systemGo2rtcStreams: Go2RtcStreamsSettingsView,
+  systemGo2rtcStreams: RestreamsSettingsView,
   systemDetectorsAndModel: SystemDetectionModelsPage,
   systemDatabase: SystemDatabaseSettingsPage,
   systemMqtt: SystemMqttSettingsPage,
@@ -517,9 +517,9 @@ export default function Settings() {
 
   const isAdmin = useIsAdmin();
 
-  // for unmasked go2rtc stream sources
+  // for unmasked restream sources
   const { data: rawPaths } = useSWR<{
-    go2rtc: { streams: Record<string, string | string[]> };
+    restream: { streams: Record<string, string | string[]> };
   }>(isAdmin ? "config/raw_paths" : null);
 
   const visibleSettingsViews = !isAdmin
@@ -676,14 +676,14 @@ export default function Settings() {
       },
     );
 
-    // go2rtc streams aren't schema-backed, so build their preview items directly
+    // restreams aren't schema-backed, so build their preview items directly
     if ("go2rtc_streams" in pendingDataBySection) {
       const live =
         (pendingDataBySection["go2rtc_streams"] as Record<string, string[]>) ??
         {};
       const saved: Record<string, string[]> = {};
       for (const [name, urls] of Object.entries(
-        rawPaths?.go2rtc?.streams ?? {},
+        rawPaths?.restream?.streams ?? {},
       )) {
         saved[name] = Array.isArray(urls) ? urls : [urls];
       }
@@ -694,7 +694,7 @@ export default function Settings() {
         const masked = urls.map((url) => maskCredentials(url));
         items.push({
           scope: "global",
-          fieldPath: `go2rtc.streams.${name}`,
+          fieldPath: `restream.streams.${name}`,
           value: masked.length === 1 ? masked[0] : masked,
         });
       }
@@ -704,7 +704,7 @@ export default function Settings() {
         if (name in live) continue;
         items.push({
           scope: "global",
-          fieldPath: `go2rtc.streams.${name}`,
+          fieldPath: `restream.streams.${name}`,
           value: "",
         });
       }
@@ -794,7 +794,7 @@ export default function Settings() {
     // after `mutate("config")` resolves
     const keysToClear: string[] = [];
 
-    // go2rtc streams are owned by Go2RtcStreamsSettingsView
+    // restreams are owned by RestreamsSettingsView
     if ("go2rtc_streams" in pendingDataBySection) {
       try {
         const liveStreams =
@@ -806,7 +806,7 @@ export default function Settings() {
           ...liveStreams,
         };
         const deletedStreamNames = Object.keys(
-          config.go2rtc?.streams ?? {},
+          config.restream?.streams ?? {},
         ).filter((name) => !(name in liveStreams));
         for (const deleted of deletedStreamNames) {
           streamsPayload[deleted] = "";
@@ -814,31 +814,31 @@ export default function Settings() {
 
         await axios.put("config/set", {
           requires_restart: 0,
-          config_data: { go2rtc: { streams: streamsPayload } },
+          config_data: { restream: { streams: streamsPayload } },
         });
 
-        // Update the running go2rtc instance to match
-        const go2rtcUpdates: Promise<unknown>[] = [];
+        // Update the running stream server to match
+        const restreamUpdates: Promise<unknown>[] = [];
         for (const [streamName, urls] of Object.entries(liveStreams)) {
           if (urls[0]) {
-            go2rtcUpdates.push(
+            restreamUpdates.push(
               axios.put(
-                `go2rtc/streams/${streamName}?src=${encodeURIComponent(urls[0])}`,
+                `restream/streams/${streamName}?src=${encodeURIComponent(urls[0])}`,
               ),
             );
           }
         }
         for (const deleted of deletedStreamNames) {
-          go2rtcUpdates.push(axios.delete(`go2rtc/streams/${deleted}`));
+          restreamUpdates.push(axios.delete(`restream/streams/${deleted}`));
         }
-        await Promise.allSettled(go2rtcUpdates);
+        await Promise.allSettled(restreamUpdates);
 
         keysToClear.push("go2rtc_streams");
         savedKeys.push("go2rtc_streams");
         successCount++;
       } catch (error) {
         // eslint-disable-next-line no-console
-        console.error("Save All – error saving go2rtc streams", error);
+        console.error("Save All – error saving restreams", error);
         failCount++;
       }
     }

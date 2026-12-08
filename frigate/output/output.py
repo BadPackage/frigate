@@ -1,6 +1,7 @@
 """Handle outputting raw frigate frames"""
 
 import datetime
+import errno
 import logging
 import os
 import shutil
@@ -226,8 +227,13 @@ class OutputProcess(FrigateProcess):
             if CameraConfigUpdateEnum.remove in updates:
                 for camera in updates["remove"]:
                     frame_manager.close_camera(camera)
+                    jsmpeg = jsmpeg_cameras.pop(camera, None)
+                    if jsmpeg is not None:
+                        jsmpeg.stop()
 
             _result = detection_subscriber.check_for_update(timeout=1)
+            for jsmpeg in jsmpeg_cameras.values():
+                jsmpeg.check_idle()
             if _result is None:
                 continue
             (topic, data) = _result
@@ -292,7 +298,7 @@ class OutputProcess(FrigateProcess):
             # send camera frame to ffmpeg process if websockets are connected
             if any(
                 not ws.terminated
-                and ws.environ["PATH_INFO"].endswith(camera)
+                and ws.environ.get("PATH_INFO") == f"/{camera}"
                 and ws_has_camera_access(ws, camera, self.config)
                 for ws in websockets
             ):
@@ -354,7 +360,35 @@ class OutputProcess(FrigateProcess):
         logger.info("exiting output process...")
 
 
+def _move_preview_frame(src: str, dst: str) -> None:
+    """Move one cached preview frame so it either arrives whole or not at all.
+
+    A rename is atomic on one filesystem. Across filesystems (the tmpfs cache
+    and a network share for clips) the frame is copied to a hidden temporary
+    name first, so a process killed mid-copy leaves no truncated frame behind
+    for the next hour's preview to choke on.
+    """
+    try:
+        os.rename(src, dst)
+        return
+    except OSError as e:
+        if e.errno != errno.EXDEV:
+            raise
+
+    directory, name = os.path.split(dst)
+    temp = os.path.join(directory, f".{name}.tmp")
+    shutil.copy2(src, temp)
+    os.replace(temp, dst)
+    os.unlink(src)
+
+
 def move_preview_frames(loc: str) -> None:
+    """Hold cached preview frames in clips across a restart, or bring them back.
+
+    Frames are moved one at a time into the destination, which may already
+    exist, and leftovers of an interrupted move (hidden temporary files) are
+    dropped.
+    """
     preview_holdover = os.path.join(CLIPS_DIR, "preview_restart_cache")
     preview_cache = os.path.join(CACHE_DIR, "preview_frames")
 
@@ -367,21 +401,43 @@ def move_preview_frames(loc: str) -> None:
     else:
         return
 
+    if not os.path.isdir(src):
+        return
+
     try:
-        if not os.path.exists(src):
-            return
-
-        shutil.move(src, dst)
-
-    except PermissionError:
-        logger.error(
-            "Insufficient permissions while moving preview restart cache from %s to %s",
-            src,
-            dst,
-        )
+        os.makedirs(dst, exist_ok=True)
+        names = os.listdir(src)
     except OSError:
         logger.error(
             "Failed to move preview restart cache from %s to %s",
             src,
             dst,
         )
+        return
+
+    failed = 0
+
+    for name in names:
+        path = os.path.join(src, name)
+
+        try:
+            if name.startswith("."):
+                os.unlink(path)
+            else:
+                _move_preview_frame(path, os.path.join(dst, name))
+        except OSError:
+            failed += 1
+
+    if failed:
+        logger.error(
+            "Failed to move %s preview frames from %s to %s",
+            failed,
+            src,
+            dst,
+        )
+        return
+
+    try:
+        os.rmdir(src)
+    except OSError:
+        logger.debug("Preview restart cache %s was not empty", src)

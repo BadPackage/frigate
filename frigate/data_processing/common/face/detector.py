@@ -1,23 +1,50 @@
-"""Handle face detection."""
+"""Face detection metadata, download management, and SCRFD helpers."""
 
 import logging
 import os
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 
 import cv2
 import numpy as np
 
 from frigate.const import MODEL_CACHE_DIR
-from frigate.log import redirect_output_to_logger
+from frigate.detectors.detection_runners import BaseModelRunner
 from frigate.util.image import area
 
 logger = logging.getLogger(__name__)
 
-MAX_DETECTION_HEIGHT = 1080
-
 FACE_DET_DIR = os.path.join(MODEL_CACHE_DIR, "facedet")
+
+# SCRFD from the InsightFace model packs the embedding models come from: the
+# 500M detector of buffalo_s for the small model size and the 10G detector of
+# buffalo_l for the large one. Both return the 5 alignment landmarks.
+SCRFD_MODELS = {
+    "small": (
+        "scrfd_500m.onnx",
+        "immich-app/buffalo_s/resolve/0ff1751885575e62e084dff70549ce24a11fa5dc/detection/model.onnx",
+    ),
+    "large": (
+        "scrfd_10g.onnx",
+        "immich-app/buffalo_l/resolve/d09715916a0778919a770c343533641e250b8699/detection/model.onnx",
+    ),
+}
+
+# replaced by SCRFD, removed from the model cache so they don't take up space
+LEGACY_FILES = ("facedet.onnx", "landmarkdet.yaml", "facenet.tflite")
+
+# fixed so the session can be captured as a CUDA graph
+SCRFD_INPUT_SIZE = 640
+SCRFD_STRIDES = (8, 16, 32)
+SCRFD_ANCHORS_PER_POINT = 2
+NMS_THRESHOLD = 0.4
+
+# A face crop that is already tight around the face fills the whole detector
+# input, larger than any face SCRFD was trained on, so it is padded with this
+# share of its size on every side before detection.
+CROP_PADDING = 0.5
 
 # 5 point template the arcface models are trained on, defined against a 112x112
 # crop and scaled to whatever size the embedding model takes
@@ -34,28 +61,6 @@ FACE_TEMPLATE = np.array(
 )
 
 
-# landmarks further than this from a plausible face shape are not trusted. on a
-# sample of camera face crops every set that failed a basic eye, nose, and mouth
-# ordering check scored above 9.5 and every set that passed scored below 9.2
-MAX_LANDMARK_FIT_ERROR = 9.0
-
-
-def landmark_fit_error(landmarks: tuple[tuple[float, float], ...]) -> float:
-    """Mean distance in template pixels once landmarks are fit to the template.
-
-    Scale, rotation, and position are fit out, so this measures only how far
-    the landmarks are from a plausible face shape.
-    """
-    src = np.array(landmarks, dtype=np.float32)
-    matrix, _ = cv2.estimateAffinePartial2D(src, FACE_TEMPLATE, method=cv2.LMEDS)
-
-    if matrix is None:
-        return float("inf")  # type: ignore[unreachable]
-
-    fit = src @ matrix[:, :2].T + matrix[:, 2]
-    return float(np.linalg.norm(fit - FACE_TEMPLATE, axis=1).mean())
-
-
 @dataclass
 class DetectionResult:
     """A face detected by the face detector."""
@@ -63,221 +68,236 @@ class DetectionResult:
     # (x1, y1, x2, y2)
     face: tuple[int, int, int, int]
 
-    # eyes, nose tip, and mouth corners as (x, y) pairs, each pair ordered left
-    # to right in image coordinates to match the arcface template. kept as
-    # floats for sub pixel alignment accuracy
+    # eyes, nose tip, and mouth corners as (x, y) pairs, in the order of the
+    # arcface template. kept as floats for sub pixel alignment accuracy
     landmarks: tuple[tuple[float, float], ...]
+
+    score: float
+
+
+def _anchor_centers(stride: int) -> np.ndarray:
+    """Centers of the anchors of one stride, in input pixels."""
+    size = SCRFD_INPUT_SIZE // stride
+    ys, xs = np.mgrid[:size, :size]
+    centers = np.stack([xs, ys], axis=-1).reshape(-1, 2).astype(np.float32) * stride
+    return np.repeat(centers, SCRFD_ANCHORS_PER_POINT, axis=0)
+
+
+ANCHOR_CENTERS = {stride: _anchor_centers(stride) for stride in SCRFD_STRIDES}
+
+
+def nms(boxes: np.ndarray, scores: np.ndarray, threshold: float) -> list[int]:
+    """Indices of the boxes kept by non maximum suppression, best first."""
+    order = scores.argsort()[::-1]
+    areas = (boxes[:, 2] - boxes[:, 0]) * (boxes[:, 3] - boxes[:, 1])
+    keep: list[int] = []
+
+    while order.size:
+        best = int(order[0])
+        keep.append(best)
+        rest = order[1:]
+        x1 = np.maximum(boxes[best, 0], boxes[rest, 0])
+        y1 = np.maximum(boxes[best, 1], boxes[rest, 1])
+        x2 = np.minimum(boxes[best, 2], boxes[rest, 2])
+        y2 = np.minimum(boxes[best, 3], boxes[rest, 3])
+        overlap = np.maximum(0, x2 - x1) * np.maximum(0, y2 - y1)
+        iou = overlap / (areas[best] + areas[rest] - overlap)
+        order = rest[iou <= threshold]
+
+    return keep
+
+
+def decode(
+    outputs: list[np.ndarray], threshold: float
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Turn the SCRFD outputs into boxes, scores, and landmarks.
+
+    The model returns scores for every stride first, then box distances, then
+    landmark offsets, all in units of their stride.
+    """
+    boxes, scores, landmarks = [], [], []
+    count = len(SCRFD_STRIDES)
+
+    for i, stride in enumerate(SCRFD_STRIDES):
+        stride_scores = outputs[i].reshape(-1)
+        keep = stride_scores >= threshold
+
+        if not keep.any():
+            continue
+
+        centers = ANCHOR_CENTERS[stride][keep]
+        distances = outputs[i + count].reshape(-1, 4)[keep] * stride
+        offsets = outputs[i + 2 * count].reshape(-1, 10)[keep] * stride
+
+        boxes.append(
+            np.concatenate([centers - distances[:, :2], centers + distances[:, 2:]], 1)
+        )
+        scores.append(stride_scores[keep])
+        landmarks.append(offsets.reshape(-1, 5, 2) + centers[:, None, :])
+
+    if not boxes:
+        return np.empty((0, 4)), np.empty(0), np.empty((0, 5, 2))
+
+    return np.concatenate(boxes), np.concatenate(scores), np.concatenate(landmarks)
 
 
 class FaceDetector:
-    """Face detection runner."""
+    """SCRFD face detector model manager.
 
-    def __init__(self, on_ready: Callable[[], None] | None = None) -> None:
-        self.detector: cv2.FaceDetectorYN | None = None
-        self.landmark_detector: cv2.face.Facemark | None = None
+    In normal operation SCRFD inference runs natively inside frigate-detector
+    through the `face_*` RPC ops configured by `FaceRecognizer`. This class
+    manages model selection, legacy file cleanup, and downloading.
+    """
+
+    def __init__(
+        self,
+        model_size: str = "large",
+        device: str | None = None,
+        on_ready: Callable[[], None] | None = None,
+    ) -> None:
+        self.runner: BaseModelRunner | None = None
+        self.input_name: str = "input.1"
         self.on_ready = on_ready
+        self.device = (device or "AUTO") if model_size == "large" else "CPU"
+        self.model_file, model_url = SCRFD_MODELS[model_size]
+        self.model_path = os.path.join(FACE_DET_DIR, self.model_file)
+        self._ready = False
 
-        # both models hold internal state across a call, and the recognizer
-        # builds its class means on a background thread while frames are
-        # still being processed, so calls into them are serialized
+        # kept for direct runner callers and unit tests
         self.lock = threading.Lock()
+        self.downloader: Any = None
 
-        GITHUB_ENDPOINT = os.environ.get("GITHUB_ENDPOINT", "https://github.com")
+        self.__remove_legacy_files()
 
-        self.model_files = {
-            "facedet.onnx": f"{GITHUB_ENDPOINT}/NickM-27/facenet-onnx/releases/download/v1.0/facedet.onnx",
-            "landmarkdet.yaml": f"{GITHUB_ENDPOINT}/NickM-27/facenet-onnx/releases/download/v1.0/landmarkdet.yaml",
-        }
-
-        if not all(
-            os.path.exists(os.path.join(FACE_DET_DIR, n))
-            for n in self.model_files.keys()
-        ):
+        if not os.path.exists(self.model_path):
             # conditionally import ModelDownloader
             from frigate.util.downloader import ModelDownloader
 
+            hf_endpoint = os.environ.get("HF_ENDPOINT", "https://huggingface.co")
+            self.model_url = f"{hf_endpoint}/{model_url}"
             self.downloader = ModelDownloader(
                 model_name="facedet",
                 download_path=FACE_DET_DIR,
-                file_names=list(self.model_files.keys()),
-                download_func=self.__download_models,
-                complete_func=self.__build_detector,
+                file_names=[self.model_file],
+                download_func=self.__download_model,
+                complete_func=self.__mark_ready,
             )
             self.downloader.ensure_model_files()
         else:
-            self.__build_detector()
+            self.downloader = None
+            self.__mark_ready()
 
-    def __download_models(self, path: str) -> None:
-        try:
-            file_name = os.path.basename(path)
-            # conditionally import ModelDownloader
-            from frigate.util.downloader import ModelDownloader
+    @staticmethod
+    def __remove_legacy_files() -> None:
+        for name in LEGACY_FILES:
+            path = os.path.join(FACE_DET_DIR, name)
 
-            ModelDownloader.download_from_url(self.model_files[file_name], path)
-        except Exception as e:
-            logger.error(f"Failed to download {path}: {e}")
+            try:
+                os.remove(path)
+            except FileNotFoundError:
+                continue
+            except OSError as e:
+                logger.debug("Could not remove the unused face model %s: %s", path, e)
+            else:
+                logger.debug("Removed the unused face model %s", path)
 
-    def __build_detector(self) -> None:
-        self.detector = cv2.FaceDetectorYN.create(
-            os.path.join(FACE_DET_DIR, "facedet.onnx"),
-            config="",
-            input_size=(320, 320),
-            score_threshold=0.5,
-            nms_threshold=0.3,
-        )
-        self.__init_landmark_detector()
+    def __download_model(self, path: str) -> None:
+        # conditionally import ModelDownloader
+        from frigate.util.downloader import ModelDownloader
+
+        ModelDownloader.download_from_url(self.model_url, path)
+
+    def __mark_ready(self) -> None:
+        self._ready = True
 
         if self.on_ready is not None:
             self.on_ready()
 
     @property
     def is_ready(self) -> bool:
-        """Whether both the detection and landmark models are loaded."""
-        return self.detector is not None and self.landmark_detector is not None
+        """Whether the detection model file is ready for Rust configuration."""
+        return self._ready or self.runner is not None
 
-    @redirect_output_to_logger(logger, logging.DEBUG)
-    def __init_landmark_detector(self) -> None:
-        landmark_model = os.path.join(FACE_DET_DIR, "landmarkdet.yaml")
-
-        if os.path.exists(landmark_model):
-            landmark_detector = cv2.face.createFacemarkLBF()
-            landmark_detector.loadModel(landmark_model)
-            self.landmark_detector = landmark_detector
-
-    def detect(self, input: np.ndarray, threshold: float) -> DetectionResult | None:
-        """Detect the largest face in the input image.
-
-        Args:
-            input: The image to run detection on
-            threshold: Minimum detection confidence to accept a face
-
-        Returns:
-            The largest detected face with its landmarks, or None
-        """
-        if not self.detector:
-            return None
+    def detect_all(self, input: np.ndarray, threshold: float) -> list[DetectionResult]:
+        """Detect every face in a BGR image using an attached runner, best first."""
+        if self.runner is None:
+            return []
 
         height, width = input.shape[:2]
+        scale = SCRFD_INPUT_SIZE / max(height, width)
+        resized = cv2.resize(
+            input,
+            (max(1, round(width * scale)), max(1, round(height * scale))),
+            interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR,
+        )
 
-        # YN face detector fails at extreme definitions
-        # this rescales to a size that can properly detect faces
-        # still retaining plenty of detail
-        if height > MAX_DETECTION_HEIGHT:
-            scale_factor = MAX_DETECTION_HEIGHT / height
-            new_width = int(scale_factor * width)
-            input = cv2.resize(input, (new_width, MAX_DETECTION_HEIGHT))
-        else:
-            scale_factor = 1
+        # letterboxed into the top left corner, so only the scale has to be
+        # undone afterwards
+        canvas = np.zeros((SCRFD_INPUT_SIZE, SCRFD_INPUT_SIZE, 3), np.float32)
+        canvas[: resized.shape[0], : resized.shape[1]] = resized[:, :, ::-1]
+        tensor = ((canvas - 127.5) / 128.0).transpose(2, 0, 1)[None]
 
         with self.lock:
-            self.detector.setInputSize((input.shape[1], input.shape[0]))
-            faces = self.detector.detect(input)
+            outputs = self.runner.run({self.input_name: np.ascontiguousarray(tensor)})
 
-        if faces is None or faces[1] is None:
-            return None  # type: ignore[unreachable]
+        if outputs is None:
+            return []
 
-        best: DetectionResult | None = None
-        best_area = 0
+        boxes, scores, landmarks = decode(outputs, threshold)
+        faces: list[DetectionResult] = []
 
-        for potential_face in faces[1]:
-            if potential_face[-1] < threshold:
-                continue
-
-            # YuNet reports floats outside of the image for cut off faces, the
-            # far edges are derived before clamping so they don't move with the
-            # clamped near edges
-            raw_x = float(potential_face[0]) / scale_factor
-            raw_y = float(potential_face[1]) / scale_factor
-            bbox = (
-                max(int(raw_x), 0),
-                max(int(raw_y), 0),
-                min(int(raw_x + float(potential_face[2]) / scale_factor), width),
-                min(int(raw_y + float(potential_face[3]) / scale_factor), height),
-            )
-            bbox_area = area(bbox)
-
-            if bbox_area <= best_area:
-                continue
-
-            # landmarks are left unclamped for a more accurate alignment fit
-            best = DetectionResult(
-                face=bbox,
-                landmarks=tuple(
-                    (float(x) / scale_factor, float(y) / scale_factor)
-                    for x, y in potential_face[4:14].reshape(5, 2)
-                ),
-            )
-            best_area = bbox_area
-
-        return best
-
-    def get_face_landmarks(
-        self, input: np.ndarray, threshold: float = 0.5
-    ) -> tuple[tuple[float, float], ...] | None:
-        """Get the alignment landmarks for an image that is already a face crop.
-
-        Args:
-            input: The face crop to get landmarks for
-            threshold: Minimum detection confidence to accept a face
-
-        Returns:
-            Eye, nose, and mouth landmarks, or None
-        """
-        detection = self.detect(input, threshold)
-
-        if (
-            detection is not None
-            and landmark_fit_error(detection.landmarks) <= MAX_LANDMARK_FIT_ERROR
-        ):
-            return detection.landmarks
-
-        # detection either failed, which is common on a crop that is already
-        # tight around the face, or returned landmarks that are not shaped like
-        # a face, so the landmark model is given the whole crop as the face
-        landmarks = self.__fit_landmarks(input)
-
-        if landmarks is None or landmark_fit_error(landmarks) > MAX_LANDMARK_FIT_ERROR:
-            return None
-
-        return landmarks
-
-    def __fit_landmarks(
-        self, input: np.ndarray
-    ) -> tuple[tuple[float, float], ...] | None:
-        """Derive the 5 alignment landmarks from the 68 point landmark model."""
-        if self.landmark_detector is None:
-            return None
-
-        # the landmark model runs on grayscale
-        gray = cv2.cvtColor(input, cv2.COLOR_BGR2GRAY) if input.ndim == 3 else input
-
-        try:
-            with self.lock:
-                success, faces = self.landmark_detector.fit(
-                    gray, np.array([(0, 0, gray.shape[1], gray.shape[0])])
+        for i in nms(boxes, scores, NMS_THRESHOLD):
+            x1, y1, x2, y2 = boxes[i] / scale
+            faces.append(
+                DetectionResult(
+                    face=(
+                        max(int(x1), 0),
+                        max(int(y1), 0),
+                        min(int(x2), width),
+                        min(int(y2), height),
+                    ),
+                    # left unclamped for a more accurate alignment fit
+                    landmarks=tuple(
+                        (float(x), float(y)) for x, y in landmarks[i] / scale
+                    ),
+                    score=float(scores[i]),
                 )
-        except cv2.error:
-            logger.debug("Failed to fit landmarks")
-            return None
-
-        if not success or not len(faces):
-            return None
-
-        # OpenCV 4 returns each face's points as (1, 68, 2) and OpenCV 5 as
-        # (68, 1, 2), so flatten to one row per point before indexing
-        points = np.asarray(faces[0], dtype=np.float32).reshape(-1, 2)
-
-        if len(points) < 68:
-            return None
-
-        # each eye is the mean of the 6 points around it
-        return tuple(
-            (float(p[0]), float(p[1]))
-            for p in (
-                points[36:42].mean(axis=0),
-                points[42:48].mean(axis=0),
-                points[30],
-                points[48],
-                points[54],
             )
+
+        return faces
+
+    def detect(self, input: np.ndarray, threshold: float) -> DetectionResult | None:
+        """Detect the largest face in a BGR image using an attached runner."""
+        faces = self.detect_all(input, threshold)
+
+        if not faces:
+            return None
+
+        return max(faces, key=lambda face: area(face.face))
+
+    def detect_in_crop(
+        self, input: np.ndarray, threshold: float = 0.5
+    ) -> DetectionResult | None:
+        """Detect the face in an image that is already a crop around it."""
+        height, width = input.shape[:2]
+        pad_x = int(width * CROP_PADDING)
+        pad_y = int(height * CROP_PADDING)
+        padded = cv2.copyMakeBorder(
+            input, pad_y, pad_y, pad_x, pad_x, cv2.BORDER_CONSTANT, value=(0, 0, 0)
+        )
+        detection = self.detect(padded, threshold)
+
+        if detection is None:
+            return None
+
+        x1, y1, x2, y2 = detection.face
+        return DetectionResult(
+            face=(
+                max(x1 - pad_x, 0),
+                max(y1 - pad_y, 0),
+                min(x2 - pad_x, width),
+                min(y2 - pad_y, height),
+            ),
+            landmarks=tuple((x - pad_x, y - pad_y) for x, y in detection.landmarks),
+            score=detection.score,
         )

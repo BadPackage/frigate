@@ -28,11 +28,11 @@ The following models are downloaded automatically the first time their associate
 | Feature                                                                                       | Models Downloaded                                                          | Source               |
 | --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | -------------------- |
 | [Semantic search](/configuration/semantic_search)                                             | Jina CLIP v1 or v2 (ONNX) + tokenizer                                      | HuggingFace          |
-| [Face recognition](/configuration/face_recognition)                                           | FaceNet, ArcFace, face detection model                                     | GitHub               |
+| [Face recognition](/configuration/face_recognition)                                           | SCRFD face detector, MobileFaceNet or ArcFace                              | HuggingFace, GitHub  |
 | [License plate recognition](/configuration/license_plate_recognition)                         | PaddleOCR (detection, classification, recognition) + YOLOv9 plate detector | GitHub               |
 | [Bird classification](/configuration/bird_classification)                                     | MobileNetV2 bird model + label map                                         | GitHub               |
 | [Custom classification](/configuration/custom_classification/state_classification) (training) | MobileNetV2 ImageNet base weights (via Keras)                              | Google storage       |
-| [Audio transcription](/configuration/advanced/system)                                         | Whisper or Sherpa-ONNX streaming model                                     | HuggingFace / OpenAI |
+| [Audio transcription](/configuration/advanced/system)                                         | Whisper (with Silero VAD) or streaming zipformer model                     | HuggingFace, GitHub  |
 
 :::note
 
@@ -65,9 +65,9 @@ If your Frigate instance has restricted internet access, you can point model dow
 
 | Environment Variable                | Default                             | Used By                                       |
 | ----------------------------------- | ----------------------------------- | --------------------------------------------- |
-| `HF_ENDPOINT`                       | `https://huggingface.co`            | Semantic search, Sherpa-ONNX                  |
+| `HF_ENDPOINT`                       | `https://huggingface.co`            | Semantic search, audio transcription          |
 | `GITHUB_ENDPOINT`                   | `https://github.com`                | Face recognition, LPR                         |
-| `GITHUB_RAW_ENDPOINT`               | `https://raw.githubusercontent.com` | Bird classification                           |
+| `GITHUB_RAW_ENDPOINT`               | `https://raw.githubusercontent.com` | Bird classification, live Whisper (VAD)       |
 | `TF_KERAS_MOBILENET_V2_WEIGHTS_URL` | Unset (Keras uses its own default)  | Custom classification training                |
 
 ## Optional Cloud Services
@@ -107,14 +107,14 @@ If an [MQTT broker](/integrations/mqtt) is configured, Frigate maintains a conne
 
 ## WebRTC (STUN)
 
-For [WebRTC live streaming](/configuration/live), Frigate uses STUN for NAT traversal:
+[WebRTC live streaming](/configuration/live) needs no internet access by default:
 
-- **go2rtc** defaults to a local STUN listener (`stun:8555`), no internet required.
-- **The web UI** uses the servers in `go2rtc.webrtc.ice_servers` for its WebRTC player and for the WebRTC connectivity check it runs when the Live view loads. If none are set, it uses Google's public STUN server (`stun:stun.l.google.com:19302`), which requires internet access from the browser. Set `ice_servers` to a STUN or TURN server on your network to avoid this.
+- **The stream server** offers the addresses of the device's network interfaces and any `restream.webrtc.candidates` you set. Without candidates it also offers the host name the browser opened Frigate at, which it resolves with the container's DNS. It only contacts a STUN server when you add a `stun:` candidate, and then uses the first STUN server in `restream.webrtc.ice_servers`. There is no default STUN server.
+- **The web UI** uses the servers in `restream.webrtc.ice_servers` for its WebRTC player and for the WebRTC connectivity check it runs when the Live view loads. If none are set, it uses none.
 
 ## Home Assistant Supervisor
 
-When running as a Home Assistant App, the go2rtc startup script queries the local Supervisor API (`http://supervisor/`) to discover the host IP address and WebRTC port. This is a local network call to the Home Assistant host, not an internet connection.
+When running as a Home Assistant App, Frigate queries the local Supervisor API (`http://supervisor/`) to discover the host IP address and WebRTC port. This is a local network call to the Home Assistant host, not an internet connection.
 
 ## What Does NOT Require Internet
 

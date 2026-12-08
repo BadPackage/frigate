@@ -298,11 +298,15 @@ def migrate_frigate_config(config_file: str):
     # schema rejects the leftover key
     needs_analytics_removal = _has_analytics_key(config)
 
+    # the stream server that replaced go2rtc reads the restream section
+    needs_restream_rename = "go2rtc" in config and "restream" not in config
+
     if (
         previous_version == CURRENT_CONFIG_VERSION
         and not needs_models
         and not needs_onnx
         and not needs_analytics_removal
+        and not needs_restream_rename
     ):
         logger.info("frigate config does not need migration...")
         return
@@ -377,6 +381,11 @@ def migrate_frigate_config(config_file: str):
     if needs_analytics_removal:
         logger.info("Removing the telemetry analytics setting...")
         new_config = remove_analytics(new_config)
+        _write_config(config_file, yaml, new_config)
+
+    if needs_restream_rename:
+        logger.info("Renaming the go2rtc section to restream...")
+        new_config = rename_go2rtc_section(new_config)
         _write_config(config_file, yaml, new_config)
 
     logger.info("Finished frigate config migration...")
@@ -915,6 +924,35 @@ def migrate_018_0(config: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]
 def _has_analytics_key(config: dict[str, Any]) -> bool:
     telemetry = config.get("telemetry")
     return isinstance(telemetry, dict) and "analytics" in telemetry
+
+
+def rename_go2rtc_section(config: dict[str, Any]) -> dict[str, Any]:
+    """Rename the go2rtc section to restream, where it stood in the file.
+
+    Args:
+        config: The loaded config
+
+    Returns:
+        The config with the section renamed, unchanged if it has no go2rtc
+        section or already has a restream one
+    """
+    if "go2rtc" not in config or "restream" in config:
+        return config
+
+    keys = list(config)
+    position = keys.index("go2rtc")
+    section = config.pop("go2rtc")
+
+    # ruamel keeps the order and the comments of a loaded mapping in place
+    if hasattr(config, "insert"):
+        config.insert(position, "restream", section)
+        return config
+
+    return {
+        **dict(list(config.items())[:position]),
+        "restream": section,
+        **dict(list(config.items())[position:]),
+    }
 
 
 def remove_analytics(config: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
