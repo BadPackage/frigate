@@ -302,6 +302,8 @@ class CameraWatchdog(threading.Thread):
         self.camera_metrics.audio_rms.value = float(camera.get("audio_rms", 0))
         self.camera_metrics.audio_dBFS.value = float(camera.get("audio_dBFS", 0))
         self.camera_metrics.ffmpeg_pid.value = self.server.pid or 0
+        # the server is shared, so its process cpu would count every camera
+        self.camera_metrics.stream_cpu.value = float(camera.get("cpu", 0))
 
         # monotonic so a wall clock step can't trigger or block reconnects
         now = time.monotonic()

@@ -264,6 +264,25 @@ class TestCameraWatchdogAudio(unittest.TestCase):
         assert watchdog.camera_metrics.audio_rms.value == 812.5
         assert watchdog.camera_metrics.audio_dBFS.value == -32.1
 
+    def test_cpu_is_the_cameras_own_threads_in_the_server(self):
+        watchdog = build_watchdog()
+        server: FakeServer = watchdog.server  # type: ignore[assignment]
+        server.current_stats = {
+            "pid": 1234,
+            "cameras": {
+                "front_door": {
+                    "last_frame": time.time(),
+                    "detect_online": True,
+                    "cpu": 7.5,
+                }
+            },
+            "streams": {},
+        }
+
+        watchdog._check_health(0)
+
+        assert watchdog.camera_metrics.stream_cpu.value == 7.5
+
 
 class TestCameraWatchdogReconnects(unittest.TestCase):
     def _healthy_stats(

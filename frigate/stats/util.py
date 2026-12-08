@@ -308,7 +308,10 @@ def stats_snapshot(
             # the camera's tracker thread in it, as cpu_usages formats cpu
             "detect_cpu": str(round(camera_stats.detect_cpu.value, 1)),
             "capture_pid": capture_pid,
+            # the stream server process, shared by all cameras
             "ffmpeg_pid": ffmpeg_pid,
+            # the camera's own threads in it, as cpu_usages formats cpu
+            "ffmpeg_cpu": str(round(camera_stats.stream_cpu.value, 1)),
             "audio_rms": round(camera_stats.audio_rms.value, 4),
             "audio_dBFS": round(camera_stats.audio_dBFS.value, 4),
             **connection_quality,
@@ -386,13 +389,8 @@ def stats_snapshot(
         det_stats["mem"] = usage.get("mem")
 
     for cam_stats in stats["cameras"].values():
-        for pid_key, field in [
-            ("ffmpeg_pid", "ffmpeg_cpu"),
-            ("capture_pid", "capture_cpu"),
-        ]:
-            pid_str = str(cam_stats.get(pid_key, ""))
-            usage = cpu_usages.get(pid_str, {})
-            cam_stats[field] = usage.get("cpu")
+        pid_str = str(cam_stats.get("capture_pid", ""))
+        cam_stats["capture_cpu"] = cpu_usages.get(pid_str, {}).get("cpu")
 
     for proc_stats in stats["processes"].values():
         pid_str = str(proc_stats.get("pid", ""))
