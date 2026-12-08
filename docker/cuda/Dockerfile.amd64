@@ -9,7 +9,7 @@ ARG PIP_BREAK_SYSTEM_PACKAGES=1
 FROM wheels AS cuda-wheels
 ARG PIP_BREAK_SYSTEM_PACKAGES
 
-# Install the ONNX Runtime GPU and CUDA wheels
+# Build the CUDA 13 and cuDNN runtime library wheels
 COPY docker/cuda/requirements-amd64.txt /requirements-cuda.txt
 COPY docker/main/requirements-wheels.txt /requirements-wheels.txt
 
@@ -17,17 +17,37 @@ COPY docker/main/requirements-wheels.txt /requirements-wheels.txt
 RUN  sed -i '/\[.*\]/d' /requirements-wheels.txt \
     && pip3 wheel --wheel-dir=/cuda-wheels -c /requirements-wheels.txt -r /requirements-cuda.txt
 
+# Unpack only the native ONNX Runtime GPU shared libraries instead of
+# installing the Python onnxruntime-gpu wheel into site-packages
+FROM wheels AS cuda-ort
+ARG PIP_BREAK_SYSTEM_PACKAGES
+ARG ORT_GPU_VERSION="1.32.*"
+
+RUN mkdir -p /cuda-ort/usr/local/lib/onnxruntime /tmp/ort-gpu \
+    && pip3 download --no-deps --only-binary=:all: --dest /tmp/ort-gpu \
+        "onnxruntime-gpu==${ORT_GPU_VERSION}" \
+    && unzip -j /tmp/ort-gpu/onnxruntime_gpu-*.whl \
+        'onnxruntime/capi/libonnxruntime*.so*' \
+        -d /cuda-ort/usr/local/lib/onnxruntime \
+    && set -- /cuda-ort/usr/local/lib/onnxruntime/libonnxruntime.so.* \
+    && [ -f "$1" ] \
+    && ln -s "$(basename "$1")" /cuda-ort/usr/local/lib/onnxruntime/libonnxruntime.so \
+    && chmod -R a+rX /cuda-ort \
+    && rm -rf /tmp/ort-gpu
+
 FROM deps AS frigate-cuda
 ARG PIP_BREAK_SYSTEM_PACKAGES
 
 RUN --mount=type=bind,from=cuda-wheels,source=/cuda-wheels,target=/deps/cuda-wheels \
-    pip3 uninstall -y onnxruntime \
-    && pip3 install -U /deps/cuda-wheels/*.whl
+    pip3 install -U /deps/cuda-wheels/*.whl
 
+COPY --from=cuda-ort /cuda-ort/ /
 COPY --from=rootfs / /
 ENV FRIGATE_IMAGE_VARIANT=cuda
+ENV ORT_DYLIB_PATH=/usr/local/lib/onnxruntime/libonnxruntime.so
 COPY docker/cuda/detector/rootfs/etc/ld.so.conf.d /etc/ld.so.conf.d
-RUN ldconfig
+RUN echo "/usr/local/lib/onnxruntime" > /etc/ld.so.conf.d/onnxruntime.conf \
+    && ldconfig
 
 WORKDIR /opt/frigate/
 
@@ -36,3 +56,10 @@ FROM devcontainer AS devcontainer-cuda
 
 RUN --mount=type=bind,from=cuda-wheels,source=/cuda-wheels,target=/deps/cuda-wheels \
     pip3 install -U /deps/cuda-wheels/*.whl
+
+COPY --from=cuda-ort /cuda-ort/ /
+ENV ORT_DYLIB_PATH=/usr/local/lib/onnxruntime/libonnxruntime.so
+COPY docker/cuda/detector/rootfs/etc/ld.so.conf.d /etc/ld.so.conf.d
+RUN rm -rf /usr/local/lib/onnxruntime-openvino \
+    && echo "/usr/local/lib/onnxruntime" > /etc/ld.so.conf.d/onnxruntime.conf \
+    && ldconfig

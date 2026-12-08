@@ -126,14 +126,20 @@ def assign_detector(
 def onnxruntime_library() -> str | None:
     """The ONNX Runtime library the detector loads.
 
-    The standard amd64 image points ORT_DYLIB_PATH at a build with the
-    OpenVINO execution provider. Otherwise it is the library of the image's
-    onnxruntime package: the CPU, CUDA (TensorRT image) or ROCm build.
+    Container images unpack native ONNX Runtime shared libraries and point
+    ORT_DYLIB_PATH at them (with /usr/local/lib/onnxruntime/ as the default
+    native location). Falls back to a pip-installed onnxruntime package for
+    local development environments.
     """
     path = os.environ.get("ORT_DYLIB_PATH")
 
     if path and os.path.exists(path):
         return path
+
+    native = sorted(glob.glob("/usr/local/lib/onnxruntime/libonnxruntime.so*"))
+
+    if native:
+        return native[0]
 
     spec = importlib.util.find_spec("onnxruntime")
 
@@ -150,15 +156,22 @@ def migraphx_library() -> str | None:
     # Import here to avoid circular imports
     from frigate.detectors.hardware import detect_amd_gpu
 
-    try:
-        import onnxruntime_ep_migraphx
-    except ImportError:
-        return None
+    path = os.environ.get("MIGRAPHX_DYLIB_PATH")
+
+    if path and os.path.exists(path):
+        library = path
+    else:
+        try:
+            import onnxruntime_ep_migraphx
+        except ImportError:
+            return None
+
+        library = str(onnxruntime_ep_migraphx.get_library_path())
 
     if detect_amd_gpu() is None:
         return None
 
-    return str(onnxruntime_ep_migraphx.get_library_path())
+    return library
 
 
 class InferenceServer:

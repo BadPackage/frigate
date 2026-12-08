@@ -9,14 +9,12 @@ import os
 import random
 import re
 import string
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 import cv2
 import numpy as np
-from pyclipper import ET_CLOSEDPOLYGON, JT_ROUND, PyclipperOffset
-from rapidfuzz.distance import JaroWinkler, Levenshtein
-from shapely.geometry import Polygon
 
 from frigate.comms.event_metadata_updater import (
     EventMetadataPublisher,
@@ -37,6 +35,90 @@ from ...types import DataProcessorMetrics
 logger = logging.getLogger(__name__)
 
 WRITE_DEBUG_IMAGES = False
+
+
+def jaro_winkler_similarity(s1: str, s2: str, prefix_weight: float = 0.1) -> float:
+    """Compute the standard Jaro-Winkler similarity between two strings.
+
+    Matches rapidfuzz.distance.JaroWinkler.similarity: applies Winkler's
+    prefix boost (up to 4 leading matching characters) when Jaro similarity
+    is at least 0.7, returning a float in [0.0, 1.0].
+    """
+    len1, len2 = len(s1), len(s2)
+    if len1 == 0 and len2 == 0:
+        return 1.0
+    if len1 == 0 or len2 == 0:
+        return 0.0
+    if s1 == s2:
+        return 1.0
+
+    match_distance = max(max(len1, len2) // 2 - 1, 0)
+    s1_matches = [False] * len1
+    s2_matches = [False] * len2
+    matches = 0
+
+    for i, ch1 in enumerate(s1):
+        start = max(0, i - match_distance)
+        end = min(i + match_distance + 1, len2)
+        for j in range(start, end):
+            if not s2_matches[j] and ch1 == s2[j]:
+                s1_matches[i] = True
+                s2_matches[j] = True
+                matches += 1
+                break
+
+    if matches == 0:
+        return 0.0
+
+    transpositions = 0
+    k = 0
+    for i, matched in enumerate(s1_matches):
+        if matched:
+            while not s2_matches[k]:
+                k += 1
+            if s1[i] != s2[k]:
+                transpositions += 1
+            k += 1
+
+    jaro = (
+        matches / len1 + matches / len2 + (matches - transpositions // 2) / matches
+    ) / 3.0
+
+    if jaro < 0.7:
+        return jaro
+
+    prefix = 0
+    for c1, c2 in zip(s1[:4], s2[:4]):
+        if c1 == c2:
+            prefix += 1
+        else:
+            break
+
+    return jaro + prefix * prefix_weight * (1.0 - jaro)
+
+
+def levenshtein_distance(s1: str, s2: str) -> int:
+    """Compute the Levenshtein edit distance between two strings."""
+    if s1 == s2:
+        return 0
+    if len(s1) < len(s2):
+        s1, s2 = s2, s1
+    if not s2:
+        return len(s1)
+
+    previous = list(range(len(s2) + 1))
+    for i, c1 in enumerate(s1, start=1):
+        current = [i] + [0] * len(s2)
+        for j, c2 in enumerate(s2, start=1):
+            cost = 0 if c1 == c2 else 1
+            current[j] = min(
+                previous[j] + 1,
+                current[j - 1] + 1,
+                previous[j - 1] + cost,
+            )
+        previous = current
+
+    return previous[-1]
 
 
 class LicensePlateProcessingMixin:
@@ -628,22 +710,91 @@ class LicensePlateProcessingMixin:
         return cv2.mean(bitmap[y1 : y2 + 1, x1 : x2 + 1], mask)[0]
 
     @staticmethod
-    def _expand_box(points: list[tuple[float, float]]) -> np.ndarray:
-        """
-        Expand a polygonal shape slightly by a factor determined by the area-to-perimeter ratio.
+    def _expand_box(
+        points: np.ndarray | Sequence[Sequence[float]],
+        unclip_ratio: float = 1.5,
+    ) -> np.ndarray:
+        """Expand a closed polygon outward by an area-to-perimeter distance.
+
+        Uses the shoelace formula for signed area and offsets each edge outward
+        along its unit normal by ``area * unclip_ratio / perimeter``. Consecutive
+        offset edges are intersected with bevel/cap clamping at sharp corners so
+        vertices stay bounded and match round-join behavior for downstream
+        minimum-area rectangle fitting.
 
         Args:
-            points (List[Tuple[float, float]]): Points of the polygon to expand.
+            points: Polygon vertices with shape (N, 2).
+            unclip_ratio: Expansion ratio applied to area / perimeter.
 
         Returns:
-            np.ndarray: Expanded polygon points.
+            np.ndarray: Expanded polygon points as float32 with shape (M, 2).
         """
-        polygon = Polygon(points)
-        distance = polygon.area / polygon.length
-        offset = PyclipperOffset()
-        offset.AddPath(points, JT_ROUND, ET_CLOSEDPOLYGON)
-        expanded = np.array(offset.Execute(distance * 1.5)).reshape((-1, 2))
-        return expanded
+        poly = np.asarray(points, dtype=np.float64).reshape(-1, 2)
+        if len(poly) < 3:
+            return poly.astype(np.float32)
+
+        # Drop consecutive duplicate vertices (including an explicit closing point)
+        next_pts = np.roll(poly, -1, axis=0)
+        edge_lens = np.linalg.norm(next_pts - poly, axis=1)
+        poly = poly[edge_lens > 1e-9]
+        if len(poly) < 3:
+            return np.asarray(points, dtype=np.float32).reshape(-1, 2)
+
+        x = poly[:, 0]
+        y = poly[:, 1]
+        x_next = np.roll(x, -1)
+        y_next = np.roll(y, -1)
+        signed_area = 0.5 * float(np.sum(x * y_next - x_next * y))
+        poly_area = abs(signed_area)
+
+        edges = np.roll(poly, -1, axis=0) - poly
+        lengths = np.linalg.norm(edges, axis=1)
+        perimeter = float(np.sum(lengths))
+        if poly_area <= 1e-12 or perimeter <= 1e-12:
+            return poly.astype(np.float32)
+
+        distance = poly_area * unclip_ratio / perimeter
+        if distance == 0.0:
+            return poly.astype(np.float32)
+
+        # Outward unit normal for each directed edge based on winding orientation
+        sign = 1.0 if signed_area > 0.0 else -1.0
+        tangents = edges / lengths[:, np.newaxis]
+        normals = np.column_stack((sign * tangents[:, 1], -sign * tangents[:, 0]))
+
+        expanded: list[np.ndarray] = []
+        num_vertices = len(poly)
+        for i in range(num_vertices):
+            vertex = poly[i]
+            n_prev = normals[i - 1]
+            n_curr = normals[i]
+            t_prev = tangents[i - 1]
+            t_curr = tangents[i]
+
+            dot = float(np.dot(n_prev, n_curr))
+            cross = sign * float(t_prev[0] * t_curr[1] - t_prev[1] * t_curr[0])
+            denom = 1.0 + dot
+
+            if cross > 0.0 and dot < -1e-6:
+                # Acute convex corner: cap at radius distance like a round join
+                expanded.append(vertex + distance * n_prev)
+                bisector = n_prev + n_curr
+                bisector_norm = float(np.linalg.norm(bisector))
+                if bisector_norm > 1e-9:
+                    expanded.append(vertex + distance * (bisector / bisector_norm))
+                else:
+                    expanded.append(vertex + distance * t_prev)
+                expanded.append(vertex + distance * n_curr)
+            elif denom >= 0.5:
+                # Exact intersection of consecutive offset edges (right/obtuse and
+                # moderate concave corners stay within 2 * distance of the vertex)
+                expanded.append(vertex + (distance / denom) * (n_prev + n_curr))
+            else:
+                # Very sharp concave notch: bevel to keep vertices bounded
+                expanded.append(vertex + distance * n_prev)
+                expanded.append(vertex + distance * n_curr)
+
+        return np.asarray(expanded, dtype=np.float32)
 
     def _filter_polygon(
         self, points: list[np.ndarray], shape: tuple[int, int]
@@ -1009,7 +1160,7 @@ class LicensePlateProcessingMixin:
             merged = False
             for j, cluster in enumerate(clusters):
                 sims = [
-                    JaroWinkler.similarity(plate["plate"], v["plate"]) for v in cluster
+                    jaro_winkler_similarity(plate["plate"], v["plate"]) for v in cluster
                 ]
                 if len(sims) > 0:
                     avg_sim = sum(sims) / len(sims)
@@ -1433,7 +1584,7 @@ class LicensePlateProcessingMixin:
                     and current_time - last_seen
                     <= self.config.cameras[camera].lpr.expire_time
                 ):
-                    similarity = JaroWinkler.similarity(data["plate"], top_plate)
+                    similarity = jaro_winkler_similarity(data["plate"], top_plate)
                     if similarity >= self.similarity_threshold:
                         plate_id = existing_id
                         logger.debug(
@@ -1524,7 +1675,7 @@ class LicensePlateProcessingMixin:
                     for label, plates_list in self.lpr_config.known_plates.items()  # type: ignore[union-attr]
                     if any(
                         re.match(f"^{plate}$", rep_plate)
-                        or Levenshtein.distance(plate, rep_plate)
+                        or levenshtein_distance(plate, rep_plate)
                         <= self.lpr_config.match_distance
                         for plate in plates_list
                     )
