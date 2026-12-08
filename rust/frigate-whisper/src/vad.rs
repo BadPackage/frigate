@@ -10,8 +10,7 @@ use ort::session::Session;
 use ort::session::builder::GraphOptimizationLevel;
 use ort::value::Tensor;
 
-use crate::hub::lock;
-use crate::model::cpu_session;
+use crate::{cpu_session, lock};
 
 const SAMPLE_RATE: f64 = 16000.0;
 const WINDOW: usize = 512;

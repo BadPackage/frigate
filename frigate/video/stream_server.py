@@ -36,6 +36,7 @@ from frigate.const import (
     MODEL_CACHE_DIR,
     STREAM_TYPE_SUB,
 )
+from frigate.detectors.enrichment_client import enrichment_socket_path
 from frigate.ffmpeg_presets import parse_preset_hardware_acceleration_encode
 from frigate.object_detection.base import onnxruntime_library
 from frigate.util.builtin import get_ffmpeg_arg_list, get_record_segment_time
@@ -321,11 +322,11 @@ def transcription_server_config(config: FrigateConfig) -> dict[str, Any] | None:
     }
 
     if isinstance(transcription.model, AudioTranscriptionModelEnum):
-        settings["backend"] = (
-            "whisper"
-            if transcription.model_size == ModelSizeEnum.large
-            else "zipformer"
-        )
+        if transcription.model_size == ModelSizeEnum.large:
+            settings["backend"] = "whisper"
+            settings["enrichment_socket"] = enrichment_socket_path()
+        else:
+            settings["backend"] = "zipformer"
         return settings
 
     provider = config.genai.get(str(transcription.model))

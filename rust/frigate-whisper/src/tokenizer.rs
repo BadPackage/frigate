@@ -64,6 +64,13 @@ impl WhisperTokenizer {
             .map(|(id, _)| *id)
     }
 
+    pub fn language_code(&self, id: u32) -> Option<&str> {
+        self.languages
+            .iter()
+            .find(|(token_id, _)| *token_id == id)
+            .map(|(_, code)| code.as_str())
+    }
+
     pub fn encode(&self, text: &str) -> Vec<u32> {
         self.hf
             .encode(text, false)

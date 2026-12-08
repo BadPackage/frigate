@@ -197,6 +197,7 @@ fn transcripts_follow_faster_whisper() {
             language: case.language.clone(),
             device: "CPU".into(),
             model_dir: dir.clone(),
+            enrichment_socket: None,
             genai: None,
         };
         let backend = whisper::backend(&config, Some(&env)).unwrap();

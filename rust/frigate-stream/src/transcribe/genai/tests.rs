@@ -357,6 +357,7 @@ fn backend_resolves_auto_to_no_language() {
         language: "auto".into(),
         device: "CPU".into(),
         model_dir: "/tmp".into(),
+        enrichment_socket: None,
         genai: Some(config("openai", Some(server.base.clone()), json!({}))),
     };
 

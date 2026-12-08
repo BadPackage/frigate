@@ -1,5 +1,5 @@
 [workspace]
-members = ["frigate-detector", "frigate-stream"]
+members = ["frigate-detector", "frigate-stream", "frigate-whisper"]
 resolver = "3"
 
 [workspace.package]

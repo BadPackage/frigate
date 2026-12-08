@@ -135,6 +135,7 @@ fn transcripts_match_sherpa_onnx() {
         language: "en".into(),
         device: "CPU".into(),
         model_dir: dir.clone(),
+        enrichment_socket: None,
         genai: None,
     };
     let backend = zipformer::backend(&config, Some(&env)).unwrap();
