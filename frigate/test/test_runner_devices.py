@@ -1,118 +1,65 @@
 """Tests for the device each model runner reports after loading."""
 
-import os
-import sys
-import tempfile
 import threading
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
-from frigate.detectors import detection_runners, hardware
 from frigate.detectors.detection_runners import (
-    CudaGraphRunner,
-    ONNXModelRunner,
+    RemoteOnnxRunner,
+    clear_loaded_devices,
     get_optimized_runner,
     loaded_devices,
     record_loaded_device,
     snapshot_loaded_devices,
 )
-from frigate.util import model as model_util
+from frigate.detectors.enrichment_client import LoadedModel, TensorSpec
 
 
 class TestRunnerDeviceName(unittest.TestCase):
-    def _onnx(self, providers: list[str]) -> ONNXModelRunner:
-        session = MagicMock()
-        session.get_providers.return_value = providers
-        return ONNXModelRunner(session, "arcface")
+    def _runner(self, device: str) -> RemoteOnnxRunner:
+        client = MagicMock()
+        client.load_model.return_value = LoadedModel(
+            model_id=1,
+            device=device,
+            inputs=(TensorSpec(name="input", dtype="f32", shape=(1, 3, 112, 112)),),
+            outputs=(TensorSpec(name="output", dtype="f32", shape=(1, 512)),),
+        )
+        return RemoteOnnxRunner(
+            "/models/arcface.onnx", "AUTO", "arcface", client=client
+        )
 
-    def test_onnx_provider_names(self):
-        self.assertEqual(
-            self._onnx(["CUDAExecutionProvider", "CPUExecutionProvider"]).device_name,
-            "CUDA",
-        )
-        self.assertEqual(
-            self._onnx(["TensorrtExecutionProvider"]).device_name, "TensorRT"
-        )
-        self.assertEqual(
-            self._onnx(["MIGraphXExecutionProvider"]).device_name, "MIGraphX"
-        )
-        self.assertEqual(
-            self._onnx(["OpenVINOExecutionProvider"]).device_name, "OpenVINO"
-        )
-        self.assertEqual(self._onnx(["CPUExecutionProvider"]).device_name, "CPU")
-        self.assertEqual(self._onnx(["ROCMExecutionProvider"]).device_name, "ROCM")
-        self.assertEqual(self._onnx([]).device_name, "CPU")
-
-    def test_cuda_graph_runner(self):
-        runner = CudaGraphRunner(MagicMock(), 0)
-        self.assertEqual(runner.device_name, "CUDA")
+    def test_remote_runner_reports_server_device_labels(self) -> None:
+        for label in ("CUDA", "TensorRT", "MIGraphX", "OpenVINO", "CPU"):
+            with self.subTest(device=label):
+                self.assertEqual(self._runner(label).device_name, label)
 
 
 class TestLoadRegistry(unittest.TestCase):
-    def setUp(self):
-        loaded_devices.clear()
+    def setUp(self) -> None:
+        clear_loaded_devices()
 
-    def test_get_optimized_runner_records_device(self):
-        session = MagicMock()
-        session.get_providers.return_value = ["CPUExecutionProvider"]
+    def test_get_optimized_runner_records_device(self) -> None:
+        client = MagicMock()
+        client.load_model.return_value = LoadedModel(
+            model_id=3,
+            device="CPU",
+            inputs=(TensorSpec(name="x", dtype="f32", shape=(1, 3, 112, 112)),),
+            outputs=(TensorSpec(name="y", dtype="f32", shape=(1, 512)),),
+        )
 
-        with (
-            patch.object(
-                detection_runners,
-                "get_ort_providers",
-                return_value=(["CPUExecutionProvider"], [{}]),
-            ),
-            patch.object(
-                detection_runners.ort, "InferenceSession", return_value=session
-            ),
-            patch.object(
-                detection_runners, "get_ort_session_options", return_value=None
-            ),
-        ):
-            runner = get_optimized_runner("/models/arcface.onnx", "GPU", "arcface")
+        runner = get_optimized_runner(
+            "/models/arcface.onnx", "GPU", "arcface", client=client
+        )
 
-        self.assertIsInstance(runner, ONNXModelRunner)
+        self.assertIsInstance(runner, RemoteOnnxRunner)
         self.assertEqual(loaded_devices["/models/arcface.onnx"], ("arcface", "CPU"))
-
-    def test_only_cpu_enrichment_sessions_disable_spinning(self):
-        for provider, expected in [
-            ("CPUExecutionProvider", "0"),
-            ("CUDAExecutionProvider", None),
-        ]:
-            with (
-                self.subTest(provider=provider),
-                patch.object(
-                    detection_runners,
-                    "get_ort_providers",
-                    return_value=([provider], [{"device_id": 0}]),
-                ),
-                patch.object(detection_runners.ort, "InferenceSession") as session,
-            ):
-                session.return_value.get_providers.return_value = [provider]
-
-                # paddleocr skips the CUDA graph runner, which takes no options
-                get_optimized_runner("/models/paddleocr.onnx", "GPU", "paddleocr")
-
-                options = session.call_args.kwargs["sess_options"]
-
-                try:
-                    spinning = options.get_session_config_entry(
-                        "session.intra_op.allow_spinning"
-                    )
-                except RuntimeError:
-                    spinning = None
-
-                self.assertEqual(spinning, expected)
-                self.assertEqual(
-                    options.enable_cpu_mem_arena, provider != "CPUExecutionProvider"
-                )
 
 
 class TestLoadedDeviceSnapshot(unittest.TestCase):
-    def setUp(self):
-        loaded_devices.clear()
+    def setUp(self) -> None:
+        clear_loaded_devices()
 
-    def test_record_and_snapshot_copy(self):
+    def test_record_snapshot_copy_and_clear(self) -> None:
         record_loaded_device("/m/a.onnx", "arcface", "CUDA")
 
         snapshot = snapshot_loaded_devices()
@@ -123,7 +70,10 @@ class TestLoadedDeviceSnapshot(unittest.TestCase):
         self.assertNotIn("/m/b.onnx", snapshot)
         self.assertIn("/m/b.onnx", loaded_devices)
 
-    def test_snapshot_survives_concurrent_inserts(self):
+        clear_loaded_devices()
+        self.assertEqual(snapshot_loaded_devices(), {})
+
+    def test_snapshot_survives_concurrent_inserts(self) -> None:
         stop = threading.Event()
 
         def writer() -> None:
@@ -143,233 +93,5 @@ class TestLoadedDeviceSnapshot(unittest.TestCase):
             thread.join(timeout=5)
 
 
-class TestTensorRTProvider(unittest.TestCase):
-    def _trt_options(self, env):
-        with (
-            patch.object(
-                model_util.ort,
-                "get_available_providers",
-                return_value=["TensorrtExecutionProvider", "CPUExecutionProvider"],
-            ),
-            patch.object(model_util.os, "makedirs"),
-            patch.dict(os.environ, env, clear=False),
-        ):
-            if "USE_FP16" not in env:
-                os.environ.pop("USE_FP16", None)
-            providers, options = model_util.get_ort_providers(device="Tensorrt")
-
-        return options[providers.index("TensorrtExecutionProvider")]
-
-    def test_fp16_is_disabled_by_default(self):
-        self.assertFalse(self._trt_options({})["trt_fp16_enable"])
-
-    def test_use_fp16_enables_fp16(self):
-        for value in ("true", "True", "TRUE"):
-            with self.subTest(value=value):
-                options = self._trt_options({"USE_FP16": value})
-                self.assertTrue(options["trt_fp16_enable"])
-
-    def test_use_fp16_false_keeps_fp16_disabled(self):
-        self.assertFalse(self._trt_options({"USE_FP16": "False"})["trt_fp16_enable"])
-
-
-class TestMIGraphX(unittest.TestCase):
-    """AMD's MIGraphX plugin provider, selected through its devices in the ROCm image."""
-
-    def setUp(self):
-        loaded_devices.clear()
-        self.root = tempfile.TemporaryDirectory()
-        self.addCleanup(self.root.cleanup)
-
-        for patcher in (
-            patch.object(hardware, "detect_amd_gpu", return_value=MagicMock()),
-            patch.object(detection_runners, "MODEL_CACHE_DIR", self.root.name),
-        ):
-            patcher.start()
-            self.addCleanup(patcher.stop)
-
-        self.plugin = MagicMock()
-        self.plugin.get_library_path.return_value = "/site/libmigraphx-ep.so"
-
-    def _device(self) -> MagicMock:
-        device = MagicMock()
-        device.ep_name = "MIGraphXExecutionProvider"
-        return device
-
-    def test_no_devices_outside_the_rocm_image(self):
-        with (
-            patch.dict(sys.modules, {"onnxruntime_ep_migraphx": None}),
-            patch.object(
-                detection_runners.ort, "register_execution_provider_library"
-            ) as register,
-        ):
-            self.assertEqual(detection_runners.get_migraphx_devices(), [])
-            self.assertEqual(detection_runners.get_migraphx_devices(), [])
-
-        register.assert_not_called()
-
-    def test_no_devices_without_an_amd_gpu(self):
-        with (
-            patch.dict(sys.modules, {"onnxruntime_ep_migraphx": self.plugin}),
-            patch.object(hardware, "detect_amd_gpu", return_value=None),
-            patch.object(detection_runners.ort, "get_ep_devices") as get_ep_devices,
-            patch.object(
-                detection_runners.ort, "register_execution_provider_library"
-            ) as register,
-        ):
-            self.assertEqual(detection_runners.get_migraphx_devices(), [])
-
-        get_ep_devices.assert_not_called()
-        register.assert_not_called()
-
-    def test_the_provider_is_registered_once(self):
-        device = self._device()
-        other = MagicMock()
-        other.ep_name = "CPUExecutionProvider"
-
-        with (
-            patch.dict(sys.modules, {"onnxruntime_ep_migraphx": self.plugin}),
-            patch.object(
-                detection_runners.ort,
-                "get_ep_devices",
-                side_effect=[[other], [other, device], [other, device]],
-            ),
-            patch.object(
-                detection_runners.ort, "register_execution_provider_library"
-            ) as register,
-        ):
-            self.assertEqual(detection_runners.get_migraphx_devices(), [device])
-            self.assertEqual(detection_runners.get_migraphx_devices(), [device])
-
-        register.assert_called_once_with(
-            "MIGraphXExecutionProvider", "/site/libmigraphx-ep.so"
-        )
-
-    def test_a_provider_that_will_not_load_is_skipped(self):
-        with (
-            patch.dict(sys.modules, {"onnxruntime_ep_migraphx": self.plugin}),
-            patch.object(detection_runners.ort, "get_ep_devices", return_value=[]),
-            patch.object(
-                detection_runners.ort,
-                "register_execution_provider_library",
-                side_effect=RuntimeError("libamdhip64.so.7: cannot open shared object"),
-            ),
-            self.assertLogs(detection_runners.logger, level="WARNING"),
-        ):
-            self.assertEqual(detection_runners.get_migraphx_devices(), [])
-
-    def test_the_session_runs_on_the_first_gpu(self):
-        device = self._device()
-        session = MagicMock()
-        session.get_providers.return_value = [
-            "MIGraphXExecutionProvider",
-            "CPUExecutionProvider",
-        ]
-        options = MagicMock()
-
-        with (
-            patch.object(
-                detection_runners,
-                "get_migraphx_devices",
-                return_value=[device, self._device()],
-            ),
-            patch.object(
-                detection_runners, "get_ort_session_options", return_value=options
-            ),
-            patch.object(
-                detection_runners.ort, "InferenceSession", return_value=session
-            ) as inference_session,
-        ):
-            runner = get_optimized_runner("/models/yolo.onnx", "AUTO", "yolo-generic")
-
-        cache_dir = os.path.join(self.root.name, "migraphx/ort")
-        options.add_provider_for_devices.assert_called_once_with(
-            [device], {"cache_dir": cache_dir}
-        )
-        inference_session.assert_called_once_with(
-            "/models/yolo.onnx", sess_options=options
-        )
-        self.assertTrue(os.path.isdir(cache_dir))
-        self.assertIsInstance(runner, ONNXModelRunner)
-        self.assertEqual(
-            loaded_devices["/models/yolo.onnx"], ("yolo-generic", "MIGraphX")
-        )
-
-    def test_a_model_migraphx_cannot_load_uses_the_default_providers(self):
-        session = MagicMock()
-        session.get_providers.return_value = ["CPUExecutionProvider"]
-
-        with (
-            patch.object(
-                detection_runners,
-                "get_migraphx_devices",
-                return_value=[self._device()],
-            ),
-            patch.object(
-                detection_runners,
-                "get_ort_providers",
-                return_value=(["CPUExecutionProvider"], [{}]),
-            ),
-            patch.object(
-                detection_runners.ort,
-                "InferenceSession",
-                side_effect=[RuntimeError("compile failed"), session],
-            ) as inference_session,
-            patch.object(
-                detection_runners, "get_ort_session_options", return_value=MagicMock()
-            ),
-            self.assertLogs(detection_runners.logger, level="WARNING"),
-        ):
-            runner = get_optimized_runner("/models/arcface.onnx", "AUTO", "arcface")
-
-        self.assertEqual(inference_session.call_count, 2)
-        self.assertIsInstance(runner, ONNXModelRunner)
-        self.assertEqual(loaded_devices["/models/arcface.onnx"], ("arcface", "CPU"))
-
-    def test_unsupported_models_and_cpu_models_skip_migraphx(self):
-        for model_path, device, model_type in [
-            ("/models/paddleocr.onnx", "AUTO", "paddleocr"),
-            ("/models/jina.onnx", "AUTO", "jina_v2"),
-            ("/models/arcface.onnx", "CPU", "arcface"),
-        ]:
-            session = MagicMock()
-            session.get_providers.return_value = ["CPUExecutionProvider"]
-
-            with (
-                self.subTest(model_type=model_type, device=device),
-                patch.object(
-                    detection_runners,
-                    "get_migraphx_devices",
-                    return_value=[self._device()],
-                ) as migraphx,
-                patch.object(
-                    detection_runners,
-                    "get_ort_providers",
-                    return_value=(["CPUExecutionProvider"], [{}]),
-                ),
-                patch.object(
-                    detection_runners.ort, "InferenceSession", return_value=session
-                ),
-                patch.object(
-                    detection_runners, "get_ort_session_options", return_value=None
-                ),
-            ):
-                get_optimized_runner(model_path, device, model_type)
-
-            migraphx.assert_not_called()
-            self.assertEqual(loaded_devices[model_path], (model_type, "CPU"))
-
-    def test_migraphx_is_never_requested_by_name(self):
-        with patch.object(
-            model_util.ort,
-            "get_available_providers",
-            return_value=[
-                "AzureExecutionProvider",
-                "CPUExecutionProvider",
-                "MIGraphXExecutionProvider",
-            ],
-        ):
-            providers, options = model_util.get_ort_providers()
-
-        self.assertEqual(providers, ["CPUExecutionProvider"])
-        self.assertEqual(options, [{}])
+if __name__ == "__main__":
+    unittest.main()

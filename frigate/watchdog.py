@@ -129,6 +129,7 @@ class FrigateWatchdog(threading.Thread):
                 # up when it keeps exiting
                 logger.info("Detection appears to have stopped. Exiting Frigate...")
                 restart_frigate()
+                return
 
     def run(self) -> None:
         time.sleep(10)

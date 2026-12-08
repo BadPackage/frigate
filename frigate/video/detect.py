@@ -179,9 +179,10 @@ class CameraTracker(threading.Thread):
         self._last_stats: dict[str, Any] = {}
 
     def setup(self) -> dict[str, Any]:
-        """The detector's `camera` command for this camera, less its name."""
+        """The detector's `camera` command for this camera, less its command tag."""
         return {
             "name": self.camera,
+            "runner": self.detector.name,
             "config": tracker_settings(self.config, self.model_config),
             "enabled": self.config.enabled,
             "region_grid": self.region_grid,

@@ -1,10 +1,11 @@
-"""Object detection: the detector supervisor.
+"""Object detection: the inference server and detector supervisor.
 
-Inference runs in frigate-detector, a Rust binary built on ONNX Runtime. Each
-configured device gets one detector process. Each camera is tracked by one of
-its model's detectors: motion detection, regions, inference and object
-tracking run in a thread of that process, which pushes each frame's tracked
-objects to the tracked object processor.
+Inference runs in a single frigate-detector Rust binary built on ONNX Runtime.
+The server hosts every configured (model, device) detection runner plus the
+enrichment RPC socket. Each camera is tracked by one of its model's runners:
+motion detection, regions, inference, and object tracking run in a thread of
+that process, which pushes each frame's tracked objects to the tracked object
+processor.
 """
 
 import glob
@@ -24,7 +25,7 @@ from typing import IO, TYPE_CHECKING, Any
 
 from frigate.const import CACHE_DIR, MODEL_CACHE_DIR
 from frigate.detectors.detector_config import DetectorConfig, ModelConfig
-from frigate.detectors.device import DeviceSpec, runner_names
+from frigate.detectors.device import DeviceSpec, build_detector_config, runner_names
 
 if TYPE_CHECKING:
     from frigate.config import FrigateConfig
@@ -39,6 +40,12 @@ SHM_DIR = "/dev/shm"
 # where the cameras' trackers push their tracked objects
 TRACKED_OBJECTS_ENDPOINT = f"ipc://{CACHE_DIR}/tracked_objects"
 
+# shared camera stats written by the unified inference server
+CAMERA_STATS_PATH = os.path.join(SHM_DIR, "frigate_detector_cameras.json")
+
+# Unix domain socket for enrichment model RPC hosted by frigate-detector
+ENRICHMENT_SOCKET = os.path.join(CACHE_DIR, "enrichment.sock")
+
 # the detector's stats block: when the running detection started on the
 # monotonic clock (0 when idle) and the average inference time in seconds
 STATS_FORMAT = "<dd"
@@ -52,6 +59,11 @@ RESTART_WINDOW_S = 60
 # how long a detection that looks stuck gets to finish before the detector is
 # killed and started again
 RECOVERY_TIMEOUT_S = 30
+
+
+def enrichment_socket_path() -> str:
+    """Return the path of the enrichment RPC Unix domain socket."""
+    return os.environ.get("FRIGATE_ENRICHMENT_SOCKET") or ENRICHMENT_SOCKET
 
 
 @dataclass(frozen=True)
@@ -149,13 +161,457 @@ def migraphx_library() -> str | None:
     return str(onnxruntime_ep_migraphx.get_library_path())
 
 
-class ObjectDetectProcess:
-    """Runs one frigate-detector process and restarts it when it exits.
+class InferenceServer:
+    """Supervises one frigate-detector process for all runners and enrichments.
 
-    The detector's log lines are forwarded to the frigate.detector.<name>
-    logger, and its stats are read from small files it keeps up to date. The
-    cameras it tracks are sent to it as commands on stdin, and sent again to
-    a restarted detector.
+    Every configured (model, device) detection runner plus the enrichment RPC
+    Unix domain socket live inside this single process, sharing one ONNX
+    Runtime library instance and GPU context. Per-runner handles created via
+    `create_handle` expose the `ObjectDetectProcess` interface to the rest of
+    Frigate.
+    """
+
+    def __init__(
+        self,
+        runners: list[DetectorRunner],
+        stop_event: MpEvent,
+        *,
+        detector_configs: dict[str, DetectorConfig] | None = None,
+        stats_paths: dict[str, str] | None = None,
+        camera_stats_path: str | None = None,
+        enrichment_socket: str | None = None,
+        output_endpoint: str = TRACKED_OBJECTS_ENDPOINT,
+        shm_dir: str = SHM_DIR,
+        binary: str = DETECTOR_BINARY,
+    ) -> None:
+        self.runners = list(runners)
+        self.stop_event = stop_event
+        self.camera_stats_path = camera_stats_path or os.path.join(
+            shm_dir, "frigate_detector_cameras.json"
+        )
+        self.enrichment_socket = enrichment_socket or enrichment_socket_path()
+        self.output_endpoint = output_endpoint
+        self.shm_dir = shm_dir
+        self.binary = binary
+        self.process: subprocess.Popen[str] | None = None
+        self.server_logger = logging.getLogger("frigate.detector")
+        self._stopping = False
+        self._restart_requested = False
+        self._generation = 0
+        self._killed_generation = 0
+        self._exits: deque[float] = deque(maxlen=MAX_RESTARTS)
+        self._lock = threading.Lock()
+        # latest camera commands across all runners, replayed after a restart
+        self._cameras: dict[str, dict[str, Any]] = {}
+        self._stdin_lock = threading.Lock()
+
+        self._detector_configs: dict[str, DetectorConfig] = {}
+        self._runner_stats_paths: dict[str, str] = {}
+        self._runner_stats: dict[str, mmap.mmap] = {}
+
+        for runner in self.runners:
+            det_cfg = (
+                detector_configs[runner.name]
+                if detector_configs and runner.name in detector_configs
+                else build_detector_config(runner.device, runner.model)
+            )
+            stats_path = (
+                stats_paths[runner.name]
+                if stats_paths and runner.name in stats_paths
+                else os.path.join(shm_dir, f"frigate_detector_{runner.index}")
+            )
+            # the stats file lives as long as the supervisor, so the average
+            # inference speed carries over restarts
+            with open(stats_path, "w+b") as f:
+                f.truncate(STATS_SIZE)
+                stats_mmap = mmap.mmap(f.fileno(), STATS_SIZE)
+
+            self._detector_configs[runner.name] = det_cfg
+            self._runner_stats_paths[runner.name] = stats_path
+            self._runner_stats[runner.name] = stats_mmap
+
+        self._supervisor: threading.Thread | None = None
+        self._start_supervisor()
+
+    @property
+    def pid(self) -> int | None:
+        return self.process.pid if self.process else None
+
+    @property
+    def generation(self) -> int:
+        """Monotonic counter incremented each time the server process spawns."""
+        with self._lock:
+            return self._generation
+
+    @property
+    def cameras(self) -> list[str]:
+        """All cameras tracked across every runner."""
+        with self._stdin_lock:
+            return list(self._cameras)
+
+    def cameras_for_runner(self, runner_name: str) -> list[str]:
+        """The cameras currently assigned to a specific runner."""
+        with self._stdin_lock:
+            return [
+                cam
+                for cam, cmd in self._cameras.items()
+                if cmd.get("runner") == runner_name
+            ]
+
+    def is_alive(self) -> bool:
+        """Whether the inference server is running or being restarted."""
+        return self._supervisor is not None and self._supervisor.is_alive()
+
+    def create_handle(
+        self, runner: DetectorRunner, stats_path: str | None = None
+    ) -> ObjectDetectProcess:
+        """Return an ObjectDetectProcess handle for one runner in this server.
+
+        Args:
+            runner: The configured detector runner
+            stats_path: Optional expected stats path for the runner
+
+        Returns:
+            A handle delegating lifecycle and camera tracking to this server
+        """
+        if runner.name not in self._runner_stats:
+            raise ValueError(f"Unknown detector runner: {runner.name}")
+
+        resolved_stats_path = stats_path or self._runner_stats_paths[runner.name]
+        return ObjectDetectProcess(
+            runner.name,
+            runner.model,
+            self._detector_configs[runner.name],
+            self.stop_event,
+            stats_path=resolved_stats_path,
+            camera_stats_path=self.camera_stats_path,
+            output_endpoint=self.output_endpoint,
+            shm_dir=self.shm_dir,
+            binary=self.binary,
+            server=self,
+            stats=self._runner_stats[runner.name],
+        )
+
+    def _server_config(self) -> dict[str, Any]:
+        return {
+            "runners": [
+                {
+                    "name": runner.name,
+                    "path": runner.model.path,
+                    "model_type": runner.model.model_type.value,
+                    "width": runner.model.width,
+                    "height": runner.model.height,
+                    "input_tensor": runner.model.input_tensor.value,
+                    "input_dtype": runner.model.input_dtype.value,
+                    "device": self._detector_configs[runner.name].device,
+                    "stats_path": self._runner_stats_paths[runner.name],
+                }
+                for runner in self.runners
+            ],
+            "output_endpoint": self.output_endpoint,
+            "shm_dir": self.shm_dir,
+            "cache_dir": MODEL_CACHE_DIR,
+            "camera_stats_path": self.camera_stats_path,
+            "enrichment_socket": self.enrichment_socket,
+            "tensorrt_fp16": os.environ.get("USE_FP16", "False").lower() == "true",
+            "migraphx_library": migraphx_library(),
+        }
+
+    def _reset_detection_starts(self) -> None:
+        """Clear detection_start on every runner stats block."""
+        for stats in self._runner_stats.values():
+            struct.pack_into("<d", stats, 0, 0.0)
+
+    def _send(self, command: dict[str, Any]) -> None:
+        """Send a command to the running server. Call with _stdin_lock."""
+        process = self.process
+
+        if process is None or process.stdin is None or process.poll() is not None:
+            # a restarted server receives all cameras when it starts
+            return
+
+        try:
+            process.stdin.write(json.dumps(command) + "\n")
+            process.stdin.flush()
+        except OSError, ValueError:
+            # it is exiting, which the supervisor finds out when it waits
+            pass
+
+    def track_camera(self, runner_name: str, setup: dict[str, Any]) -> None:
+        """Track a camera on a specific runner, or update how it is tracked."""
+        command = {"command": "camera", **setup, "runner": runner_name}
+
+        with self._stdin_lock:
+            self._cameras[setup["name"]] = command
+            self._send(command)
+
+    def set_region_grid(
+        self,
+        camera: str,
+        grid: list[list[dict[str, Any]]],
+        runner_name: str | None = None,
+    ) -> None:
+        """Replace the region grid of a tracked camera."""
+        with self._stdin_lock:
+            command = self._cameras.get(camera)
+
+            if command is None:
+                return
+
+            if runner_name is not None and command.get("runner") != runner_name:
+                return
+
+            command["region_grid"] = grid
+            self._send({"command": "region_grid", "name": camera, "grid": grid})
+
+    def untrack_camera(self, camera: str, runner_name: str | None = None) -> None:
+        """Stop tracking a camera."""
+        with self._stdin_lock:
+            command = self._cameras.get(camera)
+
+            if command is None:
+                return
+
+            if runner_name is not None and command.get("runner") != runner_name:
+                return
+
+            self._cameras.pop(camera, None)
+            self._send({"command": "remove_camera", "name": camera})
+
+    def camera_stats(self) -> dict[str, Any]:
+        """The server's pid and the stats of every camera it tracks."""
+        try:
+            with open(self.camera_stats_path) as f:
+                stats: dict[str, Any] = json.load(f)
+        except OSError, ValueError:
+            return {}
+
+        return stats
+
+    def _start_supervisor(self) -> None:
+        self._supervisor = threading.Thread(
+            target=self._supervise, name="inference_server", daemon=True
+        )
+        self._supervisor.start()
+
+    def _spawn(self) -> subprocess.Popen[str]:
+        # a fresh server is not detecting, whatever the last one was doing
+        self._reset_detection_starts()
+
+        env = os.environ.copy()
+        library = onnxruntime_library()
+
+        if library is not None:
+            env["ORT_DYLIB_PATH"] = library
+
+        process = subprocess.Popen(
+            [self.binary],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            bufsize=1,
+            env=env,
+        )
+        stdin: IO[str] = process.stdin  # type: ignore[assignment]
+
+        # stdin stays open: the server exits when it closes
+        try:
+            stdin.write(json.dumps(self._server_config()) + "\n")
+            stdin.flush()
+        except BrokenPipeError:
+            # it already exited, which the supervisor finds out when it waits
+            pass
+
+        logger.info("Inference server started: %s", process.pid)
+        return process
+
+    def _forward_logs(self, process: subprocess.Popen[str]) -> None:
+        """Forward the server's log lines until it exits."""
+        stdout: IO[str] = process.stdout  # type: ignore[assignment]
+
+        for line in stdout:
+            level_name, _, message = line.rstrip().partition(" ")
+            level = logging.getLevelNamesMapping().get(level_name)
+
+            if level is None:
+                self.server_logger.info("%s", line.rstrip())
+            else:
+                self.server_logger.log(level, "%s", message)
+
+    def _should_stop(self) -> bool:
+        return self._stopping or self.stop_event.is_set()
+
+    def _supervise(self) -> None:
+        while True:
+            with self._lock:
+                if self._should_stop():
+                    return
+
+                try:
+                    process = self._spawn()
+                except OSError:
+                    logger.exception("Failed to start inference server")
+                    return
+
+                self._generation += 1
+
+                with self._stdin_lock:
+                    self.process = process
+
+                    for command in self._cameras.values():
+                        self._send(command)
+
+            self._forward_logs(process)
+            code = process.wait()
+
+            for stream in (process.stdin, process.stdout):
+                try:
+                    stream.close()  # type: ignore[union-attr]
+                except OSError:
+                    pass
+
+            if self._should_stop():
+                return
+
+            with self._lock:
+                restart_requested = self._restart_requested
+                self._restart_requested = False
+
+            if restart_requested:
+                continue
+
+            now = time.monotonic()
+            self._exits.append(now)
+
+            if len(self._exits) == MAX_RESTARTS and now - self._exits[0] < (
+                RESTART_WINDOW_S
+            ):
+                logger.error(
+                    "Inference server keeps exiting (code %s), not restarting it",
+                    code,
+                )
+                return
+
+            logger.warning("Inference server exited with code %s, restarting it", code)
+            self.stop_event.wait(1)
+
+    def restart_if_generation(self, generation: int) -> bool:
+        """Restart the server once for the given generation.
+
+        If another runner already initiated a restart for this generation, this
+        is a no-op and returns False.
+
+        Args:
+            generation: The server generation observed when a stall was seen
+
+        Returns:
+            True if this call killed the process or restarted a stopped supervisor
+        """
+        with self._lock:
+            if self._should_stop():
+                return False
+
+            if self._generation != generation or self._killed_generation == generation:
+                return False
+
+            process = self.process
+            if process is not None and process.poll() is None:
+                logger.info("Detection process didn't recover, force killing")
+                self._restart_requested = True
+                self._killed_generation = generation
+                self._reset_detection_starts()
+                process.kill()
+                return True
+
+            if not self.is_alive():
+                self._killed_generation = generation
+                self._exits.clear()
+                self._start_supervisor()
+                return True
+
+            return False
+
+    def start_or_restart(self, stats: mmap.mmap | None = None) -> None:
+        """Restart the server when a runner looks stuck, unless it recovers.
+
+        The runner gets RECOVERY_TIMEOUT_S to finish the detection before the
+        shared server is killed and started again. Concurrent or sequential
+        stall reports for the same process generation only restart it once.
+        """
+        with self._lock:
+            generation = self._generation
+            process = self.process
+
+        if process is not None and process.poll() is None:
+            logger.info("Waiting for detection process to recover")
+            deadline = time.monotonic() + RECOVERY_TIMEOUT_S
+
+            while (
+                time.monotonic() < deadline
+                and process.poll() is None
+                and self.generation == generation
+                and not self._should_stop()
+            ):
+                if (
+                    stats is not None
+                    and float(struct.unpack_from(STATS_FORMAT, stats)[0]) == 0.0
+                ):
+                    logger.info("Detection process recovered before restart")
+                    return
+
+                self.stop_event.wait(0.5)
+
+            if process.poll() is None and self.generation == generation:
+                self.restart_if_generation(generation)
+                return
+
+        if not self.is_alive() and not self._should_stop():
+            self.restart_if_generation(generation)
+
+    def stop(self) -> None:
+        """Stop the shared inference server gracefully and clean up its files."""
+        with self._lock:
+            if self._stopping:
+                return
+
+            self._stopping = True
+            process = self.process
+
+        if process is not None and process.poll() is None:
+            logger.info("Waiting for detection process to exit gracefully")
+
+            try:
+                process.stdin.close()  # type: ignore[union-attr]
+                process.wait(timeout=30)
+            except OSError, subprocess.TimeoutExpired:
+                logger.info("Detection process didn't exit, force killing")
+                process.kill()
+                process.wait()
+
+        if self._supervisor is not None:
+            self._supervisor.join(timeout=5)
+
+        logger.info("Detection process has exited")
+
+        for path in (
+            *self._runner_stats_paths.values(),
+            self.camera_stats_path,
+            self.enrichment_socket,
+        ):
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+
+
+class ObjectDetectProcess:
+    """Handle for one detector runner, either shared via InferenceServer or standalone.
+
+    When `server` is provided, lifecycle supervision, process restarts, and
+    stdin commands are delegated to the shared `InferenceServer` while this
+    handle tracks its own runner's stats block and cameras. When `server` is
+    None, this class runs a standalone single-runner `frigate-detector` process.
     """
 
     def __init__(
@@ -169,17 +625,24 @@ class ObjectDetectProcess:
         output_endpoint: str = TRACKED_OBJECTS_ENDPOINT,
         shm_dir: str = SHM_DIR,
         binary: str = DETECTOR_BINARY,
-    ):
+        server: InferenceServer | None = None,
+        stats: mmap.mmap | None = None,
+    ) -> None:
         self.name = name
         self.model = model
         self.detector_config = detector_config
         self.stop_event = stop_event
         self.stats_path = stats_path
-        self.camera_stats_path = camera_stats_path or f"{stats_path}_cameras.json"
+        self._server = server
+        self.camera_stats_path = (
+            server.camera_stats_path
+            if server is not None
+            else (camera_stats_path or f"{stats_path}_cameras.json")
+        )
         self.output_endpoint = output_endpoint
         self.shm_dir = shm_dir
         self.binary = binary
-        self.detect_process: subprocess.Popen[str] | None = None
+        self._detect_process: subprocess.Popen[str] | None = None
         self.detector_logger = logging.getLogger(f"frigate.detector.{name}")
         self._stopping = False
         self._restart_requested = False
@@ -188,15 +651,30 @@ class ObjectDetectProcess:
         # the cameras' latest commands, sent again to a restarted detector
         self._cameras: dict[str, dict[str, Any]] = {}
         self._stdin_lock = threading.Lock()
-
-        # the file lives as long as the supervisor, so the average speed
-        # carries over detector restarts as it did before
-        with open(stats_path, "w+b") as f:
-            f.truncate(STATS_SIZE)
-            self._stats = mmap.mmap(f.fileno(), STATS_SIZE)
-
         self._supervisor: threading.Thread | None = None
-        self._start_supervisor()
+
+        if server is not None and stats is not None:
+            self._stats = stats
+        else:
+            # the file lives as long as the supervisor, so the average speed
+            # carries over detector restarts as it did before
+            with open(stats_path, "w+b") as f:
+                f.truncate(STATS_SIZE)
+                self._stats = mmap.mmap(f.fileno(), STATS_SIZE)
+
+        if server is None:
+            self._start_supervisor()
+
+    @property
+    def detect_process(self) -> subprocess.Popen[str] | None:
+        if self._server is not None:
+            return self._server.process
+
+        return self._detect_process
+
+    @detect_process.setter
+    def detect_process(self, value: subprocess.Popen[str] | None) -> None:
+        self._detect_process = value
 
     @property
     def detection_start(self) -> float:
@@ -214,6 +692,9 @@ class ObjectDetectProcess:
 
     def is_alive(self) -> bool:
         """Whether the detector is running or being restarted."""
+        if self._server is not None:
+            return self._server.is_alive()
+
         return self._supervisor is not None and self._supervisor.is_alive()
 
     def _detector_config(self) -> dict[str, Any]:
@@ -238,6 +719,9 @@ class ObjectDetectProcess:
     @property
     def cameras(self) -> list[str]:
         """The cameras this detector tracks."""
+        if self._server is not None:
+            return self._server.cameras_for_runner(self.name)
+
         with self._stdin_lock:
             return list(self._cameras)
 
@@ -262,6 +746,10 @@ class ObjectDetectProcess:
         Args:
             setup: The camera's name and tracking settings (see host.rs)
         """
+        if self._server is not None:
+            self._server.track_camera(self.name, setup)
+            return
+
         command = {"command": "camera", **setup}
 
         with self._stdin_lock:
@@ -270,6 +758,10 @@ class ObjectDetectProcess:
 
     def set_region_grid(self, camera: str, grid: list[list[dict[str, Any]]]) -> None:
         """Replace the region grid of a camera this detector tracks."""
+        if self._server is not None:
+            self._server.set_region_grid(camera, grid, runner_name=self.name)
+            return
+
         with self._stdin_lock:
             command = self._cameras.get(camera)
 
@@ -281,6 +773,10 @@ class ObjectDetectProcess:
 
     def untrack_camera(self, camera: str) -> None:
         """Stop tracking a camera."""
+        if self._server is not None:
+            self._server.untrack_camera(camera, runner_name=self.name)
+            return
+
         with self._stdin_lock:
             if self._cameras.pop(camera, None) is not None:
                 self._send({"command": "remove_camera", "name": camera})
@@ -292,6 +788,9 @@ class ObjectDetectProcess:
             `{"pid": ..., "cameras": {name: {...}}}`, empty before the
             detector first wrote them
         """
+        if self._server is not None:
+            return self._server.camera_stats()
+
         try:
             with open(self.camera_stats_path) as f:
                 stats: dict[str, Any] = json.load(f)
@@ -413,6 +912,10 @@ class ObjectDetectProcess:
         The detector gets RECOVERY_TIMEOUT_S to finish the detection before it
         is killed and started again.
         """
+        if self._server is not None:
+            self._server.start_or_restart(self._stats)
+            return
+
         process = self.detect_process
 
         if process is not None and process.poll() is None:
@@ -436,6 +939,10 @@ class ObjectDetectProcess:
             self._start_supervisor()
 
     def stop(self) -> None:
+        if self._server is not None:
+            self._server.stop()
+            return
+
         with self._lock:
             self._stopping = True
             process = self.detect_process
