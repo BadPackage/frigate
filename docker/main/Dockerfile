@@ -232,7 +232,11 @@ COPY docker/main/rootfs/ /
 
 # Frigate deps (ffmpeg, python, nginx, s6-overlay, etc)
 FROM slim-base AS deps
-LABEL org.opencontainers.image.source="https://github.com/blakeblackshear/frigate"
+LABEL org.opencontainers.image.source="https://github.com/BadPackage/frigate" \
+      org.opencontainers.image.url="https://github.com/BadPackage/frigate" \
+      org.opencontainers.image.authors="BadPackage" \
+      org.opencontainers.image.title="frigate" \
+      org.opencontainers.image.description="BadPackage fork of Frigate NVR with a Rust camera and detection path"
 
 ARG TARGETARCH
 ARG BASE_IMAGE
