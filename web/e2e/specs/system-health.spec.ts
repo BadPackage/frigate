@@ -1087,6 +1087,45 @@ test.describe("System — Health notices sources @medium", () => {
     ).toHaveCount(0);
   });
 
+  test("a high resolution stream is left to the detect resolution notice", async ({
+    frigateApp,
+  }) => {
+    await frigateApp.installDefaults({
+      ffprobe: {
+        backyard: [
+          {
+            return_code: 0,
+            stderr: "",
+            stdout: {
+              streams: [
+                {
+                  codec_type: "video",
+                  codec_name: "h264",
+                  width: 2560,
+                  height: 1920,
+                },
+                { codec_type: "audio", codec_name: "aac" },
+              ],
+            },
+          },
+        ],
+      },
+      stats: QUIET_STATS,
+    });
+    await frigateApp.goto("/system#health");
+
+    await frigateApp.page
+      .getByRole("button", { name: "Run stream checks" })
+      .click();
+
+    await expect(frigateApp.page.getByText(/^Checked/)).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(
+      frigateApp.page.getByText("may cause increased resource usage."),
+    ).toHaveCount(0);
+  });
+
   test("a camera on the fallback detect resolution is flagged", async ({
     frigateApp,
   }) => {
