@@ -47,6 +47,9 @@ pub struct TranscriptionConfig {
     pub device: String,
     /// Frigate's model cache, /config/model_cache; models are downloaded under it.
     pub model_dir: PathBuf,
+    /// Enrichment Unix socket path on `frigate-detector` for remote Whisper RPC.
+    #[serde(default)]
+    pub enrichment_socket: Option<PathBuf>,
     /// Set when backend is Genai.
     #[serde(default)]
     pub genai: Option<GenAiConfig>,
@@ -265,14 +268,20 @@ impl Transcription {
             return None;
         }
 
-        // GenAI runs remotely; the local models need ONNX Runtime
-        let env = match config.backend {
-            BackendKind::Genai => None,
-            _ => self
-                .runtime
+        // GenAI and remote Whisper run outside this process; local models need
+        // ONNX Runtime.
+        let needs_ort = match config.backend {
+            BackendKind::Genai => false,
+            BackendKind::Whisper => config.enrichment_socket.is_none(),
+            BackendKind::Zipformer => true,
+        };
+        let env = if needs_ort {
+            self.runtime
                 .environment()
                 .inspect_err(|e| debug!("Live transcription has no ONNX Runtime: {e}"))
-                .ok(),
+                .ok()
+        } else {
+            None
         };
 
         info!(
@@ -781,6 +790,7 @@ mod tests {
             language: auto(),
             device: cpu(),
             model_dir: PathBuf::from("/nowhere"),
+            enrichment_socket: None,
             genai: None,
         };
         let transcription = Arc::new(Transcription::with_loader(
@@ -933,6 +943,7 @@ mod tests {
         assert_eq!(config.backend, BackendKind::Genai);
         assert_eq!(config.language, "auto");
         assert_eq!(config.device, "CPU");
+        assert_eq!(config.enrichment_socket, None);
         let genai = config.genai.unwrap();
         assert_eq!(genai.timeout, 120.0);
         assert_eq!(genai.api_key, None);

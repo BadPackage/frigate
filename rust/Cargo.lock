@@ -1081,6 +1081,7 @@ checksum = "795cbfc56d419a7ce47ccbb7504dd9a5b7c484c083c356e797de08bd988d9629"
 name = "frigate-detector"
 version = "0.1.0"
 dependencies = [
+ "frigate-whisper",
  "image",
  "libc",
  "memmap2",
@@ -1100,23 +1101,34 @@ dependencies = [
  "bytes",
  "caseless",
  "ffmpeg-sys-next",
+ "frigate-whisper",
  "futures",
  "jiff",
  "libc",
  "memmap2",
  "ort",
  "rand 0.9.5",
- "realfft",
  "retina",
  "serde",
  "serde_json",
  "sha2 0.11.3",
  "str0m",
- "tokenizers",
  "tokio",
  "ureq",
  "url",
  "zmq",
+]
+
+[[package]]
+name = "frigate-whisper"
+version = "0.1.0"
+dependencies = [
+ "ort",
+ "realfft",
+ "serde",
+ "sha2 0.11.3",
+ "tokenizers",
+ "ureq",
 ]
 
 [[package]]

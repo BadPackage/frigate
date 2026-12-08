@@ -1,8 +1,8 @@
-"""Unix domain socket RPC client for enrichment ONNX inference.
+"""Unix domain socket RPC client for enrichment inference.
 
-Enrichment models (semantic search, face detection/recognition, LPR) run inside
-the single frigate-detector process so Python processes never load
-libonnxruntime.so or create a second GPU context.
+Enrichment models (semantic search, face detection/recognition, LPR, Whisper
+audio transcription) run inside the single frigate-detector process so Python
+processes never load libonnxruntime.so or create a second GPU context.
 
 Wire framing for every request and response:
     [header_len: u32 LE][header_json: UTF-8][raw LE contiguous tensor bytes...]
@@ -103,6 +103,16 @@ class FaceConfigResult:
     detector_device: str
     embedder_model_id: int
     embedder_device: str
+
+
+@dataclass(frozen=True)
+class WhisperResult:
+    """Transcription result returned by the server for a WAV audio clip."""
+
+    text: str
+    language: str
+    device: str
+    model_size: str
 
 
 def enrichment_socket_path() -> str:
@@ -649,6 +659,41 @@ class EnrichmentClient:
     def face_clear_gallery(self) -> None:
         """Clear cached face gallery centroids so the next query triggers a rebuild."""
         self._rpc({"op": "face_clear_gallery"}, retry_on_stale=True)
+
+    def whisper_transcribe_wav(
+        self,
+        wav_bytes: bytes | bytearray | memoryview,
+        *,
+        language: str | None = None,
+        device: str = "CPU",
+        model_size: str = "small",
+        model_dir: str | None = None,
+    ) -> WhisperResult:
+        """Transcribe a WAV audio clip using Whisper in frigate-detector."""
+        view = memoryview(wav_bytes).cast("B")
+        header: dict[str, Any] = {
+            "op": "whisper_transcribe_wav",
+            "device": device,
+            "model_size": model_size,
+            "wav_bytes": len(view),
+        }
+        if language is not None:
+            header["language"] = language
+        if model_dir is not None:
+            header["model_dir"] = model_dir
+
+        resp, _ = self._rpc(
+            header,
+            payloads=[view],
+            timeout=self.load_timeout,
+            retry_on_stale=True,
+        )
+        return WhisperResult(
+            text=str(resp.get("text") or ""),
+            language=str(resp.get("language") or ""),
+            device=str(resp.get("device") or ""),
+            model_size=str(resp.get("model_size") or model_size),
+        )
 
 
 _default_client: EnrichmentClient | None = None

@@ -14,3 +14,4 @@ pub mod semantic;
 pub mod shm;
 pub mod track;
 pub mod transform;
+pub mod whisper;

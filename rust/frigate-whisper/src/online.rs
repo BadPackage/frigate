@@ -3,7 +3,7 @@
 //! transcription of the whole audio buffer gives each time a chunk arrives.
 //! A word is committed once two transcriptions in a row agree on it.
 
-use super::asr::Segment;
+use crate::asr::Segment;
 
 /// (start, end, text)
 pub type Word = (f64, f64, String);

@@ -1,10 +1,7 @@
 """Handle post-processing for audio transcription."""
 
 import logging
-import os
 import threading
-import time
-from pathlib import Path
 from typing import Any
 
 from peewee import DoesNotExist
@@ -13,12 +10,16 @@ from frigate.comms.inter_process import InterProcessRequestor
 from frigate.config import FrigateConfig
 from frigate.config.classification import AudioTranscriptionModelEnum
 from frigate.const import (
-    CACHE_DIR,
     MODEL_CACHE_DIR,
     UPDATE_AUDIO_TRANSCRIPTION_STATE,
     UPDATE_EVENT_DESCRIPTION,
 )
 from frigate.data_processing.types import PostProcessDataEnum
+from frigate.detectors.enrichment_client import (
+    EnrichmentClient,
+    EnrichmentError,
+    get_enrichment_client,
+)
 from frigate.embeddings.embeddings import Embeddings
 from frigate.genai.manager import GenAIClientManager
 from frigate.types import TrackedObjectUpdateTypesEnum
@@ -42,12 +43,14 @@ class AudioTranscriptionPostProcessor(PostProcessorApi):
         embeddings: Embeddings,
         metrics: DataProcessorMetrics,
         genai_manager: GenAIClientManager | None = None,
+        client: EnrichmentClient | None = None,
     ):
         super().__init__(config, metrics, None)
         self.config = config
         self.requestor = requestor
         self.embeddings = embeddings
         self.genai_manager = genai_manager
+        self._client: EnrichmentClient | None = client
         self.recognizer = None
         self.transcription_lock = threading.Lock()
         self.transcription_thread: threading.Thread | None = None
@@ -56,35 +59,11 @@ class AudioTranscriptionPostProcessor(PostProcessorApi):
             config.audio_transcription.model, AudioTranscriptionModelEnum
         )
 
-        if self._use_genai:
-            # never build the local recognizer on the GenAI path; WhisperModel
-            # downloads several hundred MB on first use
-            return
-
-        # faster-whisper handles model downloading automatically
-        self.model_path = os.path.join(MODEL_CACHE_DIR, "whisper")
-        os.makedirs(self.model_path, exist_ok=True)
-
-        self.__build_recognizer()
-
-    def __build_recognizer(self) -> None:
-        try:
-            # Import dynamically to avoid crashes on systems without AVX support
-            from faster_whisper import WhisperModel
-
-            self.recognizer = WhisperModel(
-                model_size_or_path="small",
-                device="cuda"
-                if self.config.audio_transcription.device == "GPU"
-                else "cpu",
-                download_root=self.model_path,
-                local_files_only=False,  # Allow downloading if not cached
-                compute_type="int8",
-            )
-            logger.debug("Audio transcription (recordings) initialized")
-        except Exception as e:
-            logger.error(f"Failed to initialize recordings audio transcription: {e}")
-            self.recognizer = None
+    def _enrichment_client(self) -> EnrichmentClient:
+        """Lazily obtain the shared frigate-detector enrichment RPC client."""
+        if self._client is None:
+            self._client = get_enrichment_client()
+        return self._client
 
     def process_data(
         self, data: dict[str, Any], data_type: PostProcessDataEnum
@@ -189,41 +168,50 @@ class AudioTranscriptionPostProcessor(PostProcessorApi):
         return clean_transcript(text) or None
 
     def __transcribe_audio_whisper(self, audio_data: bytes) -> str | None:
-        """Transcribe WAV audio data using faster-whisper."""
-        if not self.recognizer:
-            logger.debug("Recognizer not initialized")
-            return None
-
-        # Save audio data to a temporary wav (faster-whisper expects a file)
-        temp_wav = os.path.join(CACHE_DIR, f"temp_audio_{int(time.time())}.wav")  # type: ignore[unreachable]
+        """Transcribe WAV audio data using Whisper via frigate-detector."""
+        language = resolve_language(self.config.audio_transcription.language)
+        device = self.config.audio_transcription.device.value
+        client = self._enrichment_client()
 
         try:
-            with open(temp_wav, "wb") as f:
-                f.write(audio_data)
-
-            segments, info = self.recognizer.transcribe(
-                temp_wav,
-                language=resolve_language(self.config.audio_transcription.language),
-                beam_size=5,
+            result = client.whisper_transcribe_wav(
+                audio_data,
+                language=language,
+                device=device,
+                model_size="small",
+                model_dir=MODEL_CACHE_DIR,
             )
-
-            # Combine all segment texts
-            text = " ".join(segment.text.strip() for segment in segments)
-            if not text:
+        except (OSError, EOFError) as err:
+            logger.warning(
+                "Whisper transcription connection interrupted (%s), retrying",
+                err,
+            )
+            try:
+                result = client.whisper_transcribe_wav(
+                    audio_data,
+                    language=language,
+                    device=device,
+                    model_size="small",
+                    model_dir=MODEL_CACHE_DIR,
+                )
+            except (EnrichmentError, OSError, EOFError) as retry_err:
+                logger.error("Error transcribing audio: %s", retry_err)
                 return None
-
-            logger.debug(
-                "Detected language '%s' with probability %f",
-                info.language,
-                info.language_probability,
-            )
-
-            return text
-        except Exception as e:
-            logger.error(f"Error transcribing audio: {e}")
+        except EnrichmentError as err:
+            logger.error("Error transcribing audio: %s", err)
             return None
-        finally:
-            Path(temp_wav).unlink(missing_ok=True)
+
+        text = clean_transcript(result.text)
+        if not text:
+            return None
+
+        logger.debug(
+            "Detected language '%s' using Whisper %s on %s",
+            result.language,
+            result.model_size,
+            result.device,
+        )
+        return text
 
     def _transcription_wrapper(self, event: dict[str, Any]) -> None:
         """Wrapper to run transcription and reset running flag when done."""

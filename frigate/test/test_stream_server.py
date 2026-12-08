@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 import requests
 
 from frigate.config import FrigateConfig
+from frigate.detectors.enrichment_client import enrichment_socket_path
 from frigate.video.stream_server import (
     camera_server_config,
     configured_streams,
@@ -232,6 +233,16 @@ class TestLiveTranscriptionConfig(unittest.TestCase):
         assert large is not None
         assert large["backend"] == "whisper"
         assert large["device"] == "GPU"
+        assert large["enrichment_socket"] == enrichment_socket_path()
+
+        with patch.dict(
+            os.environ, {"FRIGATE_ENRICHMENT_SOCKET": "/tmp/custom-enrichment.sock"}
+        ):
+            large_custom = transcription_server_config(
+                self.config({"enabled": True, "model_size": "large", "device": "CPU"})
+            )
+            assert large_custom is not None
+            assert large_custom["enrichment_socket"] == "/tmp/custom-enrichment.sock"
 
     def test_a_genai_provider_is_sent_with_its_settings(self):
         settings = transcription_server_config(
@@ -252,6 +263,7 @@ class TestLiveTranscriptionConfig(unittest.TestCase):
 
         assert settings is not None
         assert settings["backend"] == "genai"
+        assert "enrichment_socket" not in settings
         assert settings["genai"] == {
             "provider": "openai",
             "base_url": "https://example.com/v1",

@@ -427,6 +427,67 @@ pub fn load_enrichment_session(
     Err(format!("failed to load {}: {last_error}", path.display()))
 }
 
+/// Loads a Whisper ONNX encoder or decoder session on either CUDA (serialized
+/// behind `GPU_SESSION_LOCK`, with `kSameAsRequested` arena strategy and
+/// unified stream, without CUDA graphs) or CPU (`with_arena_allocator(false)`,
+/// no intra-op spinning, bounded threads).
+pub fn load_whisper_session(
+    env: &Environment,
+    path: &Path,
+    use_cuda: bool,
+    threads: usize,
+) -> Result<Session, String> {
+    if !path.is_file() {
+        return Err(format!("model file not found: {}", path.display()));
+    }
+
+    let fail = |e: ort::Error| format!("failed to load {}: {e}", path.display());
+
+    if use_cuda {
+        let _gpu_guard = GPU_SESSION_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        let mut builder = Session::builder(env)
+            .map_err(fail)?
+            .with_optimization_level(GraphOptimizationLevel::Level3)
+            .map_err(|e| e.to_string())?;
+        cuda(0).register(&mut builder).map_err(|e| e.to_string())?;
+        return builder.commit_from_file(path).map_err(fail);
+    }
+
+    let cpu_devices: Vec<_> = env
+        .devices()
+        .filter(|d| d.ep().is_ok_and(|ep| ep == CPU_EP))
+        .collect();
+    let mut builder = Session::builder(env)
+        .map_err(fail)?
+        .with_optimization_level(GraphOptimizationLevel::Level3)
+        .map_err(|e| e.to_string())?
+        .with_intra_threads(threads.clamp(1, 4))
+        .map_err(|e| e.to_string())?
+        .with_inter_threads(1)
+        .map_err(|e| e.to_string())?
+        .with_intra_op_spinning(false)
+        .map_err(|e| e.to_string())?
+        .with_memory_pattern(true)
+        .map_err(|e| e.to_string())?;
+
+    if !cpu_devices.is_empty() {
+        builder = builder
+            .with_devices(cpu_devices, None)
+            .map_err(|e| e.to_string())?;
+    } else {
+        builder = builder
+            .with_auto_device(AutoDevicePolicy::PreferCPU)
+            .map_err(|e| e.to_string())?;
+    }
+
+    ep::CPU::default()
+        .with_arena_allocator(false)
+        .register(&mut builder)
+        .map_err(|e| e.to_string())?;
+
+    builder.commit_from_file(path).map_err(fail)
+}
+
 pub struct Engine {
     session: Session,
     input_name: String,

@@ -34,6 +34,10 @@ use crate::face::{
     FaceProcessShmParams, FaceProcessShmResult,
 };
 use crate::semantic::{SemanticEngine, SemanticKind, SemanticLoadResult};
+use crate::whisper::{
+    WhisperBackend, WhisperEngine, WhisperSegmentsRequest, WhisperSegmentsResult,
+    WhisperWavRequest, WhisperWavResult,
+};
 
 /// Maximum JSON header size accepted on the enrichment RPC socket (16 MiB).
 pub const MAX_HEADER_BYTES: usize = 16 * 1024 * 1024;
@@ -253,6 +257,30 @@ enum Request {
         threshold: f32,
     },
     FaceClearGallery,
+    WhisperTranscribeWav {
+        #[serde(default)]
+        language: Option<String>,
+        #[serde(default)]
+        device: Option<String>,
+        #[serde(default)]
+        model_size: Option<String>,
+        #[serde(default)]
+        model_dir: Option<PathBuf>,
+        wav_bytes: usize,
+    },
+    WhisperTranscribeSegments {
+        #[serde(default)]
+        prompt: Option<String>,
+        #[serde(default)]
+        language: Option<String>,
+        #[serde(default)]
+        device: Option<String>,
+        #[serde(default)]
+        model_size: Option<String>,
+        #[serde(default)]
+        model_dir: Option<PathBuf>,
+        audio_bytes: usize,
+    },
 }
 
 #[derive(Debug, Serialize)]
@@ -304,6 +332,16 @@ enum ResponseHeader {
         ok: bool,
         #[serde(flatten)]
         result: FaceDetectCropResult,
+    },
+    WhisperTranscribeWav {
+        ok: bool,
+        #[serde(flatten)]
+        result: WhisperWavResult,
+    },
+    WhisperTranscribeSegments {
+        ok: bool,
+        #[serde(flatten)]
+        result: WhisperSegmentsResult,
     },
 }
 
@@ -748,6 +786,16 @@ pub trait EnrichmentHandler: Send + Sync + 'static {
     fn face_reprocess(&self, image_path: &Path, threshold: f32) -> Result<FaceMatchResult, String>;
 
     fn face_clear_gallery(&self) -> Result<(), String>;
+
+    fn whisper_transcribe_wav(
+        &self,
+        req: WhisperWavRequest<'_>,
+    ) -> Result<WhisperWavResult, String>;
+
+    fn whisper_transcribe_segments(
+        &self,
+        req: WhisperSegmentsRequest<'_>,
+    ) -> Result<WhisperSegmentsResult, String>;
 }
 
 type ModelKey = (PathBuf, String, String);
@@ -1129,6 +1177,7 @@ struct EnrichmentService<S, B> {
     store: Arc<SessionStore<S, B>>,
     semantic: SemanticEngine,
     face: FaceEngine,
+    whisper: Arc<dyn WhisperBackend>,
 }
 
 impl<S, B> EnrichmentService<S, B>
@@ -1136,7 +1185,7 @@ where
     S: Send + 'static,
     B: SessionBackend<S>,
 {
-    fn new(backend: B, shm_dir: PathBuf) -> Self {
+    fn with_whisper(backend: B, shm_dir: PathBuf, whisper: Arc<dyn WhisperBackend>) -> Self {
         let store = Arc::new(SessionStore::new(backend));
         let runner: Arc<dyn ModelRunner> = store.clone();
         let semantic = SemanticEngine::new(runner.clone());
@@ -1145,6 +1194,7 @@ where
             store,
             semantic,
             face,
+            whisper,
         }
     }
 }
@@ -1252,6 +1302,20 @@ where
         self.face.clear_gallery();
         Ok(())
     }
+
+    fn whisper_transcribe_wav(
+        &self,
+        req: WhisperWavRequest<'_>,
+    ) -> Result<WhisperWavResult, String> {
+        self.whisper.transcribe_wav(req)
+    }
+
+    fn whisper_transcribe_segments(
+        &self,
+        req: WhisperSegmentsRequest<'_>,
+    ) -> Result<WhisperSegmentsResult, String> {
+        self.whisper.transcribe_segments(req)
+    }
 }
 
 fn default_shm_dir() -> PathBuf {
@@ -1273,8 +1337,12 @@ impl EnrichmentRegistry {
     }
 
     pub fn with_shm_dir(env: Environment, options: ProviderOptions, shm_dir: PathBuf) -> Self {
+        let whisper: Arc<dyn WhisperBackend> = Arc::new(WhisperEngine::new(
+            Arc::new(env.clone()),
+            options.cache_dir.clone(),
+        ));
         Self {
-            service: EnrichmentService::new(OrtBackend { env, options }, shm_dir),
+            service: EnrichmentService::with_whisper(OrtBackend { env, options }, shm_dir, whisper),
         }
     }
 }
@@ -1375,6 +1443,20 @@ impl EnrichmentHandler for EnrichmentRegistry {
 
     fn face_clear_gallery(&self) -> Result<(), String> {
         self.service.face_clear_gallery()
+    }
+
+    fn whisper_transcribe_wav(
+        &self,
+        req: WhisperWavRequest<'_>,
+    ) -> Result<WhisperWavResult, String> {
+        self.service.whisper_transcribe_wav(req)
+    }
+
+    fn whisper_transcribe_segments(
+        &self,
+        req: WhisperSegmentsRequest<'_>,
+    ) -> Result<WhisperSegmentsResult, String> {
+        self.service.whisper_transcribe_segments(req)
     }
 }
 
@@ -1701,6 +1783,136 @@ fn serve_connection(mut stream: UnixStream, handler: Arc<dyn EnrichmentHandler>)
                     Vec::new(),
                 ),
             },
+            Request::WhisperTranscribeWav {
+                language,
+                device,
+                model_size,
+                model_dir,
+                wav_bytes,
+            } => {
+                if wav_bytes > MAX_PAYLOAD_BYTES {
+                    let _ = send_error(
+                        &mut stream,
+                        format!(
+                            "WAV payload size {wav_bytes} exceeds maximum of {MAX_PAYLOAD_BYTES} bytes"
+                        ),
+                    );
+                    break;
+                }
+
+                let mut payload = vec![0u8; wav_bytes];
+                if wav_bytes > 0 && read_exact_retry(&mut stream, &mut payload).is_err() {
+                    break;
+                }
+
+                if payload.len() != wav_bytes {
+                    let _ = send_error(
+                        &mut stream,
+                        format!(
+                            "WAV payload size mismatch: got {} bytes, expected {wav_bytes}",
+                            payload.len()
+                        ),
+                    );
+                    break;
+                }
+
+                let device = device
+                    .filter(|d| !d.is_empty())
+                    .unwrap_or_else(|| "CPU".to_string());
+                let model_size = model_size
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| "small".to_string());
+
+                match handler.whisper_transcribe_wav(WhisperWavRequest {
+                    wav: &payload,
+                    language: language.as_deref(),
+                    device: &device,
+                    model_size: &model_size,
+                    model_dir: model_dir.as_deref(),
+                }) {
+                    Ok(result) => (
+                        ResponseHeader::WhisperTranscribeWav { ok: true, result },
+                        Vec::new(),
+                    ),
+                    Err(e) => (
+                        ResponseHeader::Error {
+                            ok: false,
+                            error: e,
+                        },
+                        Vec::new(),
+                    ),
+                }
+            }
+            Request::WhisperTranscribeSegments {
+                prompt,
+                language,
+                device,
+                model_size,
+                model_dir,
+                audio_bytes,
+            } => {
+                if audio_bytes > MAX_PAYLOAD_BYTES {
+                    let _ = send_error(
+                        &mut stream,
+                        format!(
+                            "audio payload size {audio_bytes} exceeds maximum of {MAX_PAYLOAD_BYTES} bytes"
+                        ),
+                    );
+                    break;
+                }
+
+                let mut payload = vec![0u8; audio_bytes];
+                if audio_bytes > 0 && read_exact_retry(&mut stream, &mut payload).is_err() {
+                    break;
+                }
+
+                if payload.len() != audio_bytes || !audio_bytes.is_multiple_of(4) {
+                    (
+                        ResponseHeader::Error {
+                            ok: false,
+                            error: format!(
+                                "invalid audio payload size {audio_bytes}: must be a multiple of 4 bytes"
+                            ),
+                        },
+                        Vec::new(),
+                    )
+                } else {
+                    let audio: Vec<f32> = payload
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .map(|b| f32::from_le_bytes(*b))
+                        .collect();
+                    let prompt = prompt.unwrap_or_default();
+                    let device = device
+                        .filter(|d| !d.is_empty())
+                        .unwrap_or_else(|| "CPU".to_string());
+                    let model_size = model_size
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or_else(|| "auto".to_string());
+
+                    match handler.whisper_transcribe_segments(WhisperSegmentsRequest {
+                        audio: &audio,
+                        prompt: &prompt,
+                        language: language.as_deref(),
+                        device: &device,
+                        model_size: &model_size,
+                        model_dir: model_dir.as_deref(),
+                    }) {
+                        Ok(result) => (
+                            ResponseHeader::WhisperTranscribeSegments { ok: true, result },
+                            Vec::new(),
+                        ),
+                        Err(e) => (
+                            ResponseHeader::Error {
+                                ok: false,
+                                error: e,
+                            },
+                            Vec::new(),
+                        ),
+                    }
+                }
+            }
         };
 
         if !send_header(&mut stream, &response, &response_payload) {
@@ -1857,6 +2069,73 @@ mod tests {
         }
 
         (resp_header, resp_payload)
+    }
+
+    struct MockWhisperBackend;
+
+    impl WhisperBackend for MockWhisperBackend {
+        fn transcribe_wav(&self, req: WhisperWavRequest<'_>) -> Result<WhisperWavResult, String> {
+            let samples = frigate_whisper::decode_wav_pcm16(req.wav)?;
+            let use_cuda =
+                req.device.eq_ignore_ascii_case("GPU") || req.device.eq_ignore_ascii_case("CUDA");
+            let size = crate::whisper::resolve_model_size(req.model_size, use_cuda)?;
+            let language = match req.language {
+                Some(code) if !code.is_empty() && !code.eq_ignore_ascii_case("auto") => {
+                    code.to_string()
+                }
+                _ => "en".to_string(),
+            };
+            let dir_suffix = req
+                .model_dir
+                .map(|p| format!(" dir={}", p.display()))
+                .unwrap_or_default();
+            Ok(WhisperWavResult {
+                text: format!("wav {} samples{dir_suffix}", samples.len()),
+                language,
+                device: crate::whisper::device_label(use_cuda).to_string(),
+                model_size: size.as_str().to_string(),
+            })
+        }
+
+        fn transcribe_segments(
+            &self,
+            req: WhisperSegmentsRequest<'_>,
+        ) -> Result<WhisperSegmentsResult, String> {
+            let use_cuda =
+                req.device.eq_ignore_ascii_case("GPU") || req.device.eq_ignore_ascii_case("CUDA");
+            let size = crate::whisper::resolve_model_size(req.model_size, use_cuda)?;
+            let language = match req.language {
+                Some(code) if !code.is_empty() && !code.eq_ignore_ascii_case("auto") => {
+                    code.to_string()
+                }
+                _ => "en".to_string(),
+            };
+            let word = if req.prompt.is_empty() {
+                format!(" samples={}", req.audio.len())
+            } else {
+                format!(" {}:{}", req.prompt, req.audio.len())
+            };
+            Ok(WhisperSegmentsResult {
+                language,
+                device: crate::whisper::device_label(use_cuda).to_string(),
+                model_size: size.as_str().to_string(),
+                segments: vec![frigate_whisper::Segment {
+                    end: 1.5,
+                    no_speech_prob: 0.05,
+                    words: vec![(0.25, 1.5, word)],
+                }],
+            })
+        }
+    }
+
+    impl<S, B> EnrichmentService<S, B>
+    where
+        S: Send + 'static,
+        B: SessionBackend<S>,
+    {
+        fn new(backend: B, shm_dir: PathBuf) -> Self {
+            Self::with_whisper(backend, shm_dir, Arc::new(MockWhisperBackend))
+        }
     }
 
     struct MockSession {
@@ -2666,6 +2945,155 @@ mod tests {
 
         let (clear_resp, _) = rpc_call(&mut client, &json!({"op": "face_clear_gallery"}), &[]);
         assert_eq!(clear_resp, json!({"ok": true}));
+
+        drop(client);
+        server.shutdown();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn whisper_rpc_round_trip_and_validation() {
+        let (dir, sock) = temp_socket("whisper-ops");
+        let handler = Arc::new(EnrichmentService::with_whisper(
+            MockBackend::new(),
+            dir.clone(),
+            Arc::new(MockWhisperBackend),
+        ));
+        let mut server = EnrichmentServer::start(sock.clone(), handler).unwrap();
+        let mut client = UnixStream::connect(&sock).unwrap();
+
+        // Build a valid 16 kHz mono PCM16 WAV with 4 samples.
+        let samples = [0i16, 16384, -16384, 8192];
+        let mut wav = Vec::new();
+        let data_len = (samples.len() * 2) as u32;
+        wav.extend_from_slice(b"RIFF");
+        wav.extend_from_slice(&(36 + data_len).to_le_bytes());
+        wav.extend_from_slice(b"WAVE");
+        wav.extend_from_slice(b"fmt ");
+        wav.extend_from_slice(&16u32.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes());
+        wav.extend_from_slice(&16000u32.to_le_bytes());
+        wav.extend_from_slice(&32000u32.to_le_bytes());
+        wav.extend_from_slice(&2u16.to_le_bytes());
+        wav.extend_from_slice(&16u16.to_le_bytes());
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&data_len.to_le_bytes());
+        for s in samples {
+            wav.extend_from_slice(&s.to_le_bytes());
+        }
+
+        // whisper_transcribe_wav with defaults (device="CPU", model_size="small").
+        let (resp, payload) = rpc_call(
+            &mut client,
+            &json!({
+                "op": "whisper_transcribe_wav",
+                "wav_bytes": wav.len()
+            }),
+            &wav,
+        );
+        assert!(payload.is_empty());
+        assert_eq!(resp["ok"], true);
+        assert_eq!(resp["text"], "wav 4 samples");
+        assert_eq!(resp["language"], "en");
+        assert_eq!(resp["device"], "CPU");
+        assert_eq!(resp["model_size"], "small");
+
+        // whisper_transcribe_wav with explicit language, GPU, model_size, model_dir.
+        let (resp, _) = rpc_call(
+            &mut client,
+            &json!({
+                "op": "whisper_transcribe_wav",
+                "language": "fr",
+                "device": "GPU",
+                "model_size": "tiny",
+                "model_dir": "/custom/cache",
+                "wav_bytes": wav.len()
+            }),
+            &wav,
+        );
+        assert_eq!(resp["ok"], true);
+        assert_eq!(resp["text"], "wav 4 samples dir=/custom/cache");
+        assert_eq!(resp["language"], "fr");
+        assert_eq!(resp["device"], "CUDA");
+        assert_eq!(resp["model_size"], "tiny");
+
+        // Invalid WAV returns error without breaking the connection.
+        let bad_wav = b"not a wav file";
+        let (resp, _) = rpc_call(
+            &mut client,
+            &json!({
+                "op": "whisper_transcribe_wav",
+                "wav_bytes": bad_wav.len()
+            }),
+            bad_wav,
+        );
+        assert_eq!(resp["ok"], false);
+        assert!(resp["error"].as_str().unwrap().contains("invalid WAV"));
+
+        // whisper_transcribe_segments with defaults (device="CPU", model_size="auto" -> "tiny").
+        let audio_samples = [0.25f32, -0.5, 0.75];
+        let mut audio_bytes = Vec::with_capacity(audio_samples.len() * 4);
+        for s in audio_samples {
+            audio_bytes.extend_from_slice(&s.to_le_bytes());
+        }
+        let (resp, payload) = rpc_call(
+            &mut client,
+            &json!({
+                "op": "whisper_transcribe_segments",
+                "audio_bytes": audio_bytes.len()
+            }),
+            &audio_bytes,
+        );
+        assert!(payload.is_empty());
+        assert_eq!(resp["ok"], true);
+        assert_eq!(resp["language"], "en");
+        assert_eq!(resp["device"], "CPU");
+        assert_eq!(resp["model_size"], "tiny");
+        assert_eq!(
+            resp["segments"],
+            json!([{
+                "end": 1.5,
+                "no_speech_prob": 0.05,
+                "words": [[0.25, 1.5, " samples=3"]]
+            }])
+        );
+
+        // whisper_transcribe_segments with prompt, GPU, auto -> small, explicit language.
+        let (resp, _) = rpc_call(
+            &mut client,
+            &json!({
+                "op": "whisper_transcribe_segments",
+                "prompt": "prev",
+                "language": "de",
+                "device": "GPU",
+                "model_size": "auto",
+                "audio_bytes": audio_bytes.len()
+            }),
+            &audio_bytes,
+        );
+        assert_eq!(resp["ok"], true);
+        assert_eq!(resp["language"], "de");
+        assert_eq!(resp["device"], "CUDA");
+        assert_eq!(resp["model_size"], "small");
+        assert_eq!(resp["segments"][0]["words"][0][2], " prev:3");
+
+        // Bad audio_bytes length (not a multiple of 4) returns error and keeps socket in sync.
+        let odd_audio = [1u8, 2, 3, 4, 5];
+        let (resp, _) = rpc_call(
+            &mut client,
+            &json!({
+                "op": "whisper_transcribe_segments",
+                "audio_bytes": odd_audio.len()
+            }),
+            &odd_audio,
+        );
+        assert_eq!(resp["ok"], false);
+        assert!(resp["error"].as_str().unwrap().contains("multiple of 4"));
+
+        // Connection stays synchronized for subsequent calls.
+        let (resp, _) = rpc_call(&mut client, &json!({"op": "ping"}), &[]);
+        assert_eq!(resp, json!({"ok": true}));
 
         drop(client);
         server.shutdown();

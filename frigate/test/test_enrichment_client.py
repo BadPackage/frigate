@@ -26,6 +26,7 @@ from frigate.detectors.enrichment_client import (
     _WIRE_TO_DTYPE,
     EnrichmentClient,
     EnrichmentError,
+    WhisperResult,
     _encode_inputs,
     _recv_exact,
 )
@@ -69,8 +70,11 @@ class MockEnrichmentServer:
         self.face_detect_crop_calls: list[tuple[bytes, float]] = []
         self.face_reprocess_calls: list[tuple[str, float]] = []
         self.face_clear_calls: int = 0
+        self.whisper_calls: list[tuple[dict[str, Any], bytes]] = []
+        self.whisper_text: str = "hello world"
         self.fail_load_error: str | None = None
         self.fail_run_error: str | None = None
+        self.fail_whisper_error: str | None = None
 
         self._stop = threading.Event()
         self._listener: socket.socket | None = None
@@ -169,6 +173,8 @@ class MockEnrichmentServer:
                     self._handle_face_reprocess(conn, header)
                 elif op == "face_clear_gallery":
                     self._handle_face_clear_gallery(conn)
+                elif op == "whisper_transcribe_wav":
+                    self._handle_whisper_transcribe_wav(conn, header)
                 else:
                     self._send_response(
                         conn, {"ok": False, "error": f"unknown op: {op}"}
@@ -499,6 +505,30 @@ class MockEnrichmentServer:
         with self._lock:
             self.face_clear_calls += 1
         self._send_response(conn, {"ok": True})
+
+    def _handle_whisper_transcribe_wav(
+        self, conn: socket.socket, header: dict[str, Any]
+    ) -> None:
+        wav_len = int(header.get("wav_bytes") or 0)
+        wav_payload = bytes(_recv_exact(conn, wav_len)) if wav_len > 0 else b""
+        with self._lock:
+            self.whisper_calls.append((dict(header), wav_payload))
+            error = self.fail_whisper_error
+            text = self.whisper_text
+            device = self.device
+        if error:
+            self._send_response(conn, {"ok": False, "error": error})
+            return
+        self._send_response(
+            conn,
+            {
+                "ok": True,
+                "text": text,
+                "language": header.get("language") or "en",
+                "device": device,
+                "model_size": header.get("model_size", "small"),
+            },
+        )
 
     def clear_models(self) -> None:
         with self._lock:
@@ -912,6 +942,95 @@ class TestEnrichmentClient(unittest.TestCase):
 
         client.face_clear_gallery()
         self.assertEqual(server.face_clear_calls, 1)
+
+    def test_whisper_transcribe_wav_round_trip(self) -> None:
+        server = self._start_server(device="CUDA")
+        server.whisper_text = "delivery at the front door"
+        client = self._client()
+
+        wav_payload = b"RIFF\x24\x00\x00\x00WAVEfmt " + bytes(range(64))
+        result = client.whisper_transcribe_wav(
+            wav_payload,
+            language="en",
+            device="GPU",
+            model_size="small",
+            model_dir="/config/model_cache",
+        )
+
+        self.assertEqual(
+            result,
+            WhisperResult(
+                text="delivery at the front door",
+                language="en",
+                device="CUDA",
+                model_size="small",
+            ),
+        )
+        self.assertEqual(len(server.whisper_calls), 1)
+        req_header, received_wav = server.whisper_calls[0]
+        self.assertEqual(
+            req_header,
+            {
+                "op": "whisper_transcribe_wav",
+                "language": "en",
+                "device": "GPU",
+                "model_size": "small",
+                "model_dir": "/config/model_cache",
+                "wav_bytes": len(wav_payload),
+            },
+        )
+        self.assertEqual(received_wav, wav_payload)
+
+        # Optional language and model_dir are omitted when None, and bytearray works
+        auto_wav = bytearray(b"RIFF....WAVEdata")
+        auto_result = client.whisper_transcribe_wav(
+            auto_wav,
+            language=None,
+            device="CPU",
+            model_size="tiny",
+            model_dir=None,
+        )
+        self.assertEqual(auto_result.model_size, "tiny")
+        self.assertEqual(auto_result.language, "en")
+        auto_header, auto_received = server.whisper_calls[1]
+        self.assertNotIn("language", auto_header)
+        self.assertNotIn("model_dir", auto_header)
+        self.assertEqual(auto_header["wav_bytes"], len(auto_wav))
+        self.assertEqual(auto_received, bytes(auto_wav))
+
+        server.fail_whisper_error = "invalid wav header"
+        with self.assertRaisesRegex(EnrichmentError, "invalid wav header"):
+            client.whisper_transcribe_wav(b"not-a-wav")
+
+    def test_whisper_transcribe_wav_reconnects_after_server_restart(self) -> None:
+        server = self._start_server(device="CUDA")
+        server.whisper_text = "first clip"
+        client = self._client()
+
+        first = client.whisper_transcribe_wav(
+            b"RIFF1111WAVE",
+            language="en",
+            device="GPU",
+            model_size="small",
+            model_dir="/config/model_cache",
+        )
+        self.assertEqual(first.text, "first clip")
+
+        server.whisper_text = "second clip after restart"
+        server.drop_connections_and_restart(delay=0.15)
+        time.sleep(0.05)
+
+        second = client.whisper_transcribe_wav(
+            memoryview(b"RIFF2222WAVE"),
+            language="de",
+            device="GPU",
+            model_size="small",
+            model_dir="/config/model_cache",
+        )
+        self.assertEqual(second.text, "second clip after restart")
+        self.assertEqual(second.language, "de")
+        self.assertEqual(len(server.whisper_calls), 2)
+        self.assertEqual(server.whisper_calls[1][1], b"RIFF2222WAVE")
 
 
 if __name__ == "__main__":
