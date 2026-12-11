@@ -28,6 +28,26 @@ fn check(code: i32, what: &str) -> Result<i32, String> {
     }
 }
 
+/// The pixel format of a decoded frame, if these bindings know it. The
+/// bindings are Rust enums, so a value outside them (a format added by a
+/// newer libavutil than the headers they came from) must not be transmuted.
+fn pixel_format(value: i32) -> Option<AVPixelFormat> {
+    // SAFETY: AVPixelFormat is a gapless i32 enum from AV_PIX_FMT_NONE (-1)
+    // up to AV_PIX_FMT_NB, so every value in that range is a variant
+    (AVPixelFormat::AV_PIX_FMT_NONE as i32..AVPixelFormat::AV_PIX_FMT_NB as i32)
+        .contains(&value)
+        .then(|| unsafe { std::mem::transmute::<i32, AVPixelFormat>(value) })
+}
+
+/// The sample format of a decoded frame, if these bindings know it.
+fn sample_format(value: i32) -> Option<AVSampleFormat> {
+    // SAFETY: AVSampleFormat is a gapless i32 enum from AV_SAMPLE_FMT_NONE
+    // (-1) up to AV_SAMPLE_FMT_NB, so every value in that range is a variant
+    (AVSampleFormat::AV_SAMPLE_FMT_NONE as i32..AVSampleFormat::AV_SAMPLE_FMT_NB as i32)
+        .contains(&value)
+        .then(|| unsafe { std::mem::transmute::<i32, AVSampleFormat>(value) })
+}
+
 fn codec_id(codec: Codec) -> AVCodecID {
     match codec {
         Codec::H264 => AVCodecID::AV_CODEC_ID_H264,
@@ -48,12 +68,12 @@ unsafe extern "C" fn get_hw_format(
     // SAFETY: libavcodec passes a list ending in AV_PIX_FMT_NONE, and opaque
     // holds the wanted format, set before the codec was opened
     unsafe {
-        let wanted: AVPixelFormat = std::mem::transmute((*ctx).opaque as i32);
+        let wanted = (*ctx).opaque as usize as i32;
         let mut p = formats;
 
         while *p != AVPixelFormat::AV_PIX_FMT_NONE {
-            if *p == wanted {
-                return wanted;
+            if *p as i32 == wanted {
+                return *p;
             }
             p = p.add(1);
         }
@@ -354,10 +374,13 @@ impl Scaler {
 
         let (w, h) = (self.width as usize, self.height as usize);
 
+        // SAFETY: frame is a valid decoded picture
+        let format =
+            pixel_format(unsafe { (*frame).format }).ok_or("can't scale this picture format")?;
+
         // SAFETY: frame is a valid decoded picture; the destination planes
         // are inside `out`, which is checked to be large enough
         unsafe {
-            let format: AVPixelFormat = std::mem::transmute((*frame).format);
             self.ctx = ff::sws_getCachedContext(
                 self.ctx,
                 (*frame).width,
@@ -452,6 +475,8 @@ impl Resampler {
             );
 
             if self.input != Some(input) {
+                let in_format =
+                    sample_format((*frame).format).ok_or("can't resample this sample format")?;
                 ff::swr_free(&mut self.ctx);
                 let mut out_layout: ff::AVChannelLayout = std::mem::zeroed();
                 ff::av_channel_layout_default(&mut out_layout, self.out_channels as i32);
@@ -462,7 +487,7 @@ impl Resampler {
                         self.out_format,
                         self.out_rate as i32,
                         &(*frame).ch_layout,
-                        std::mem::transmute::<i32, AVSampleFormat>((*frame).format),
+                        in_format,
                         (*frame).sample_rate,
                         0,
                         ptr::null_mut(),
@@ -777,5 +802,23 @@ mod tests {
 
         assert!(!packets.is_empty());
         assert!(packets.windows(2).all(|w| w[1].0 - w[0].0 == 960));
+    }
+
+    #[test]
+    fn formats_outside_the_bindings_are_refused() {
+        assert_eq!(pixel_format(-1), Some(AVPixelFormat::AV_PIX_FMT_NONE));
+        assert_eq!(
+            pixel_format(AVPixelFormat::AV_PIX_FMT_NV12 as i32),
+            Some(AVPixelFormat::AV_PIX_FMT_NV12)
+        );
+        assert_eq!(pixel_format(AVPixelFormat::AV_PIX_FMT_NB as i32), None);
+        assert_eq!(pixel_format(-2), None);
+
+        assert_eq!(
+            sample_format(AVSampleFormat::AV_SAMPLE_FMT_FLTP as i32),
+            Some(AVSampleFormat::AV_SAMPLE_FMT_FLTP)
+        );
+        assert_eq!(sample_format(AVSampleFormat::AV_SAMPLE_FMT_NB as i32), None);
+        assert_eq!(sample_format(i32::MAX), None);
     }
 }
