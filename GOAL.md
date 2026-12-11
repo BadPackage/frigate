@@ -22,6 +22,7 @@
 - **Native ORT packaging & wheel cleanup**:
   - Native `libonnxruntime.so*` (+ OpenVINO / CUDA / MIGraphX EP) unpacked in Dockerfiles
   - Dropped Python wheels: `onnxruntime`, `onnxruntime-gpu`, `onnxruntime-ep-migraphx`, `faster-whisper` (+ `ctranslate2`, `huggingface-hub`, `av`), `scipy`, `tokenizers`, `pyclipper`, `shapely`, `rapidfuzz`, `gfortran`/`openblas`/`lapack`
+- **Live at the end of the recording timeline**: the recording view goes live in place (main player + camera tiles) when playback passes the newest recording or Live is pressed; timeline gestures return to recordings
 - **Code health**:
   - `av.rs` range-checks FFmpeg pixel/sample format values before converting them to Rust enums (no UB on formats newer than the bindings)
   - `face.rs` split into `face/` modules (`detect`, `align`, `quality`, `embedding`, `crop`, `params`, `engine`, `tests/`)
