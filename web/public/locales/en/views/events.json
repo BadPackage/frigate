@@ -48,7 +48,10 @@
   "recordings": {
     "documentTitle": "Recordings - Frigate",
     "invalidSharedLink": "Unable to open timestamped recording link due to parsing error.",
-    "invalidSharedCamera": "Unable to open timestamped recording link due to an unknown or unauthorized camera."
+    "invalidSharedCamera": "Unable to open timestamped recording link due to an unknown or unauthorized camera.",
+    "live": "Live",
+    "goLive": "Watch this camera live",
+    "backToRecordings": "Back to recordings"
   },
   "calendarFilter": {
     "last24Hours": "Last 24 Hours"
