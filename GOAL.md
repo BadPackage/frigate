@@ -1,0 +1,81 @@
+# Frigate Fork Goals (`rust-stream`)
+
+## North Star
+- Minimal RAM, VRAM, CPU, image size, and dependency footprint
+- Few bigger services instead of many tiny processes or one giant monolith:
+  1. `frigate-stream` (Rust): ingest once -> live (MSE/WebRTC/RTSP), record, detect frames, audio detect, live transcription
+  2. `frigate-detector` (Rust): ONE process for all object detection + ONNX enrichments/embeddings/audio/classification; ONE ORT `Environment`, ONE CUDA context per GPU
+  3. Python control plane: API, DB, MQTT, GenAI glue, config/orchestration (zero ML runtimes) (planed migration to rust)
+- Avoid: duplicate runtimes/CUDA contexts, idle/unnecessary `ffmpeg` processes, reprocessing the same stream multiple times, bloated Python ML wheels
+
+## Done
+- **Live stream latency & idle ffmpeg**:
+  - `PtsSanitizer`, anchored audio transcode, bounded `-max_interleave_delta 100000` + `aresample=async=1`, MSE near-live catch-up
+  - Lazy JSMpeg `ffmpeg` (spawns only while WS viewers connected)
+  - WebRTC AAC playback + viewer host ICE candidate
+- **Unified `frigate-detector` + enrichment RPC**:
+  - Single process for all detectors + enrichments (`rust/frigate-detector/src/enrichment/`, Unix socket binary framing, process-tagged model IDs)
+  - Native Rust Jina v1/v2 semantic search (`semantic.rs`)
+  - Native Rust Face recognition (`face/`: SCRFD, LMEDS align, yaw/blur check, ArcFace/MobileFaceNet, gallery, zero-copy `/dev/shm` I420 crop)
+  - Shared `rust/frigate-whisper/` crate; live (`frigate-stream` -> RPC) + post-event (`audio_transcription.py` -> RPC) share one Whisper session; `frigate-stream` dropped ORT CUDA
+  - Pure-NumPy/Python LPR geometry & Jaro-Winkler/Levenshtein (`mixin.py`); dead `PaddleOCRClassification` removed; duplicate SQLite cache trimmed (512 MB -> 32 MB)
+- **Native ORT packaging & wheel cleanup**:
+  - Native `libonnxruntime.so*` (+ OpenVINO / CUDA / MIGraphX EP) unpacked in Dockerfiles
+  - Dropped Python wheels: `onnxruntime`, `onnxruntime-gpu`, `onnxruntime-ep-migraphx`, `faster-whisper` (+ `ctranslate2`, `huggingface-hub`, `av`), `scipy`, `tokenizers`, `pyclipper`, `shapely`, `rapidfuzz`, `gfortran`/`openblas`/`lapack`
+- **Code health**:
+  - `av.rs` range-checks FFmpeg pixel/sample format values before converting them to Rust enums (no UB on formats newer than the bindings)
+  - `face.rs` split into `face/` modules (`detect`, `align`, `quality`, `embedding`, `crop`, `params`, `engine`, `tests/`)
+
+## Next Steps
+
+### 0. Real-camera verification (gates everything below)
+Nothing merged since 2026-12-07 has run against a real camera yet:
+- Audio detection: MQTT topics and audio events from `frigate-stream`
+- Rust trackers in `frigate-detector`: tracking quality, PTZ autotracking
+- Live transcription: zipformer, Whisper (CPU and CUDA) and GenAI backends
+- WebRTC: AAC streams and the viewer-host ICE candidate behind the proxy
+- RTX 4060 GPU run (detector, enrichments, Whisper on CUDA, VRAM per context); its results unblock step 1
+
+Build `make local-cuda`, boot check, publish, then test on the host.
+
+### 1. Drop TensorFlow & LiteRT (zero ML runtimes in Python)
+Waits on the RTX 4060 results from step 0.
+- **Bird classification (`bird.py`)**: TFLite -> ONNX (`mobilenet_v2_1.0_224_inat_bird_quant`, extending `build_audio_model.py` pattern), run in `frigate-detector` with zero-copy `/dev/shm` crop
+- **Custom classification inference (`custom_classification.py`)**: ONE shared frozen MobileNetV2-0.35 ONNX backbone in `frigate-detector` + per-model compact head weights (`classify_load`/`unload`/`predict_shm`), zero-copy `/dev/shm` crop; old `.tflite` models keep loading
+- **Custom classification training (`util/classification.py`)**: extract 1280-D features once via shared MobileNetV2 ONNX + pure-Rust Adam 2-layer MLP trainer (`1280 -> 128 ReLU -> Dropout 0.3 -> C Softmax`) in `frigate-detector` (`classify_train`), preserving `UPDATE_MODEL_STATE`, `labelmap.txt`, `.training_metadata.json`; this also removes `ClassificationTrainingProcess`
+- **Cleanup**: remove `tensorflow`, `tensorflow-cpu`, `ai-edge-litert` from `docker/main/requirements-wheels.txt`; remove TF/GLOG env vars from `docker/main/Dockerfile` and TF/TFLite log filters from `frigate/log.py`; update classification tests; scan `frigate/` imports against the image for transitive wheels that disappear
+
+### 2. Recording metadata from the stream server (first recording step)
+- `frigate-stream` already writes every segment (`record.rs`), yet `RecordingMaintainer` runs `ffprobe` on each one (`record/maintainer.py:614`, `get_video_properties`): one process spawn per segment per stream
+- Have `frigate-stream` report each closed segment (path, start, duration, codecs, audio duration, keyframes) over its IPC, and let the maintainer use that instead of probing; keep `ffprobe` only for files it didn't write
+- Later: move the rest of `RecordingMaintainer` (cache moves, retention decisions) into Rust once this is proven
+
+### 3. Idle ffmpeg audit
+- `output/birdseye.py:180`: the mpeg1 encoder runs whenever Birdseye is on; make it lazy like the JSMpeg converters (only while viewers or the restream need it)
+- `output/preview.py:221,232`: preview clip encodes; check whether `frigate-stream` can produce them from frames it already decodes
+- On-demand spawns in `api/media.py`, `record/export.py`, `jobs/` are fine as they are (user-triggered)
+
+### 4. nginx -> Rust server
+After the camera path has been proven on real cameras (step 0). Must cover HLS recording packaging (`vod_mode mapped` with the `/api` mapping JSON), the `auth_request` gate, the reverse proxy to the API and the stream server, realip and TLS. Drops the source-built nginx (`docker/main/build_nginx.sh`) and about 100 s of cold build time.
+
+### 5. Process & footprint polish
+- Evaluate folding the remaining lightweight `EmbeddingMaintainer` DB/GenAI glue into the main Python process once all local ML lives in `frigate-detector` (one fewer Python process + RSS); same question for `ReviewProcess`
+- Measure real container image size, idle RSS, active RSS, and GPU VRAM vs stock Frigate (`standard`, `cuda`, `rocm`)
+
+### 6. Media stack hardening (ongoing)
+The fork owns its RTSP, WebRTC, MP4 and FFmpeg FFI code now, so camera quirks are its bug tail:
+- Long soak: 24h+ latency stability, VRAM stability, camera restarts and network drops
+- Collect camera samples (RTSP SDPs, odd timestamps, H.265, audio codecs) as regression fixtures for `rtsp.rs`, `mp4.rs` and the depacketizers
+- `retina` is pinned to `=0.4.22` for its hidden `Depacketizer`/`testutil::DepacketizeBuf`; check each retina release and re-test before bumping. `ort` stays on the newest RC (no stable 2.0 exists)
+
+### 7. Upstream sync
+`rust-stream` is 734 files away from `dev` (merge base 2026-12-05). Fetch and merge upstream `dev` on a regular cadence (for example weekly) so conflicts stay small, especially in `frigate/record/`, `frigate/video/`, `frigate/api/` and `web/`.
+
+### 8. Container verification
+- Build and test Docker images (`standard`, `cuda`, `rocm`)
+- Run full container `python3 -u -m frigate.test` and full-repo `mypy`
+
+## Guardrails (`AGENTS.md`)
+- Rust: `cargo fmt --check`, `cargo clippy --offline --locked --all-targets -- -D warnings`, `cargo test --offline --locked`; offline crates only; keep `frigate-stream` free of ORT CUDA
+- Python: `ruff check`, `ruff format --check`, `mypy`, `unittest`; no em dashes in code/docs/comments
+- Preserve existing HTTP/WS APIs, MQTT topics, UI model states, and config migrations (`generate_api_auth_spec.py` if any route/auth changes)
