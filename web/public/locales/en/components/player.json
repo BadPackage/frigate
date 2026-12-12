@@ -39,6 +39,11 @@
         "value": "{{droppedFrames}} frames"
       }
     },
+    "bufferDelay": {
+      "title": "Player Delay:",
+      "short": "Delay",
+      "value": "{{ms}} ms"
+    },
     "decodedFrames": "Decoded Frames:",
     "droppedFrameRate": "Dropped Frame Rate:",
     "stream": "Stream:",

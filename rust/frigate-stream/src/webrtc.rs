@@ -4,6 +4,13 @@
 //! requests, then by the address the peer's checks came from. Video goes out
 //! as the camera sends it (H.264, or H.265 for browsers that offer it); G.711
 //! and Opus audio go out as they are, AAC is transcoded to Opus.
+//!
+//! A viewer starts on the stream's latest key frame, so the frames since it
+//! arrive at once. Sent with their own timestamps they would tell the
+//! browser to play that much behind live, and browsers drain such a delay
+//! only slowly, so they are given timestamps at the live edge instead (see
+//! [`LiveClock`]). Audio that old is dropped: lip sync would hold the video
+//! back to it.
 
 use std::collections::{HashMap, VecDeque};
 use std::net::{IpAddr, SocketAddr};
@@ -22,7 +29,7 @@ use tokio::sync::mpsc;
 
 use crate::convert::AudioConversion;
 use crate::hub::{RecvError, Stream, Subscription, VIEWER_MAX_DELAY, lock};
-use crate::media::{Codec, Frame, Kind, to_annex_b};
+use crate::media::{Codec, Frame, Kind, to_annex_b, unix_now};
 use crate::timeline::Timeline;
 use crate::{debug, info, warning};
 
@@ -31,6 +38,48 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// How long an offer waits for the viewer's host name to resolve.
 const HOST_LOOKUP_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Video frames that waited longer than this, in seconds, since they arrived
+/// from the camera are behind live: the key frame backlog a viewer starts
+/// with, or a burst after the camera's connection stalled.
+const BEHIND_LIVE: f64 = 0.1;
+
+/// Audio that waited longer than this, in seconds, is dropped. It is looser
+/// than video's limit so ordinary network jitter doesn't cut sound out.
+const STALE_AUDIO: f64 = 0.25;
+
+/// Video frames behind live go out this far apart, in 90 kHz ticks (1 ms).
+const CATCH_UP_STEP: i64 = 90;
+
+/// Places video frames on the timeline the browser plays to.
+///
+/// A frame that arrived from the camera `age` seconds ago is moved forward by
+/// all but [`BEHIND_LIVE`] of that age, so a burst of old frames is decoded
+/// at once and shown at the live edge instead of setting the browser's
+/// playout that far behind. The shift shrinks to nothing as frames come on
+/// time, which keep their own timestamps, and the result always moves
+/// forward.
+#[derive(Default)]
+struct LiveClock {
+    last: Option<i64>,
+}
+
+impl LiveClock {
+    fn place(&mut self, pts: i64, age: f64, clock_rate: u32) -> i64 {
+        let mut time = pts;
+
+        if age > BEHIND_LIVE {
+            time += ((age - BEHIND_LIVE) * f64::from(clock_rate)) as i64;
+        }
+
+        if let Some(last) = self.last {
+            time = time.max(last + CATCH_UP_STEP);
+        }
+
+        self.last = Some(time);
+        time
+    }
+}
 
 struct Routes {
     by_ufrag: HashMap<String, mpsc::Sender<(SocketAddr, Vec<u8>)>>,
@@ -291,6 +340,7 @@ impl WebRtc {
             local: self.local,
             local_candidate: candidates.first().copied().unwrap_or(self.local),
             timelines: HashMap::new(),
+            video_clock: LiveClock::default(),
             need_key: true,
             transcoder: None,
             pending_audio: VecDeque::new(),
@@ -390,6 +440,7 @@ struct Peer {
     /// every address, so the real one isn't known.
     local_candidate: SocketAddr,
     timelines: HashMap<Kind, Timeline>,
+    video_clock: LiveClock,
     need_key: bool,
     transcoder: Option<(u64, AudioConversion)>,
     /// Opus packets made from one AAC frame, written one per poll: str0m
@@ -501,7 +552,7 @@ impl Peer {
                 return Ok(());
             }
             self.need_key = false;
-        } else if self.need_key && self.video.is_some() {
+        } else if (self.need_key && self.video.is_some()) || unix_now() - frame.wall > STALE_AUDIO {
             return Ok(());
         }
 
@@ -518,6 +569,10 @@ impl Peer {
                 let Some((mid, pt)) = self.video else {
                     return Ok(());
                 };
+                let time =
+                    self.video_clock
+                        .place(timeline_pts, unix_now() - frame.wall, track.clock_rate);
+                let time = time.max(0) as u64;
                 let params = if frame.key {
                     track.parameter_sets()
                 } else {
@@ -836,6 +891,37 @@ mod tests {
             resolve_viewer_host("no-such-host.invalid", 8555).await,
             None
         );
+    }
+
+    #[test]
+    fn a_key_frame_backlog_is_placed_at_the_live_edge() {
+        let mut clock = LiveClock::default();
+        // two seconds of 25 fps frames that arrived before the viewer joined
+        let backlog: Vec<i64> = (0..50)
+            .map(|i| clock.place(i * 3600, 2.0 - f64::from(i as u32) * 0.04, 90_000))
+            .collect();
+
+        // they land together, just behind where a frame taken now would be
+        assert_eq!(backlog[0], 171_000);
+        assert!(backlog.windows(2).all(|w| w[1] > w[0]));
+        assert!(backlog[47] - backlog[0] == 47 * CATCH_UP_STEP);
+
+        // the next frames are on time and keep their own spacing
+        let live: Vec<i64> = (50..60)
+            .map(|i| clock.place(i * 3600, 0.01, 90_000))
+            .collect();
+        assert!(live[0] > *backlog.last().unwrap());
+        assert!(live.windows(2).all(|w| w[1] - w[0] == 3600));
+    }
+
+    #[test]
+    fn frames_on_time_keep_their_timestamps() {
+        let mut clock = LiveClock::default();
+
+        for i in 0..100 {
+            let jitter = f64::from((i % 5) as u32) * 0.02;
+            assert_eq!(clock.place(i * 3000, jitter, 90_000), i * 3000);
+        }
     }
 
     #[test]

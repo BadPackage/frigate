@@ -126,10 +126,17 @@ export default function WebRtcPlayer({
       if (/video|audio/.test(media)) {
         const tracks = ["video", "audio"]
           .filter((kind) => media.indexOf(kind) >= 0)
-          .map(
-            (kind) =>
-              pc.addTransceiver(kind, { direction: "recvonly" }).receiver.track,
-          );
+          .map((kind) => {
+            const { receiver } = pc.addTransceiver(kind, {
+              direction: "recvonly",
+            });
+            // live view favors latency over smoothness: ask for the
+            // smallest playout delay the network allows
+            if ("jitterBufferTarget" in receiver) {
+              receiver.jitterBufferTarget = 0;
+            }
+            return receiver.track;
+          });
         localTracks.push(...tracks);
       }
 
@@ -371,6 +378,8 @@ export default function WebRtcPlayer({
     let lastBytesReceived = 0;
     let lastTimestamp = 0;
     let lastFreezeSeconds: number | undefined;
+    let lastJitterDelay = 0;
+    let lastJitterEmitted = 0;
 
     const interval = setInterval(async () => {
       if (pcRef.current && videoRef.current && !videoRef.current.paused) {
@@ -380,6 +389,8 @@ export default function WebRtcPlayer({
         let framesReceived = 0;
         let framesDecoded = 0;
         let freezeSeconds: number | undefined;
+        let jitterDelay = 0;
+        let jitterEmitted = 0;
 
         report.forEach((stat) => {
           if (stat.type === "inbound-rtp" && stat.kind === "video") {
@@ -388,8 +399,19 @@ export default function WebRtcPlayer({
             framesReceived = stat.framesReceived;
             framesDecoded = stat.framesDecoded;
             freezeSeconds = stat.totalFreezesDuration;
+            jitterDelay = stat.jitterBufferDelay ?? 0;
+            jitterEmitted = stat.jitterBufferEmittedCount ?? 0;
           }
         });
+
+        // the average time frames waited in the jitter buffer this interval
+        const emitted = jitterEmitted - lastJitterEmitted;
+        const bufferDelay =
+          emitted > 0
+            ? ((jitterDelay - lastJitterDelay) / emitted) * 1000
+            : undefined;
+        lastJitterDelay = jitterDelay;
+        lastJitterEmitted = jitterEmitted;
 
         const timeDiff = (timestamp - lastTimestamp) / 1000; // in seconds
 
@@ -406,6 +428,7 @@ export default function WebRtcPlayer({
             droppedFrames: undefined,
             decodedFrames: framesDecoded,
             droppedFrameRate: undefined,
+            bufferDelay,
           });
         }
 

@@ -155,10 +155,7 @@ export default function LiveCameraView({
     userPreferredLiveMode,
     setUserPreferredLiveMode,
     userPreferredLiveModeLoaded,
-  ] = useUserPersistence<LivePlayerMode>(
-    `${camera.name}-preferred-live-mode`,
-    "mse",
-  );
+  ] = useUserPersistence<LivePlayerMode>(`${camera.name}-preferred-live-mode`);
 
   const [forceLowBandwidth, setForceLowBandwidth, forceLowBandwidthLoaded] =
     useUserPersistence<boolean>(`${camera.name}-force-low-bandwidth`, false);
@@ -265,10 +262,14 @@ export default function LiveCameraView({
     if (!isRestreamed) {
       return "jsmpeg";
     }
-    // jsmpeg is the force low-bandwidth switch, not a technology choice.
+    // With no saved choice, WebRTC once the probe shows it connects: it adds
+    // the least delay. MSE until then and wherever it doesn't. jsmpeg is the
+    // force low-bandwidth switch, not a technology choice.
     const requested =
       !userPreferredLiveMode || userPreferredLiveMode === "jsmpeg"
-        ? "mse"
+        ? isWebRTCAvailable
+          ? "webrtc"
+          : "mse"
         : userPreferredLiveMode;
     if (requested === "webrtc" && !webRTCUsable) {
       return mseSupported ? "mse" : "jsmpeg";
@@ -277,7 +278,7 @@ export default function LiveCameraView({
       return webRTCUsable ? "webrtc" : "jsmpeg";
     }
     return requested;
-  }, [userPreferredLiveMode, webRTCUsable, isRestreamed]);
+  }, [userPreferredLiveMode, webRTCUsable, isWebRTCAvailable, isRestreamed]);
 
   const { twoWayAudio: supports2WayTalk, audioOutput: supportsAudioOutput } =
     useMemo(() => detectCameraAudioFeatures(cameraMetadata), [cameraMetadata]);
