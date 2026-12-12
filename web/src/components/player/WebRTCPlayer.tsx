@@ -17,6 +17,13 @@ import useSWR from "swr";
 const STALL_RECONNECTS = 2;
 const STALL_RECONNECT_WINDOW_MS = 60000;
 
+// A stall is a connection that decodes no new frame for this long. The video
+// element's progress events can't tell one: with a MediaStream source,
+// browsers fire a single one just after playback starts.
+const STALL_MS = 3000;
+// how long a connection has to decode its first frame
+const FIRST_FRAME_MS = 5000;
+
 type WebRtcPlayerProps = {
   className?: string;
   camera: string;
@@ -91,10 +98,10 @@ export default function WebRtcPlayer({
   // backchannel from a connection's initial offer.
   const micPcRef = useRef<RTCPeerConnection | undefined>(undefined);
   const micWsRef = useRef<WebSocket | null>(null);
-  const [bufferTimeout, setBufferTimeout] = useState<NodeJS.Timeout>();
   const [connection, setConnection] = useState(0);
+  // the current connection once made, for the effects that read its stats
+  const [peer, setPeer] = useState<RTCPeerConnection>();
   const reconnectsRef = useRef<number[]>([]);
-  const videoLoadTimeoutRef = useRef<NodeJS.Timeout>(undefined);
 
   const PeerConnection = useCallback(
     async (media: string) => {
@@ -204,24 +211,6 @@ export default function WebRtcPlayer({
     });
   }, []);
 
-  const connect = useCallback(
-    async (aPc: Promise<RTCPeerConnection | undefined>) => {
-      if (!aPc) {
-        return;
-      }
-
-      const pc = await aPc;
-      if (!pc) {
-        return;
-      }
-
-      pcRef.current = pc;
-      wsRef.current = new WebSocket(wsURL);
-      startSignaling(pc, wsRef.current);
-    },
-    [wsURL, startSignaling],
-  );
-
   useEffect(() => {
     if (!videoRef.current) {
       return;
@@ -231,23 +220,52 @@ export default function WebRtcPlayer({
       return;
     }
 
+    // the connection is made asynchronously, so a cleanup that runs first
+    // marks it cancelled and it is closed as soon as it exists
+    let cancelled = false;
+    let pc: RTCPeerConnection | undefined;
+    let ws: WebSocket | undefined;
+
     // No mic here. It's a separate connection, so toggling talk never reloads.
-    const aPc = PeerConnection("video+audio");
-    connect(aPc);
+    PeerConnection("video+audio").then((created) => {
+      pc = created;
+      if (!pc) {
+        return;
+      }
+      if (cancelled) {
+        pc.close();
+        return;
+      }
+
+      // ICE gave up: reconnect like a stall, without waiting it out
+      pc.addEventListener("connectionstatechange", () => {
+        if (pc?.connectionState === "failed" && !cancelled) {
+          onStalledRef.current();
+        }
+      });
+
+      pcRef.current = pc;
+      ws = new WebSocket(wsURL);
+      wsRef.current = ws;
+      startSignaling(pc, ws);
+      setPeer(pc);
+    });
 
     return () => {
-      if (wsRef.current) {
-        wsRef.current.close();
+      cancelled = true;
+      ws?.close();
+      pc?.close();
+      if (wsRef.current === ws) {
         wsRef.current = null;
       }
-      if (pcRef.current) {
-        pcRef.current.close();
+      if (pcRef.current === pc) {
         pcRef.current = undefined;
       }
     };
   }, [
     camera,
-    connect,
+    wsURL,
+    startSignaling,
     PeerConnection,
     pcRef,
     videoRef,
@@ -264,15 +282,6 @@ export default function WebRtcPlayer({
     if (reconnectsRef.current.length < STALL_RECONNECTS) {
       reconnectsRef.current.push(now);
       setConnection((n) => n + 1);
-      // the new connection has as long as the first one had to show a
-      // frame; its progress events clear this like any stall timer
-      setBufferTimeout(
-        setTimeout(() => {
-          if (document.visibilityState === "visible") {
-            onStalledRef.current();
-          }
-        }, 5000),
-      );
       return;
     }
 
@@ -286,6 +295,67 @@ export default function WebRtcPlayer({
   useEffect(() => {
     onStalledRef.current = onStalled;
   }, [onStalled]);
+
+  const handleErrorRef = useRef(handleError);
+  useEffect(() => {
+    handleErrorRef.current = handleError;
+  }, [handleError]);
+
+  // Watchdog, started over with each connection while playback is on. A
+  // connection that never shows a frame fails over to the parent's
+  // fallback, as WebRTC that can't connect here won't on a retry; one whose
+  // frames stop is a stall. Time the page is hidden doesn't count, nor
+  // time paused after frames came.
+  useEffect(() => {
+    if (!playbackEnabled) {
+      return;
+    }
+
+    let lastDecoded = 0;
+    let lastChange = Date.now();
+
+    const interval = setInterval(async () => {
+      const pc = pcRef.current;
+      const video = videoRef.current;
+      if (
+        !video ||
+        document.visibilityState !== "visible" ||
+        (lastDecoded > 0 && video.paused)
+      ) {
+        lastChange = Date.now();
+        return;
+      }
+
+      // no report before the first video packet counts as nothing decoded
+      let decoded = 0;
+      let counted = true;
+      // a connection closed by a reconnect meanwhile has no stats
+      const report = await pc?.getStats().catch(() => undefined);
+      report?.forEach((stat) => {
+        if (stat.type === "inbound-rtp" && stat.kind === "video") {
+          counted = stat.framesDecoded !== undefined;
+          decoded = stat.framesDecoded ?? 0;
+        }
+      });
+
+      // a browser that doesn't count decoded frames can't be watched
+      if (!counted || decoded !== lastDecoded) {
+        lastDecoded = decoded;
+        lastChange = Date.now();
+        return;
+      }
+
+      if (lastDecoded === 0 && Date.now() - lastChange > FIRST_FRAME_MS) {
+        clearInterval(interval);
+        handleErrorRef.current("stalled", "WebRTC connection timed out.");
+      } else if (lastDecoded > 0 && Date.now() - lastChange > STALL_MS) {
+        lastChange = Date.now();
+        onStalledRef.current();
+      }
+    }, 1000);
+
+    return () => clearInterval(interval);
+  }, [playbackEnabled, connection]);
 
   // Backchannel connection, alive only while the mic is on.
   useEffect(() => {
@@ -385,24 +455,7 @@ export default function WebRtcPlayer({
     videoRef.current.volume = volume;
   }, [volume, videoRef]);
 
-  useEffect(() => {
-    videoLoadTimeoutRef.current = setTimeout(() => {
-      handleError("stalled", "WebRTC connection timed out.");
-    }, 5000);
-
-    return () => {
-      if (videoLoadTimeoutRef.current) {
-        clearTimeout(videoLoadTimeoutRef.current);
-      }
-    };
-    // we know that these deps are correct
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   const handleLoadedData = () => {
-    if (videoLoadTimeoutRef.current) {
-      clearTimeout(videoLoadTimeoutRef.current);
-    }
     if (videoRef.current) {
       setFullResolution?.({
         width: videoRef.current.videoWidth,
@@ -421,7 +474,7 @@ export default function WebRtcPlayer({
   const sampleHealth = onHealthSample !== undefined;
 
   useEffect(() => {
-    if (!pcRef.current || (!getStats && !sampleHealth)) return;
+    if (!peer || (!getStats && !sampleHealth)) return;
 
     let lastBytesReceived = 0;
     let lastTimestamp = 0;
@@ -430,8 +483,12 @@ export default function WebRtcPlayer({
     let lastJitterEmitted = 0;
 
     const interval = setInterval(async () => {
-      if (pcRef.current && videoRef.current && !videoRef.current.paused) {
-        const report = await pcRef.current.getStats();
+      if (
+        peer.connectionState !== "closed" &&
+        videoRef.current &&
+        !videoRef.current.paused
+      ) {
+        const report = await peer.getStats();
         let bytesReceived = 0;
         let timestamp = 0;
         let framesReceived = 0;
@@ -521,9 +578,9 @@ export default function WebRtcPlayer({
         });
       }
     };
-    // we need to listen on the value of the ref
+    // setStats is the parent's and need not restart sampling
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pcRef, pcRef.current, getStats, sampleHealth]);
+  }, [peer, getStats, sampleHealth]);
 
   return (
     <video
@@ -534,31 +591,6 @@ export default function WebRtcPlayer({
       playsInline
       muted={!audioEnabled}
       onLoadedData={handleLoadedData}
-      onProgress={
-        onError != undefined
-          ? () => {
-              if (videoRef.current?.paused) {
-                return;
-              }
-
-              if (bufferTimeout) {
-                clearTimeout(bufferTimeout);
-                setBufferTimeout(undefined);
-              }
-
-              setBufferTimeout(
-                setTimeout(() => {
-                  if (
-                    document.visibilityState === "visible" &&
-                    pcRef.current != undefined
-                  ) {
-                    onStalled();
-                  }
-                }, 3000),
-              );
-            }
-          : undefined
-      }
       onClick={
         iOSCompatFullScreen
           ? () => setiOSCompatControls(!iOSCompatControls)
