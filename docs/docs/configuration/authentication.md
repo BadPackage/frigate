@@ -324,7 +324,7 @@ X-authentik-name
 X-authentik-uid
 ```
 
-If you would like to add more options, you can overwrite the default file with a docker bind mount at `/usr/local/nginx/conf/proxy_trusted_headers.conf`. Reference the source code for the default file formatting.
+The headers named in `proxy.header_map` (`user` and `role`) are passed along as well, so a proxy that uses other header names works once they are set there.
 
 ### Login page redirection
 

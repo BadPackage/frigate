@@ -20,7 +20,7 @@ class TestOriginAllowed(unittest.TestCase):
         self.assertTrue(ws_origin_allowed({"HTTP_HOST": "frigate.lan"}))
 
     def test_direct_access_same_origin(self):
-        # nginx forwards Host without the port and X-Forwarded-Host with it
+        # the HTTP server forwards Host without the port and X-Forwarded-Host with it
         environ = {
             "HTTP_ORIGIN": "http://192.168.1.10:5000",
             "HTTP_HOST": "192.168.1.10",

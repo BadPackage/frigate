@@ -5,7 +5,7 @@ title: Running as a non-root user
 
 # Running as a non-root user
 
-Frigate's services run as an unprivileged user inside the container. The main Frigate process, its stream server and nginx run as `frigate`. Only the s6 init system and the certsync helper stay root.
+Frigate's services run as an unprivileged user inside the container. The main Frigate process and the HTTP server, which also runs the camera streams, run as `frigate`. Only the s6 init system stays root.
 
 The runtime user is uid/gid `1000:1000` by default. You can change it with `PUID`/`PGID`, or bypass Frigate's user handling entirely with Docker's own `user:`.
 
@@ -27,12 +27,13 @@ Most upgrades need nothing. Frigate aligns your volume ownership on the first bo
 
 ### Keeping individual services root
 
-`FRIGATE_ROOT_SERVICES` takes a comma separated list of `frigate` and `nginx`. `go2rtc` is no longer a service and is ignored with a warning. A listed service keeps running as root, and everything else about non-root operation still applies: `PUID`/`PGID` remapping, the ownership sweep, and ownership of the files those services create.
+`FRIGATE_ROOT_SERVICES` takes a comma separated list of `frigate` and `http`. The `http` service is the HTTP server, which also runs the camera streams, so it runs as root whenever `frigate` is listed too. `go2rtc` is no longer a service and is ignored with a warning. `nginx` was replaced by `http` and stops the boot with a message saying so. A listed service keeps running as root, and everything else about non-root operation still applies: `PUID`/`PGID` remapping, the ownership sweep, and ownership of the files those services create.
 
 There are two reasons to use it:
 
-- Your detector hardware won't work as an unprivileged user, even after reading [Hardware device access](#hardware-device-access). `FRIGATE_ROOT_SERVICES=frigate` keeps the main process and its detectors as root while nginx stays unprivileged.
-- You want everything to run as root but still want your files owned by `PUID`/`PGID` instead of root. `FRIGATE_ROOT_SERVICES=frigate,nginx` does that.
+- Your detector hardware won't work as an unprivileged user, even after reading [Hardware device access](#hardware-device-access). `FRIGATE_ROOT_SERVICES=frigate` keeps the main process, its detectors and the camera streams as root.
+- You want everything to run as root but still want your files owned by `PUID`/`PGID` instead of root. `FRIGATE_ROOT_SERVICES=frigate` does that.
+- The HTTP server has to listen on a port below 1024. `FRIGATE_ROOT_SERVICES=http` does that.
 
 Try the device grants and `EXTRA_GROUPS` first. The `frigate` service runs the API and every ffmpeg process that decodes your camera streams, so listing it puts those back on root as well, not just your detectors.
 
@@ -264,7 +265,7 @@ services:
 
 `/run` has to allow `exec`. With a read-only root filesystem s6 copies its service scripts into `/run` and runs them from there, and tmpfs mounts default to `noexec`. The equivalent for `docker run` is `--tmpfs /run:exec,nosuid,nodev,mode=0755`. Spelling out `nosuid` and `nodev` matters: passing any tmpfs options replaces Docker's defaults instead of adjusting them, so asking for `exec` alone would drop those two as well.
 
-Size `/tmp` deliberately. It now carries nginx's config copy and its five proxy temp directories as well as the recording cache. Keeping `/tmp/cache` as its own nested tmpfs, as above, leaves your existing [cache sizing](/frigate/installation#storage) untouched and adds a small allowance for nginx. If you'd rather use one tmpfs over all of `/tmp`, size it as your cache budget plus roughly 50MB, or recordings begin failing once the cache fills.
+Size `/tmp` deliberately. It carries the recording cache and the HTTP server's control socket. Keeping `/tmp/cache` as its own nested tmpfs, as above, leaves your existing [cache sizing](/frigate/installation#storage) untouched. If you'd rather use one tmpfs over all of `/tmp`, size it as your cache budget plus a few MB, or recordings begin failing once the cache fills.
 
 The self signed certificate is written to `/config/tls`, which stays writable. Certificates you mount at `/etc/letsencrypt/live/frigate` work unchanged and still take precedence.
 
@@ -344,12 +345,6 @@ One Docker specific trap: published ports are inserted ahead of the host firewal
 
 `telemetry.stats.network_bandwidth` uses nethogs, which needs `CAP_NET_ADMIN` and `CAP_NET_RAW` and therefore root. The stat is turned off automatically when Frigate isn't running as root, with one warning in the log. Use `FRIGATE_ROOT_SERVICES=frigate` (or `FRIGATE_RUN_AS_ROOT=true`) if you need it.
 
-If you mount your own TLS certificate at `/etc/letsencrypt/live/frigate`, the key and the certificate have to be readable by the runtime user, which runs nginx, and that user has to be able to enter the folders above them. Frigate doesn't change ownership of mounted certificates, so give the key to the runtime user's group (gid 1000, your `PGID`, or the group in Docker's `user:`) with group read on the host. certbot keeps the key's group and group read on renewal, so this is a one-time step.
+If you mount your own TLS certificate at `/etc/letsencrypt/live/frigate`, the key and the certificate have to be readable by the runtime user, which runs the HTTP server, and that user has to be able to enter the folders above them. Frigate doesn't change ownership of mounted certificates, so give the key to the runtime user's group (gid 1000, your `PGID`, or the group in Docker's `user:`) with group read on the host. certbot keeps the key's group and group read on renewal, so this is a one-time step.
 
-If you're debugging nginx, run the config check as the runtime user with stdout discarded:
-
-```bash
-docker exec frigate /command/s6-setuidgid frigate bash -c 'nginx -t -c /tmp/nginx/conf/nginx.conf >/dev/null'
-```
-
-Running `nginx -t` as root hands nginx's runtime directories to root as a side effect, which breaks the running workers until the service restarts, and the config's `/dev/stdout` logs can't be reopened through a root-owned `docker exec` pipe. The results print on stderr either way.
+The HTTP server's own log, with every request it served, is under **System > Logs > HTTP** and in `/dev/shm/logs/http/current`.

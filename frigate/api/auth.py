@@ -497,8 +497,8 @@ def refresh_user_session(request: Request, username: str) -> None:
 
 
 def is_secure_request(request: Request) -> bool:
-    """Check the cookie setting and nginx's forwarded scheme for HTTPS."""
-    # nginx sets X-Forwarded-Proto to its own scheme, replacing any client value
+    """Check the cookie setting and the HTTP server's forwarded scheme for HTTPS."""
+    # the HTTP server sets X-Forwarded-Proto to its own scheme, replacing any client value
     return (
         request.app.frigate_config.auth.cookie_secure
         or request.headers.get("x-forwarded-proto") == "https"
@@ -731,9 +731,9 @@ def auth(request: Request):
         return Response("", status_code=403)
 
     # dont require auth if the request is on the internal port
-    # this header is set by Frigate's nginx proxy, so it cant be spoofed.
+    # this header is set by Frigate's HTTP server, so it cant be spoofed.
     # the port is the boot-time snapshot rather than the live config value:
-    # nginx's listeners are fixed at container start, so an in-memory config
+    # the HTTP server's listeners are fixed at container start, so an in-memory config
     # change must never move the port that is trusted here
     if (
         int(request.headers.get("x-server-port", default=0))
@@ -1314,11 +1314,11 @@ def _is_existing_restream(request: Request, stream_name: str) -> bool:
         return False
 
 
-# nginx proxies these paths straight to the stream server with authentication-only checks
-# (see auth_request.conf). Each names the desired stream via the `src` query
+# the HTTP server proxies these paths straight to the stream server with authentication-only checks
+# (see rust/frigate-stream/src/http/mod.rs). Each names the desired stream via the `src` query
 # param, so the camera-level check must happen here in the `/auth` subrequest —
 # `require_restream_access` only guards the REST `/restream/streams/{name}`
-# endpoint, not these proxied live-stream paths. The nginx locations are prefix
+# endpoint, not these proxied live-stream paths. The HTTP server's locations are prefix
 # matches, so anything under these paths is proxied too.
 STREAM_PROXY_PATHS = frozenset(
     {
@@ -1331,7 +1331,7 @@ STREAM_PROXY_PATHS = frozenset(
 
 
 def _is_stream_proxy_request(path: str, request: Request) -> bool:
-    # nginx marks requests routed through the restream locations, and the
+    # the HTTP server marks requests routed through the restream locations, and the
     # normalized path catches them if that marker is ever missing
     if request.headers.get("x-stream-proxy") == "1":
         return True

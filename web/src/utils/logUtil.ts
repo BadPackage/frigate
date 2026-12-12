@@ -142,7 +142,7 @@ export function parseLogLines(logService: LogType, logs: string[]) {
         };
       })
       .filter((value) => value != null) as LogLine[];
-  } else if (logService == "nginx") {
+  } else if (logService == "http") {
     return logs
       .map((line) => {
         if (line.trim().length === 0) return null;
@@ -154,7 +154,18 @@ export function parseLogLines(logService: LogType, logs: string[]) {
         // Remove nanoseconds from the final output
         const dateStamp = fullTimestamp.split(".")[0];
 
-        if (line.includes("[LOGGING]")) {
+        // the HTTP server's own lines: "<LEVEL> <message>"
+        const afterStamp = line.slice(fullTimestamp.length).trim();
+        const serverLine = /^(DEBUG|INFO|WARNING|ERROR) (.*)$/.exec(afterStamp);
+
+        if (serverLine) {
+          return {
+            dateStamp,
+            severity: serverLine[1].toLowerCase() as LogSeverity,
+            section: "server",
+            content: serverLine[2],
+          };
+        } else if (line.includes("[LOGGING]")) {
           return {
             dateStamp,
             severity: "info",

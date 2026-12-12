@@ -281,7 +281,7 @@ Some labels have special handling and modifications can disable functionality.
 
 ## Network Configuration
 
-Frigate exposes a few networking options. IPv6 and the listen ports are set in the `networking` configuration (or from the Settings UI); more advanced changes require [customizing the bundled Nginx configuration](#customizing-the-nginx-configuration).
+Frigate exposes a few networking options. IPv6 and the listen ports are set in the `networking` configuration (or from the Settings UI).
 
 ### Enabling IPv6
 
@@ -306,7 +306,7 @@ networking:
 
 ### Listen on different ports
 
-You can change the ports Nginx uses for listening. The internal port (unauthenticated) and external port (authenticated) can be changed independently. You can also specify an IP address using the format `ip:port` if you wish to bind the port to a specific interface. This may be useful for example to prevent exposing the internal port outside the container.
+You can change the ports Frigate's HTTP server listens on. The internal port (unauthenticated) and external port (authenticated) can be changed independently. You can also specify an IP address using the format `ip:port` if you wish to bind the port to a specific interface. This may be useful for example to prevent exposing the internal port outside the container.
 
 <ConfigTabs>
 <TabItem value="ui">
@@ -337,23 +337,9 @@ This setting is for advanced users. For the majority of use cases it's recommend
 
 The internal and external ports must be different port numbers, and Frigate will refuse to start otherwise. Requests arriving on the internal port are treated as authenticated admins, so pointing both at the same port would remove authentication from the external one.
 
-Nginx binds these ports when it starts, so port changes only take effect after Frigate restarts.
+The HTTP server binds these ports when the container starts, so port changes only take effect after the container restarts. Ports below 1024 need the HTTP server to run as root: add `http` to `FRIGATE_ROOT_SERVICES` (see [Running as a non-root user](/configuration/non_root)).
 
 :::
-
-### Customizing the Nginx configuration
-
-More advanced changes to Frigate's internal network configuration can be made by bind mounting your own `nginx.conf` into the container. For example:
-
-```yaml
-services:
-  frigate:
-    container_name: frigate
-    ...
-    volumes:
-      ...
-      - /path/to/your/nginx.conf:/usr/local/nginx/conf/nginx.conf
-```
 
 ## Base path
 

@@ -2979,7 +2979,7 @@ paths:
       description: |-
         **Access:** Admin role required.
 
-        Get logs for the requested service (frigate/nginx/stream).
+        Get logs for the requested service (frigate/http/stream).
 
         go2rtc is the stream server's log under its old name.
       operationId: logs_logs__service__get
@@ -2991,7 +2991,7 @@ paths:
             type: string
             enum:
               - frigate
-              - nginx
+              - http
               - stream
               - go2rtc
             title: Service
@@ -9552,7 +9552,7 @@ components:
       description: |-
         Stream pin for the path-segment VOD route.
 
-        nginx-vod derives its mapping fetch URI from the playlist URL path
+        The VOD server derives its mapping fetch URI from the playlist URL path
         (query params are dropped), so the preference must be a path segment.
   securitySchemes:
     frigateAdminAuth:

@@ -259,6 +259,14 @@ class TestServiceIsGranularRoot(unittest.TestCase):
             self._check(euid=0, env={"FRIGATE_ROOT_SERVICES": "go2rtc,nginx"})
         )
 
+    def test_the_http_service_is_root_with_frigate(self) -> None:
+        for listed in ("http", "frigate", "go2rtc, frigate"):
+            env = {"FRIGATE_ROOT_SERVICES": listed}
+            self.assertTrue(self._check(euid=0, env=env, service="http"), listed)
+
+        env = {"FRIGATE_ROOT_SERVICES": "http"}
+        self.assertFalse(self._check(euid=0, env=env, service="frigate"))
+
     def test_matches_the_named_service(self) -> None:
         env = {"FRIGATE_ROOT_SERVICES": "go2rtc"}
         self.assertTrue(self._check(euid=0, env=env, service="go2rtc"))

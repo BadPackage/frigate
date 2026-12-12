@@ -1,7 +1,7 @@
 """Unit tests for `deny_response_for_restream`.
 
 Covers the camera-level authorization enforced in the `/auth` subrequest for
-the nginx-proxied live-stream paths (MSE/WebRTC WebSockets and the
+the proxied live-stream paths (MSE/WebRTC WebSockets and the
 WebRTC signaling endpoint). These paths name the stream via the `src` query
 param, which the static-media auth in `media_auth` does not inspect.
 """
@@ -266,7 +266,7 @@ class TestDenyResponseForRestreamStream(unittest.TestCase):
             self._deny("http://host/live/mse/api/ws?src=wizard_test", "admin"), 403
         )
 
-    # --- path spellings nginx normalizes before matching its location ---
+    # --- path spellings the HTTP server normalizes before matching its location ---
 
     def test_path_variants_are_checked(self):
         for path in (

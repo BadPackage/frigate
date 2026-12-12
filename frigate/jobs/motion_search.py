@@ -330,7 +330,7 @@ def segment_passes_heatmap_gate(
 
 
 def resolve_internal_port(config: FrigateConfig) -> int:
-    """Return the unauthenticated internal nginx port for VOD requests."""
+    """Return the unauthenticated internal HTTP port for VOD requests."""
     listen = config.networking.listen.internal
     if isinstance(listen, str):
         return int(listen.split(":")[-1])

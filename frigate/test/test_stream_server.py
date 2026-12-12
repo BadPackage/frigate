@@ -1,7 +1,12 @@
 """Tests for the stream server config."""
 
+import json
 import os
+import socket
+import tempfile
+import threading
 import unittest
+from multiprocessing import Event
 from unittest.mock import MagicMock, patch
 
 import requests
@@ -9,6 +14,7 @@ import requests
 from frigate.config import FrigateConfig
 from frigate.detectors.enrichment_client import enrichment_socket_path
 from frigate.video.stream_server import (
+    StreamServer,
     camera_server_config,
     configured_streams,
     hwaccel_for,
@@ -382,3 +388,109 @@ class TestSupervisorWebrtcCandidate(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FakeControlSocket:
+    """frigate-stream's control socket: each connection is a session that
+    logs a line, writes its stats, and ends when its commands end."""
+
+    def __init__(self, directory: str, stats_path: str) -> None:
+        self.path = os.path.join(directory, "control.sock")
+        self.stats_path = stats_path
+        self.configs: list[dict] = []
+        self.commands: list[dict] = []
+        self.ended = threading.Event()
+        self.listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.listener.bind(self.path)
+        self.listener.listen()
+        threading.Thread(target=self._serve, daemon=True).start()
+
+    def _serve(self) -> None:
+        while True:
+            try:
+                connection, _ = self.listener.accept()
+            except OSError:
+                return
+
+            with connection, connection.makefile("rw", encoding="utf-8") as f:
+                config = json.loads(f.readline())
+                self.configs.append(config)
+                with open(self.stats_path, "w") as stats:
+                    json.dump({"pid": 4321, "session": config["session"]}, stats)
+                f.write("INFO session up\n")
+                f.flush()
+
+                for line in f:
+                    self.commands.append(json.loads(line))
+
+                f.write("INFO Stopping\n")
+                f.flush()
+                self.ended.set()
+
+
+class TestSessionSupervision(unittest.TestCase):
+    def setUp(self) -> None:
+        self.dir = tempfile.TemporaryDirectory()
+        self.stats = os.path.join(self.dir.name, "stats.json")
+        self.socket = FakeControlSocket(self.dir.name, self.stats)
+        self.config = frigate_config(
+            {
+                "ffmpeg": {
+                    "inputs": [{"path": "rtsp://cam/main", "roles": ["detect"]}]
+                },
+                "detect": {"height": 720, "width": 1280},
+            }
+        )
+
+    def tearDown(self) -> None:
+        self.socket.listener.close()
+        self.dir.cleanup()
+
+    def wait_for(self, condition) -> None:
+        for _ in range(200):
+            if condition():
+                return
+            threading.Event().wait(0.01)
+        self.fail("timed out")
+
+    def test_a_session_gets_the_config_and_commands_and_ends_on_stop(self):
+        with self.assertLogs("frigate.stream", "INFO") as logs:
+            server = StreamServer(
+                self.config,
+                Event(),
+                control_socket=self.socket.path,
+                stats_path=self.stats,
+            )
+            self.wait_for(lambda: self.socket.configs)
+            config = self.socket.configs[0]
+            self.assertEqual(config["stats_path"], self.stats)
+            self.assertTrue(config["session"])
+
+            self.wait_for(lambda: server.stats())
+            self.assertEqual(server.pid, 4321)
+
+            server.reconnect("front")
+            self.wait_for(lambda: self.socket.commands)
+            self.assertEqual(
+                self.socket.commands[0], {"command": "reconnect", "name": "front"}
+            )
+
+            server.stop()
+
+        self.assertTrue(self.socket.ended.is_set())
+        self.assertIn("INFO:frigate.stream:session up", logs.output)
+        self.assertIn("INFO:frigate.stream:Stopping", logs.output)
+        # the stats of an ended session are not this session's
+        self.assertEqual(server.stats(), {})
+
+    def test_stats_of_another_session_are_ignored(self):
+        server = StreamServer(
+            self.config, Event(), control_socket=self.socket.path, stats_path=self.stats
+        )
+        self.wait_for(lambda: server.stats())
+
+        with open(self.stats, "w") as stats:
+            json.dump({"pid": 1, "session": "someone else"}, stats)
+
+        self.assertEqual(server.stats(), {})
+        server.stop()

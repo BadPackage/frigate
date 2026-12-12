@@ -87,8 +87,14 @@ def service_is_granular_root(service: str) -> bool:
     if os.environ.get("FRIGATE_RUN_AS_ROOT", "false") == "true":
         return False
 
-    entries = os.environ.get("FRIGATE_ROOT_SERVICES", "").split(",")
-    return any("".join(entry.split()) == service for entry in entries)
+    entries = {
+        "".join(entry.split())
+        for entry in os.environ.get("FRIGATE_ROOT_SERVICES", "").split(",")
+    }
+    # the http service runs the camera sessions, so it is root whenever the
+    # Frigate service is, to keep its hardware access
+    names = {"http", "frigate"} if service == "http" else {service}
+    return bool(entries & names)
 
 
 def is_runtime_user_writable(path: str) -> bool:
@@ -182,7 +188,7 @@ def parse_listen_address(value: int | str) -> tuple[int | str, int]:
     """Validate a networking.listen value and rebuild it from its parsed parts.
 
     Accepts a port, "host:port", "*:port", or "[IPv6]:port", where host is an
-    IPv4 address or an RFC 1123 hostname. nginx receives the rebuilt value
+    IPv4 address or an RFC 1123 hostname. the HTTP server receives the rebuilt value
     verbatim, so anything else raises ValueError.
 
     Returns:
@@ -219,7 +225,7 @@ def ipv6_listen_address(value: int | str, port: int) -> str | None:
     """Return the IPv6 wildcard address to add for a parsed listen value.
 
     Only an IPv4 wildcard gains the extra IPv6 listener. A specific address
-    binds only that address, and nginx would let a [::] listener override it.
+    binds only that address, and the HTTP server would let a [::] listener override it.
     """
     if isinstance(value, int) or value.startswith(("*:", "0.0.0.0:")):
         return f"[::]:{port}"

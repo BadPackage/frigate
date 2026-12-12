@@ -28,7 +28,7 @@ class ListenConfig(FrigateBaseModel):
     )
 
     # Runs before pydantic coerces a bool to an int port, which
-    # get_nginx_settings.py rejects when it reads the raw YAML
+    # get_http_settings.py rejects when it reads the raw YAML
     @field_validator("internal", "external", mode="before")
     @classmethod
     def validate_listen(cls, value: int | str) -> int | str:

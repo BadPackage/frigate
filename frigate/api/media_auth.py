@@ -1,6 +1,6 @@
-"""URI-aware authorization for nginx-served static media.
+"""URI-aware authorization for static media served by the HTTP server.
 
-The `/auth` endpoint (used as nginx `auth_request` target) calls into this
+The `/auth` endpoint (the HTTP server's auth check) calls into this
 module to classify the requested URI from the `X-Original-URL` header and, for
 camera-scoped resources, decide whether the current role may access them.
 
@@ -38,7 +38,7 @@ class MediaAuthResolution(str, Enum):
     # Under a recognized media root (/clips, /recordings, /exports) but
     # unclassifiable (unknown subtree, no matching DB row, DB error).
     # Restricted users are denied; admins/full-access roles are allowed
-    # (nginx will likely return 404 if the file genuinely doesn't exist).
+    # (the HTTP server will likely return 404 if the file genuinely doesn't exist).
     UNRESOLVED_MEDIA = "unresolved_media"
     # Not a media URI at all (e.g. /api/events, /login).
     UNKNOWN = "unknown"
@@ -48,7 +48,7 @@ def split_request_uri(request_uri: str) -> tuple[str, str]:
     """Split a raw request URI into its path and query string.
 
     urlparse is not used since it reads a path starting with `//` as a host.
-    nginx ends the URI at a literal `#`, so anything after it is dropped.
+    the HTTP server ends the URI at a literal `#`, so anything after it is dropped.
     """
     uri = _URI_SCHEME_AND_AUTHORITY.sub("", request_uri, count=1)
     path, _, query = uri.partition("#")[0].partition("?")
@@ -56,9 +56,9 @@ def split_request_uri(request_uri: str) -> tuple[str, str]:
 
 
 def normalize_request_path(path: str) -> str:
-    """Normalize a raw request path the way nginx does before matching locations.
+    """Normalize a raw request path the way the HTTP server does before matching locations.
 
-    nginx percent-decodes the path, merges repeated slashes and resolves dot
+    the HTTP server percent-decodes the path, merges repeated slashes and resolves dot
     segments, while `X-Original-URL` carries the raw `$request_uri`.
     """
     segments: list[str] = []
@@ -75,15 +75,15 @@ def normalize_request_path(path: str) -> str:
 
 
 def extract_path(original_url: str | None) -> str | None:
-    """Return the decoded path component of nginx's `X-Original-URL` header.
+    """Return the decoded path component of the HTTP server's `X-Original-URL` header.
 
-    nginx forwards the *raw* request URI (with `..` segments intact) via
-    `$request_uri`. nginx normalizes the path before serving the file, so a
+    the HTTP server forwards the *raw* request URI (with `..` segments intact) via
+    `$request_uri`. the HTTP server normalizes the path before serving the file, so a
     request like `/recordings/.../allowed_cam/../forbidden_cam/file.mp4`
     would (1) parse as the allowed camera in our auth check, (2) be served
-    as the forbidden camera by nginx. To close the bypass we reject any URI
+    as the forbidden camera by the HTTP server. To close the bypass we reject any URI
     whose path contains `.` or `..` segments outright. Repeated slashes are
-    merged, as nginx does before matching locations.
+    merged, as the HTTP server does before matching locations.
     """
     if not original_url:
         return None
@@ -297,8 +297,8 @@ def deny_response_for_media_uri(
     path = extract_path(original_url)
 
     # `extract_path` returns None for URIs containing `.` or `..` segments.
-    # Deny them when nginx would resolve them under a media root, and pass
-    # the rest through to nginx and the backend.
+    # Deny them when the HTTP server would resolve them under a media root, and pass
+    # the rest through to the HTTP server and the backend.
     if path is None:
         normalized = normalize_request_path(split_request_uri(original_url)[0])
         first = normalized.lstrip("/").split("/", 1)[0]

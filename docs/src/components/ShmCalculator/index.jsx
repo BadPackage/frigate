@@ -5,7 +5,7 @@ import styles from "./styles.module.css";
 // follows calculate_shm_requirements() in frigate/util/services.py, but sizes
 // for 25 frames so float rounding can't land under its 20 frame warning
 const MB = 1048576;
-const RESERVED_MB = 50; // logs + nginx cache
+const RESERVED_MB = 50; // logs
 const TARGET_FRAMES = 25;
 const DEFAULT_FRAMES = 50;
 

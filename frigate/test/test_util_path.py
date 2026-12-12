@@ -15,7 +15,7 @@ from frigate.util.path import (
 )
 
 # Values that pathvalidate's sanitize_filename reduces to exactly "..", because
-# it strips reserved characters but leaves relative markers intact. nginx only
+# it strips reserved characters but leaves relative markers intact. the HTTP server only
 # normalizes a bare ".." segment, so the decorated variants reach the app.
 DOT_DOT_VARIANTS = ["..", "..:", "..*", "..?", '.."', "..<", "..>", "..|", ".. ", " .."]
 

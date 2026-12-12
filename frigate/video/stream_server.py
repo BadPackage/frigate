@@ -1,13 +1,16 @@
-"""Supervises frigate-stream, the process that reads every camera once.
+"""Drives frigate-stream, the process that reads every camera once.
 
 frigate-stream connects to each camera and fans the stream out to detection
 (frames in shared memory), recording (segments in the cache), audio
 detection and the live view (MSE, WebRTC and the RTSP restream). It replaces
 go2rtc and the per-camera ffmpeg processes, and keeps go2rtc's API on
-127.0.0.1:1984 so the rest of Frigate and nginx talk to it unchanged.
+127.0.0.1:1984 so the rest of Frigate talks to it unchanged.
 
-The server reads its config as one JSON line on stdin, then commands, one
-per line, and exits when stdin closes.
+s6 runs frigate-stream next to Frigate, as the HTTP server. Frigate
+connects to its control socket and gets a camera session: it sends the
+session's config as one JSON line, then commands, one per line, and reads
+the session's log lines back. Closing the connection ends the session once
+its segments are finished; the HTTP server keeps running.
 """
 
 import ipaddress
@@ -15,9 +18,10 @@ import json
 import logging
 import os
 import re
-import subprocess
+import socket
 import threading
 import time
+import uuid
 from collections import deque
 from multiprocessing.synchronize import Event as MpEvent
 from typing import IO, Any
@@ -40,6 +44,7 @@ from frigate.detectors.enrichment_client import enrichment_socket_path
 from frigate.ffmpeg_presets import parse_preset_hardware_acceleration_encode
 from frigate.object_detection.base import onnxruntime_library
 from frigate.util.builtin import get_ffmpeg_arg_list, get_record_segment_time
+from frigate.util.config import resolve_ffmpeg_path
 from frigate.util.env import substitute_frigate_vars
 from frigate.util.live_streams import generated_transcode_streams
 from frigate.util.services import is_restricted_restream_source
@@ -50,7 +55,9 @@ SHM_DIR = "/dev/shm"
 # the audio classifier, which the image converts from YAMNet's TFLite model
 AUDIO_MODEL = "/cpu_audio_model.onnx"
 AUDIO_LABELMAP = "/audio-labelmap.txt"
-STREAM_BINARY = os.environ.get("FRIGATE_STREAM", "/usr/local/bin/frigate-stream")
+CONTROL_SOCKET = os.environ.get(
+    "FRIGATE_STREAM_SOCKET", "/tmp/frigate-stream/control.sock"
+)
 STATS_PATH = os.path.join(SHM_DIR, "frigate_stream.json")
 # seconds per GenAI transcription request
 GENAI_TIMEOUT = 120.0
@@ -62,9 +69,11 @@ INTERNAL_STREAM_PREFIX = "_frigate_"
 RESTREAM_PORT = 8554
 RESTREAM_HOSTS = ("127.0.0.1", "localhost")
 
-# a server that exits this often in this window is left stopped
+# a session that ends this often in this window is left stopped
 MAX_RESTARTS = 5
 RESTART_WINDOW_S = 60
+# how long a session gets to finish its segments when Frigate stops
+STOP_TIMEOUT_S = 25
 
 # frames the decoder may use, by the hwaccel preset that names them
 HWACCEL_BY_PRESET = {
@@ -500,7 +509,8 @@ def server_config(config: FrigateConfig) -> dict[str, Any]:
             "candidates": [str(candidate) for candidate in candidates],
             "stun_server": stun_server(webrtc.get("ice_servers")),
         },
-        "ffmpeg_path": config.ffmpeg.ffmpeg_path,
+        # the camera sessions run in the http service, which may be root
+        "ffmpeg_path": resolve_ffmpeg_path(config.ffmpeg.path, "ffmpeg", "http"),
         "ffmpeg_hardware": hwaccel_for(config.ffmpeg.hwaccel_args),
         "shm_dir": SHM_DIR,
         "cache_dir": CACHE_DIR,
@@ -522,28 +532,33 @@ def server_config(config: FrigateConfig) -> dict[str, Any]:
 
 
 class StreamServer:
-    """Runs frigate-stream and restarts it when it exits.
+    """Runs a camera session in frigate-stream and starts a new one when it
+    ends.
 
-    Cameras and streams it was told about are sent again to a restarted
-    server, and its log lines go to the frigate.stream logger.
+    Cameras and streams it was told about are sent again to a new session,
+    and the session's log lines go to the frigate.stream logger.
     """
 
     def __init__(
         self,
         config: FrigateConfig,
         stop_event: MpEvent,
-        binary: str = STREAM_BINARY,
+        control_socket: str = CONTROL_SOCKET,
         stats_path: str = STATS_PATH,
     ) -> None:
         self.config = config
         self.stop_event = stop_event
-        self.binary = binary
+        self.control_socket = control_socket
         self.stats_path = stats_path
-        self.process: subprocess.Popen[str] | None = None
+        self.connection: socket.socket | None = None
+        self._writer: IO[str] | None = None
         self.server_logger = logging.getLogger("frigate.stream")
         self._startup = server_config(config)
         self._startup["stats_path"] = stats_path
-        # what the running server was told since startup, replayed on restart
+        # names the current session in its stats
+        self._session = ""
+        self._pid: int | None = None
+        # what the running session was told since startup, replayed on restart
         self._cameras: dict[str, dict] = {}
         self._streams: dict[str, list[str]] = {}
         self._lock = threading.Lock()
@@ -556,7 +571,8 @@ class StreamServer:
 
     @property
     def pid(self) -> int | None:
-        return self.process.pid if self.process else None
+        """The session's process, as its stats last named it."""
+        return self._pid
 
     @property
     def streams(self) -> dict[str, list[str]]:
@@ -626,100 +642,127 @@ class StreamServer:
             self._send({"command": "reconnect", "name": name})
 
     def stats(self) -> dict[str, Any]:
-        """The server's latest stats, empty while it isn't running."""
+        """The session's latest stats, empty while none is running."""
         try:
             with open(self.stats_path) as f:
                 stats: dict[str, Any] = json.load(f)
         except OSError, ValueError:
             return {}
 
-        # a stale file from a server that has since exited
-        if stats.get("pid") != self.pid:
+        # a stale file from a session that has since ended
+        if not self._session or stats.get("session") != self._session:
             return {}
 
+        self._pid = stats.get("pid")
         return stats
 
     def _send(self, message: dict) -> None:
         """Write a command; called with the lock held."""
-        process = self.process
+        writer = self._writer
 
-        if process is None or process.poll() is not None:
-            # the restarted server gets it with the rest
+        if writer is None:
+            # the next session gets it with the rest
             return
 
         try:
-            process.stdin.write(json.dumps(message) + "\n")  # type: ignore[union-attr]
-            process.stdin.flush()  # type: ignore[union-attr]
-        except BrokenPipeError, OSError:
+            writer.write(json.dumps(message) + "\n")
+            writer.flush()
+        except OSError, ValueError:
             pass
 
-    def _spawn(self) -> subprocess.Popen[str]:
-        process = subprocess.Popen(
-            [self.binary],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            bufsize=1,
-        )
-        stdin: IO[str] = process.stdin  # type: ignore[assignment]
-        # a restarted server takes the streams of the config as it is now,
+    def _connect(self) -> tuple[socket.socket, IO[str]]:
+        """Open a session and send it its config; called with the lock held."""
+        connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+
+        try:
+            connection.connect(self.control_socket)
+        except OSError:
+            connection.close()
+            raise
+
+        reader = connection.makefile("r", encoding="utf-8", errors="replace")
+        writer = connection.makefile("w", encoding="utf-8")
+        # a new session takes the streams of the config as it is now,
         # which includes those the API added and saved since startup
         try:
             self._startup["streams"] = configured_streams(self.config)
         except Exception:
             logger.exception("Failed to rebuild the streams, keeping the old ones")
 
+        self._session = uuid.uuid4().hex
+        self._pid = None
         startup = dict(self._startup)
         startup["streams"] = dict(self._startup["streams"]) | self._streams
         startup["cameras"] = self._cameras
+        startup["session"] = self._session
 
         try:
-            stdin.write(json.dumps(startup) + "\n")
-            stdin.flush()
-        except BrokenPipeError:
-            # it already exited, which the supervisor finds out when it waits
+            writer.write(json.dumps(startup) + "\n")
+            writer.flush()
+        except OSError:
+            # it already ended, which the supervisor finds out when it reads
             pass
 
-        logger.info("Stream server started: %s", process.pid)
-        return process
+        self.connection = connection
+        self._writer = writer
+        logger.info("Stream server session started")
+        return connection, reader
 
-    def _forward_logs(self, process: subprocess.Popen[str]) -> None:
-        stdout: IO[str] = process.stdout  # type: ignore[assignment]
+    def _forward_logs(self, reader: IO[str]) -> None:
+        try:
+            for line in reader:
+                level_name, _, message = line.rstrip().partition(" ")
+                level = logging.getLevelNamesMapping().get(level_name)
 
-        for line in stdout:
-            level_name, _, message = line.rstrip().partition(" ")
-            level = logging.getLevelNamesMapping().get(level_name)
-
-            if level is None:
-                # FFmpeg's own messages, only shown when debugging
-                self.server_logger.debug("%s", line.rstrip())
-            else:
-                self.server_logger.log(level, "%s", message)
+                if level is None:
+                    # FFmpeg's own messages, only shown when debugging
+                    self.server_logger.debug("%s", line.rstrip())
+                else:
+                    self.server_logger.log(level, "%s", message)
+        except OSError, ValueError:
+            # the connection was closed under us
+            pass
 
     def _should_stop(self) -> bool:
         return self._stopping or self.stop_event.is_set()
 
     def _supervise(self) -> None:
+        waiting_since: float | None = None
+
         while True:
             with self._lock:
                 if self._should_stop():
                     return
 
                 try:
-                    process = self._spawn()
-                except OSError:
-                    logger.exception("Failed to start the stream server")
-                    return
+                    connection, reader = self._connect()
+                except OSError as err:
+                    # the server starts with the container and may not be
+                    # listening yet
+                    if waiting_since is None:
+                        waiting_since = time.monotonic()
+                        logger.info("Waiting for the stream server: %s", err)
+                    elif time.monotonic() - waiting_since > 30:
+                        logger.error("The stream server isn't answering: %s", err)
+                        waiting_since = time.monotonic()
+                    connection = None
 
-                self.process = process
+            if connection is None:
+                self.stop_event.wait(1)
+                continue
 
-            self._forward_logs(process)
-            code = process.wait()
+            waiting_since = None
+            self._forward_logs(reader)
 
-            for stream in (process.stdin, process.stdout):
+            with self._lock:
+                self._writer = None
+                self.connection = None
+                self._session = ""
+                self._pid = None
+
+            for stream in (reader, connection):
                 try:
-                    stream.close()  # type: ignore[union-attr]
+                    stream.close()
                 except OSError:
                     pass
 
@@ -733,27 +776,29 @@ class StreamServer:
                 RESTART_WINDOW_S
             ):
                 logger.error(
-                    "The stream server keeps exiting (code %s), not restarting it",
-                    code,
+                    "The stream server session keeps ending, not starting another"
                 )
                 return
 
-            logger.warning("The stream server exited with code %s, restarting it", code)
+            logger.warning("The stream server session ended, starting another")
             self.stop_event.wait(1)
 
     def stop(self) -> None:
         with self._lock:
             self._stopping = True
-            process = self.process
+            connection = self.connection
 
-        if process is not None and process.poll() is None:
-            # closing stdin finishes the segments being written
+        if connection is not None:
+            # the end of the commands finishes the segments being written,
+            # and the session's end closes the connection
             try:
-                process.stdin.close()  # type: ignore[union-attr]
-                process.wait(timeout=15)
-            except OSError, subprocess.TimeoutExpired:
-                logger.info("The stream server didn't exit, killing it")
-                process.kill()
-                process.wait()
+                connection.shutdown(socket.SHUT_WR)
+            except OSError:
+                pass
 
-        self._supervisor.join(timeout=5)
+        self._supervisor.join(timeout=STOP_TIMEOUT_S)
+
+        if self._supervisor.is_alive():
+            logger.info("The stream server session didn't end in time")
+            if connection is not None:
+                connection.close()

@@ -1057,7 +1057,7 @@ class TestHttpMedia(BaseTestHttp):
         A truncated shutdown segment with no audio on an otherwise
         audio-bearing stream is served by neither stream; the timeline
         compresses over it like any recording gap because a small hole
-        beats a manifest nginx-vod rejects for track count mismatch.
+        beats a manifest the VOD server rejects for track count mismatch.
         """
         with AuthTestClient(self.app) as client:
             # main covers 1000-1050 plus a sub-second video-only glitch;

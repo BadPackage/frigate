@@ -17,7 +17,7 @@ def origin_allowed(
 
     Browsers always send Origin on a WebSocket handshake, so a missing Origin
     means a non-browser client. A page cannot add headers to a handshake, so
-    X-Forwarded-Host comes from a proxy. Ports are ignored because nginx
+    X-Forwarded-Host comes from a proxy. Ports are ignored because the HTTP server
     forwards Host without one.
     """
     if origin is None:

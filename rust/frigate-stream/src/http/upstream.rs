@@ -157,6 +157,7 @@ impl Upstream {
         match self.send(outgoing).await {
             Ok(mut response) => {
                 strip_hop_by_hop(response.headers_mut());
+                rewrite_location(response.headers_mut(), ctx);
                 Ok(response)
             }
             Err(e) => {
@@ -222,7 +223,26 @@ impl Upstream {
 
         let (mut parts, incoming) = response.into_parts();
         strip_hop_by_hop(&mut parts.headers);
+        rewrite_location(&mut parts.headers, ctx);
         Response::from_parts(parts, incoming.map_err(Error::from).boxed_unsync())
+    }
+}
+
+/// A backend's absolute redirect names plain http, since it only sees this
+/// server; behind TLS it is turned into https, as nginx's proxy_redirect.
+fn rewrite_location(headers: &mut HeaderMap, ctx: &Ctx) {
+    if ctx.scheme != "https" {
+        return;
+    }
+
+    let rewritten = headers
+        .get(header::LOCATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("http://"))
+        .and_then(|rest| HeaderValue::from_str(&format!("https://{rest}")).ok());
+
+    if let Some(value) = rewritten {
+        headers.insert(header::LOCATION, value);
     }
 }
 

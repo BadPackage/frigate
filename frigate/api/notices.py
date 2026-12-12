@@ -49,7 +49,7 @@ def unhide_all_notices(request: Request) -> JSONResponse:
     return JSONResponse(content={"success": True, "message": "Notices shown again"})
 
 
-# the id goes in the body because nginx merges slashes and resolves dot segments
+# the id goes in the body because the HTTP server merges slashes and resolves dot segments
 # in the path after decoding it
 @router.post(
     "/notices/acknowledge",
