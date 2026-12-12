@@ -154,6 +154,16 @@ fn write_mvhd(out: &mut Vec<u8>, duration: u64, next_track: u32) {
 }
 
 fn write_tkhd(out: &mut Vec<u8>, id: u32, track: &Track, duration: u64) {
+    write_tkhd_fields(
+        out,
+        id,
+        track.codec.is_video(),
+        track.dimensions().unwrap_or((0, 0)),
+        duration,
+    );
+}
+
+fn write_tkhd_fields(out: &mut Vec<u8>, id: u32, video: bool, (w, h): (u32, u32), duration: u64) {
     write_full_box(out, b"tkhd", 1, 3, |out| {
         u64be(out, 0);
         u64be(out, 0);
@@ -162,17 +172,20 @@ fn write_tkhd(out: &mut Vec<u8>, id: u32, track: &Track, duration: u64) {
         u64be(out, duration);
         out.extend_from_slice(&[0; 8]);
         u16be(out, 0); // layer
-        u16be(out, if track.codec.is_video() { 0 } else { 1 }); // alternate group
-        u16be(out, if track.codec.is_video() { 0 } else { 0x100 }); // volume
+        u16be(out, if video { 0 } else { 1 }); // alternate group
+        u16be(out, if video { 0 } else { 0x100 }); // volume
         u16be(out, 0);
         MATRIX.iter().for_each(|v| u32be(out, *v));
-        let (w, h) = track.dimensions().unwrap_or((0, 0));
         u32be(out, w << 16);
         u32be(out, h << 16);
     });
 }
 
 fn write_mdhd_hdlr(out: &mut Vec<u8>, track: &Track, timescale: u32, duration: u64) {
+    write_mdhd_hdlr_fields(out, track.codec.is_video(), timescale, duration);
+}
+
+fn write_mdhd_hdlr_fields(out: &mut Vec<u8>, video: bool, timescale: u32, duration: u64) {
     write_full_box(out, b"mdhd", 1, 0, |out| {
         u64be(out, 0);
         u64be(out, 0);
@@ -183,13 +196,9 @@ fn write_mdhd_hdlr(out: &mut Vec<u8>, track: &Track, timescale: u32, duration: u
     });
     write_full_box(out, b"hdlr", 0, 0, |out| {
         u32be(out, 0);
-        out.extend_from_slice(if track.codec.is_video() {
-            b"vide"
-        } else {
-            b"soun"
-        });
+        out.extend_from_slice(if video { b"vide" } else { b"soun" });
         out.extend_from_slice(&[0; 12]);
-        out.extend_from_slice(if track.codec.is_video() {
+        out.extend_from_slice(if video {
             b"VideoHandler\0"
         } else {
             b"SoundHandler\0"
@@ -197,8 +206,8 @@ fn write_mdhd_hdlr(out: &mut Vec<u8>, track: &Track, timescale: u32, duration: u
     });
 }
 
-fn write_media_header(out: &mut Vec<u8>, track: &Track) {
-    if track.codec.is_video() {
+fn write_media_header(out: &mut Vec<u8>, video: bool) {
+    if video {
         write_full_box(out, b"vmhd", 0, 1, |out| out.extend_from_slice(&[0; 8]));
     } else {
         write_full_box(out, b"smhd", 0, 0, |out| out.extend_from_slice(&[0; 4]));
@@ -212,28 +221,52 @@ fn write_media_header(out: &mut Vec<u8>, track: &Track) {
     });
 }
 
+/// A track of an init segment.
+pub struct InitTrack<'a> {
+    pub video: bool,
+    pub timescale: u32,
+    /// The stsd sample entry
+    pub entry: &'a [u8],
+    pub dimensions: (u32, u32),
+}
+
 /// The init segment of a fragmented MP4 holding `tracks`, which get ids 1, 2...
 pub fn init_segment(tracks: &[&Track]) -> Option<Vec<u8>> {
     let entries: Vec<Vec<u8>> = tracks
         .iter()
         .map(|t| sample_entry(t))
         .collect::<Option<_>>()?;
+    let init: Vec<InitTrack> = tracks
+        .iter()
+        .zip(&entries)
+        .map(|(t, entry)| InitTrack {
+            video: t.codec.is_video(),
+            timescale: timescale(t),
+            entry,
+            dimensions: t.dimensions().unwrap_or((0, 0)),
+        })
+        .collect();
+    Some(init_segment_of(&init))
+}
+
+/// The init segment of a fragmented MP4 with these tracks, ids 1, 2...
+pub fn init_segment_of(tracks: &[InitTrack]) -> Vec<u8> {
     let mut out = Vec::new();
     write_ftyp(&mut out, true);
     write_box(&mut out, b"moov", |out| {
         write_mvhd(out, 0, tracks.len() as u32 + 1);
 
-        for (i, (track, entry)) in tracks.iter().zip(&entries).enumerate() {
+        for (i, track) in tracks.iter().enumerate() {
             write_box(out, b"trak", |out| {
-                write_tkhd(out, i as u32 + 1, track, 0);
+                write_tkhd_fields(out, i as u32 + 1, track.video, track.dimensions, 0);
                 write_box(out, b"mdia", |out| {
-                    write_mdhd_hdlr(out, track, timescale(track), 0);
+                    write_mdhd_hdlr_fields(out, track.video, track.timescale, 0);
                     write_box(out, b"minf", |out| {
-                        write_media_header(out, track);
+                        write_media_header(out, track.video);
                         write_box(out, b"stbl", |out| {
                             write_full_box(out, b"stsd", 0, 0, |out| {
                                 u32be(out, 1);
-                                out.extend_from_slice(entry);
+                                out.extend_from_slice(track.entry);
                             });
                             for kind in [b"stts", b"stsc", b"stco"] {
                                 write_full_box(out, kind, 0, 0, |out| u32be(out, 0));
@@ -260,7 +293,7 @@ pub fn init_segment(tracks: &[&Track]) -> Option<Vec<u8>> {
             }
         });
     });
-    Some(out)
+    out
 }
 
 /// One sample in a fragment.
@@ -370,7 +403,7 @@ pub fn moov(tracks: &[(&Track, &[u8], u32, &[SampleInfo])]) -> Vec<u8> {
                 write_box(out, b"mdia", |out| {
                     write_mdhd_hdlr(out, track, *scale, duration);
                     write_box(out, b"minf", |out| {
-                        write_media_header(out, track);
+                        write_media_header(out, track.codec.is_video());
                         write_box(out, b"stbl", |out| {
                             write_full_box(out, b"stsd", 0, 0, |out| {
                                 u32be(out, 1);

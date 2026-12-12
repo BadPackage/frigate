@@ -1,0 +1,56 @@
+{
+ "cache": true,
+ "discontinuity": false,
+ "consistentSequenceMediaInfo": true,
+ "durations": [
+  8000,
+  10000,
+  10000,
+  6500
+ ],
+ "sequences": [
+  {
+   "clips": [
+    {
+     "type": "source",
+     "path": "/fixtures/media/a0.mp4",
+     "clipFrom": 2000,
+     "keyFrameDurations": [
+      2000,
+      2000,
+      2000
+     ]
+    },
+    {
+     "type": "source",
+     "path": "/fixtures/media/a1.mp4",
+     "keyFrameDurations": [
+      2000,
+      2000,
+      2000,
+      2000
+     ]
+    },
+    {
+     "type": "source",
+     "path": "/fixtures/media/a2.mp4",
+     "keyFrameDurations": [
+      2000,
+      2000,
+      2000,
+      2000
+     ]
+    },
+    {
+     "type": "source",
+     "path": "/fixtures/media/a3.mp4",
+     "keyFrameDurations": [
+      2000,
+      2000,
+      2000
+     ]
+    }
+   ]
+  }
+ ]
+}

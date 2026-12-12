@@ -24,4 +24,5 @@ pub mod source;
 pub mod stats;
 pub mod timeline;
 pub mod transcribe;
+pub mod vod;
 pub mod webrtc;
