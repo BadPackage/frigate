@@ -36,7 +36,7 @@
 
 ### 0. Real-camera verification (gates everything below)
 Nothing merged since 2026-12-07 has run against a real camera yet:
-- HTTP server and VOD: recording playback (scrubbing, discontinuities, HA ingress), exports, login and proxy auth, TLS with a mounted certificate
+- HTTP server leftovers: exports, HA ingress, TLS with a mounted certificate (login, logout, recording playback at speed and live passed on 2026-12-12)
 - Audio detection: MQTT topics and audio events from `frigate-stream`
 - Rust trackers in `frigate-detector`: tracking quality, PTZ autotracking
 - Live transcription: zipformer, Whisper (CPU and CUDA) and GenAI backends
