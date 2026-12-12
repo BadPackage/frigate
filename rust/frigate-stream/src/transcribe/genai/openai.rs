@@ -1,7 +1,3 @@
-//! The OpenAI and Azure OpenAI providers: `OpenAIClient.transcribe` from
-//! frigate/genai/plugins/openai.py (and azure-openai.py, which inherits it),
-//! sending what openai-python's `audio.transcriptions.create` sends.
-
 use std::thread;
 use std::time::Duration;
 
@@ -20,11 +16,9 @@ const LANGUAGES_ARRAY_MODEL_PREFIX: &str = "gpt-transcribe";
 
 const DEFAULT_BASE_URL: &str = "https://api.openai.com/v1";
 
-/// openai-python's DEFAULT_MAX_RETRIES.
 const DEFAULT_MAX_RETRIES: u32 = 2;
 const INITIAL_RETRY_DELAY: f64 = 0.5;
 const MAX_RETRY_DELAY: f64 = 8.0;
-/// Server-directed delays past this are not waited out.
 const MAX_RETRY_AFTER_DELAY: f64 = 120.0;
 
 /// The `unreserved` set plus what openai-python's `path_template` leaves
@@ -33,9 +27,7 @@ const PATH_SAFE: &[u8] = b"-._~!$&'()*+,;=:@";
 
 pub struct OpenAi {
     http: Http,
-    /// The transcriptions URL, query included.
     url: String,
-    /// Everything but Content-Type, which depends on the multipart boundary.
     headers: Vec<(String, String)>,
     model: String,
     max_retries: u32,
@@ -47,8 +39,6 @@ impl OpenAi {
     pub fn new(config: &GenAiConfig, http: Http) -> Result<Self, String> {
         let options = &config.provider_options;
 
-        // provider_options may carry api_key and override the configured one,
-        // as `{"api_key": ..., **provider_opts}` does
         let api_key = match options.get("api_key") {
             Some(value) => value.as_str().map(str::to_string),
             None => config.api_key.clone(),
@@ -110,8 +100,6 @@ impl OpenAi {
             .ok_or("Azure OpenAI base_url is missing api-version.")?;
         let endpoint = format!("{}://{}/", parsed.scheme, parsed.netloc);
 
-        // An explicit key wins; otherwise the SDK prefers an AD token from
-        // the environment over a key from it.
         let auth = match &config.api_key {
             Some(key) => ("api-key".to_string(), key.clone()),
             None => match (env("AZURE_OPENAI_AD_TOKEN"), env("AZURE_OPENAI_API_KEY")) {
@@ -125,8 +113,6 @@ impl OpenAi {
             },
         };
 
-        // the SDK routes /audio/transcriptions through the deployment named
-        // by the model, under {endpoint}/openai
         let url = format!(
             "{}/openai/deployments/{}/audio/transcriptions?api-version={}",
             endpoint.trim_end_matches('/'),
@@ -148,8 +134,6 @@ impl OpenAi {
         &self.url
     }
 
-    /// The multipart body `audio.transcriptions.create` builds, fields in its
-    /// order: model, language, response_format, the extra_body fields, file.
     fn form(&self, audio: &[u8], language: Option<&str>) -> (String, Vec<u8>) {
         let languages_array = py_strip(&self.model)
             .to_lowercase()
@@ -177,9 +161,6 @@ impl OpenAi {
         form.file("file", "audio.wav", "audio/wav", audio).finish()
     }
 
-    /// One request with openai-python's retry policy: connection errors,
-    /// timeouts, 408, 409, 429 and 5xx are retried with exponential backoff,
-    /// or after the server's Retry-After.
     fn send(&self, content_type: &str, body: &[u8]) -> Result<Reply, String> {
         let mut headers = self.headers.clone();
         headers.push(("Content-Type".to_string(), content_type.to_string()));
@@ -264,7 +245,6 @@ fn parse_text(reply: &Reply) -> Option<String> {
     (!text.is_empty()).then_some(text)
 }
 
-/// `_should_retry` of openai-python's base client.
 fn should_retry(reply: &Reply) -> bool {
     if let Some(after) = retry_after(reply)
         && after.is_finite()
@@ -273,7 +253,6 @@ fn should_retry(reply: &Reply) -> bool {
         return false;
     }
 
-    // the server may say outright whether to retry
     match reply.header("x-should-retry") {
         Some("true") => return true,
         Some("false") => return false,
@@ -283,8 +262,6 @@ fn should_retry(reply: &Reply) -> bool {
     matches!(reply.status, 408 | 409 | 429) || reply.status >= 500
 }
 
-/// `_calculate_retry_timeout`: the server's delay when it gives a sane one,
-/// else 0.5 s doubling per retry up to 8 s, less up to 25% jitter.
 fn retry_delay(retries_taken: u32, reply: Option<&Reply>, random: f64) -> f64 {
     if let Some(after) = reply.and_then(retry_after)
         && after.is_finite()
@@ -301,8 +278,6 @@ fn retry_delay(retries_taken: u32, reply: Option<&Reply>, random: f64) -> f64 {
     (sleep * jitter).max(0.0)
 }
 
-/// Seconds from retry-after-ms, then retry-after as a number, then as an
-/// HTTP date.
 fn retry_after(reply: &Reply) -> Option<f64> {
     for (header, divisor) in [("retry-after-ms", 1000.0), ("retry-after", 1.0)] {
         let Some(value) = reply.header(header) else {
@@ -365,10 +340,6 @@ fn query_value(value: &Value) -> String {
     }
 }
 
-/// The headers every openai-python client sends: auth, Accept, the
-/// organization and project (from the environment when not given), then
-/// OPENAI_CUSTOM_HEADERS and `default_headers` over them. The SDK's
-/// X-Stainless telemetry headers describe a Python runtime and are left out.
 fn sdk_headers(
     auth: (String, String),
     organization: Option<String>,
@@ -408,13 +379,11 @@ fn sdk_headers(
     headers
 }
 
-/// Replaces a header case-insensitively, or adds it.
 fn set_header(headers: &mut Vec<(String, String)>, name: String, value: String) {
     headers.retain(|(existing, _)| !existing.eq_ignore_ascii_case(&name));
     headers.push((name, value));
 }
 
-/// Python's `urllib.parse.quote(value, safe=...)`.
 fn quote(value: &str, safe: &[u8]) -> String {
     let mut out = String::with_capacity(value.len());
 
@@ -478,7 +447,6 @@ impl UrlParts {
         }
     }
 
-    /// The first non-blank value of `key`, as `parse_qs(query)[key][0]`.
     fn query_value(&self, key: &str) -> Option<String> {
         url::form_urlencoded::parse(self.query.as_bytes())
             .find(|(name, value)| name == key && !value.is_empty())
@@ -531,7 +499,6 @@ mod tests {
         let server = reply(429, &[("Retry-After", "3")], "");
         assert_eq!(retry_delay(0, Some(&server), 0.0), 3.0);
 
-        // out of range server delays fall back to the backoff
         let server = reply(429, &[("retry-after", "0")], "");
         assert_eq!(retry_delay(1, Some(&server), 0.0), 1.0);
     }
@@ -581,7 +548,6 @@ mod tests {
             Some(" obj ")
         );
         assert_eq!(parse_text(&reply(200, &[], "")), None);
-        // JSON that is not the object form is a transcript like any other
         assert_eq!(parse_text(&reply(200, &[], "42")).as_deref(), Some("42"));
     }
 

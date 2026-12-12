@@ -1,11 +1,3 @@
-/**
- * restreams settings page tests -- MEDIUM tier.
- *
- * Regression coverage for the compat-mode (ffmpeg:) URL editor: unknown
- * fragments like #timeout=10 must remain visible and editable when the
- * stream is using compatibility mode.
- */
-
 import { test, expect } from "../../fixtures/frigate-test";
 import type { Page } from "@playwright/test";
 
@@ -88,15 +80,11 @@ test.describe("restreams settings — ffmpeg compat mode @medium", () => {
     );
     await urlInput.blur();
 
-    // Reopen and re-focus to assert the new value round-tripped through
-    // parseFfmpegBaseAndExtras + buildFfmpegUrl back into the displayed text.
     await urlInput.focus();
     await expect(urlInput).toHaveValue(
       "rtsp://user:pass@192.168.0.20:554/Stream1#timeout=10#backchannel=0",
     );
 
-    // Save and verify the persisted URL includes both extras after the
-    // recognized video/audio directives.
     await frigateApp.page.getByRole("button", { name: "Save" }).click();
     await expect
       .poll(() => capture.capturedConfig(), { timeout: 5_000 })
@@ -118,13 +106,11 @@ test.describe("restreams settings — ffmpeg compat mode @medium", () => {
   }) => {
     const capture = await installRawPathsRoute(
       frigateApp.page,
-      // Idiomatic ffmpeg source fallback: copy if source has the codec, else transcode
       "ffmpeg:rtsp://user:pass@192.168.0.20:554/Stream1#video=copy#audio=copy#audio=opus",
     );
     await frigateApp.goto("/settings?page=systemGo2rtcStreams");
     await expandStream(frigateApp.page, STREAM_NAME);
 
-    // Two pre-populated audio rows — one per #audio= fragment.
     const audioLabel = frigateApp.page.locator(`label:text-is("Audio")`);
     const audioRowsContainer = audioLabel.locator("xpath=../..");
     await expect(audioRowsContainer.getByRole("combobox")).toHaveCount(2);
@@ -135,13 +121,11 @@ test.describe("restreams settings — ffmpeg compat mode @medium", () => {
       "Transcode to Opus",
     );
 
-    // Add a third audio codec via the LuPlus next to the "Audio" label.
     await audioRowsContainer
       .getByRole("button", { name: "Add audio codec" })
       .click();
     await expect(audioRowsContainer.getByRole("combobox")).toHaveCount(3);
 
-    // Change the newly-added entry to AAC.
     await audioRowsContainer.getByRole("combobox").nth(2).click();
     await frigateApp.page
       .getByRole("option", { name: "Transcode to AAC" })
@@ -178,8 +162,6 @@ test.describe("restreams settings — ffmpeg compat mode @medium", () => {
     const removeButtons = audioRowsContainer.getByRole("button", {
       name: "Remove codec",
     });
-    // Primary (audio=copy) row is permanent and has no X; only the audio=opus
-    // fallback exposes a remove button.
     await expect(removeButtons).toHaveCount(1);
 
     await removeButtons.first().click();

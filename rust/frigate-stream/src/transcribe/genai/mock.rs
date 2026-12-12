@@ -1,6 +1,3 @@
-//! A tiny HTTP server for the provider tests: it records each request and
-//! answers with the next canned response.
-
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
@@ -10,7 +7,6 @@ use std::time::Duration;
 #[derive(Clone, Debug)]
 pub struct Captured {
     pub method: String,
-    /// Path and query, as on the request line.
     pub path: String,
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
@@ -28,7 +24,6 @@ impl Captured {
         String::from_utf8_lossy(&self.body).into_owned()
     }
 
-    /// The multipart boundary from the Content-Type header.
     pub fn boundary(&self) -> String {
         self.header("content-type")
             .and_then(|ct| ct.strip_prefix("multipart/form-data; boundary="))
@@ -87,7 +82,6 @@ impl Canned {
 }
 
 pub struct MockServer {
-    /// http://127.0.0.1:port, no trailing slash.
     pub base: String,
     requests: Arc<Mutex<Vec<Captured>>>,
 }

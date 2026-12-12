@@ -36,17 +36,12 @@ from frigate.util.builtin import get_record_segment_time
 from frigate.video.stream_server import StreamServer
 
 RECORD_GRACE_SECONDS = 90
-
-# a camera that delivers no frame for this long is offline and reconnected
 NO_FRAMES_TIMEOUT = 20
-# seconds without frames before detect is reported offline
 DETECT_OFFLINE_GRACE = 3
 
 
 @dataclass
 class RoleStatus:
-    """Publishes a role's status when it changes or the resend interval elapses."""
-
     requestor: InterProcessRequestor
     topic: str
     resend_interval: float
@@ -54,7 +49,6 @@ class RoleStatus:
     last_update_time: float = 0.0
 
     def send(self, status: str, now: float) -> None:
-        """Publish a changed status or resend it after the configured interval."""
         if (
             status != self.last_status
             or (now - self.last_update_time) >= self.resend_interval
@@ -122,11 +116,9 @@ class CameraWatchdog(threading.Thread):
             for stream_type in RECORD_STREAM_TYPES
         }
 
-        # Stall tracking (based on last processed frame)
         self._stall_timestamps: deque[float] = deque()
         self._stall_active: bool = False
 
-        # Status caching to reduce message volume
         self.detect_status = self._role_status("detect")
         self.record_status = {
             stream_type: self._role_status(role)
@@ -151,9 +143,6 @@ class CameraWatchdog(threading.Thread):
             )
 
     def _stream_staleness(self, stream_type: str, now_utc: datetime) -> str | None:
-        """Return why the stream's segments are stale, or None if they're healthy."""
-        # the server needs time to cut a first segment after recording is
-        # enabled and after a reconnect, per stream
         in_grace_period = (
             self.record_enable_time is not None
             and (now_utc - self.record_enable_time)
@@ -191,7 +180,6 @@ class CameraWatchdog(threading.Thread):
         return None
 
     def _no_frames_received(self, last_frame: float, now: float) -> bool:
-        """Whether the server handed detection no new frame in the timeout."""
         if last_frame != self.last_frame_value:
             self.last_frame_value = last_frame
             self.last_frame_change = now
@@ -200,7 +188,6 @@ class CameraWatchdog(threading.Thread):
         return now - self.last_frame_change > NO_FRAMES_TIMEOUT
 
     def _recorded_streams(self) -> list[str]:
-        """Record stream types that are currently recording."""
         return [
             stream_type
             for stream_type in RECORD_STREAM_TYPES
@@ -212,7 +199,6 @@ class CameraWatchdog(threading.Thread):
         ]
 
     def _apply(self) -> None:
-        """Tell the server what to run for the camera."""
         self.server.set_camera(
             self.config.name,
             self.config,
@@ -222,7 +208,6 @@ class CameraWatchdog(threading.Thread):
         self.last_frame_change = time.monotonic()
 
     def _restart(self) -> None:
-        """Apply a changed config, giving recording its startup grace again."""
         self._apply()
         self._reset_segment_times()
         self.record_enable_time = datetime.now().astimezone(UTC)
@@ -261,7 +246,6 @@ class CameraWatchdog(threading.Thread):
                 )
 
     def _update_stalls(self, camera_fps: float) -> None:
-        """Count stalls from the time of the last frame detection processed."""
         now = datetime.now().timestamp()
         processed_ts = float(self.camera_metrics.detection_frame.value)
 
@@ -286,10 +270,6 @@ class CameraWatchdog(threading.Thread):
         self.camera_metrics.stalls_last_hour.value = len(self._stall_timestamps)
 
     def _check_health(self, last_restart_time: float) -> float:
-        """Publish the camera's status and reconnect what stopped working.
-
-        Returns the time of the last reconnect.
-        """
         name = self.config.name
         stats = self.server.stats()
         camera: dict[str, Any] = stats.get("cameras", {}).get(name, {})
@@ -298,14 +278,12 @@ class CameraWatchdog(threading.Thread):
 
         self.camera_metrics.camera_fps.value = camera_fps
         self.camera_metrics.skipped_fps.value = float(camera.get("skipped_fps", 0))
-        # audio detection runs in the server, which keeps the last levels
         self.camera_metrics.audio_rms.value = float(camera.get("audio_rms", 0))
         self.camera_metrics.audio_dBFS.value = float(camera.get("audio_dBFS", 0))
         self.camera_metrics.ffmpeg_pid.value = self.server.pid or 0
         # the server is shared, so its process cpu would count every camera
         self.camera_metrics.stream_cpu.value = float(camera.get("cpu", 0))
 
-        # monotonic so a wall clock step can't trigger or block reconnects
         now = time.monotonic()
         can_restart = now - last_restart_time >= self.sleeptime
         detect_stream = self.server.camera_stream(name, "detect")

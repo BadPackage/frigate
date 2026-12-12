@@ -1,5 +1,3 @@
-"""Bucket recording motion into the activity series the review timeline shows."""
-
 from collections.abc import Iterable
 from typing import Any
 

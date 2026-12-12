@@ -1,9 +1,3 @@
-//! Whole camera pipelines against the Python tracker: the same synthetic
-//! scenes, through motion detection, regions, a stand in detector and
-//! tracking, must give the same tracked objects frame by frame.
-//!
-//! The fixtures come from `gen_tracker_fixtures.py` (see tracker_parity.rs).
-
 mod common;
 
 use common::{FakeDetector, frame_time, scenario, synth_frame};

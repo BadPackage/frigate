@@ -45,7 +45,6 @@ const KEY_FRAMES_ANY_STALL_RATE = 4;
 const SEEK_SETTLE_MS = 1000;
 const MEDIA_SEGMENT_URL = /\.m4s(\?|$)/;
 
-// the recording stream a playlist plays (main, sub, or the merged default)
 function playlistStream(playlist: string): string {
   return playlist.match(/\/vod\/[^/]+\/(main|sub)\/start\//)?.[1] ?? "auto";
 }
@@ -251,7 +250,6 @@ export default function HlsVideoPlayer({
   // it on the outgoing playlist
   const bufferLengthRef = useRef(bufferLength);
 
-  // re-derived on every rate change and once the stream's bitrate is known
   const applyBufferConfig = useCallback(() => {
     const hls = hlsRef.current;
     if (!hls) {
@@ -273,11 +271,9 @@ export default function HlsVideoPlayer({
     applyBufferConfig();
   }, [bufferLength, applyBufferConfig]);
 
-  // keyframes-only playback, and the rate that needed it
   const keyFramesOnlyRef = useRef(false);
   const keyFramesRateRef = useRef(0);
   const lastSeekRef = useRef(0);
-  // whether the current source has played, so its startup isn't a stall
   const playedRef = useRef(false);
   const streamRef = useRef<string>(undefined);
 
@@ -393,7 +389,6 @@ export default function HlsVideoPlayer({
     failureReportedRef.current = false;
     playedRef.current = false;
 
-    // another stream may decode or load in time at full frames
     const stream = playlistStream(currentSource.playlist);
     if (streamRef.current !== stream) {
       streamRef.current = stream;

@@ -12,7 +12,6 @@ use std::ptr;
 
 use memmap2::{Mmap, MmapMut};
 
-/// Frame segments by name, mapped on first use.
 pub struct Frames {
     dir: PathBuf,
     maps: HashMap<String, (u64, Mmap)>,
@@ -96,7 +95,6 @@ pub struct Stats {
 pub const STATS_SIZE: usize = 16;
 
 impl Stats {
-    /// Map the stats file, or keep the stats to ourselves without one.
     pub fn open(path: Option<&Path>) -> Result<Self, String> {
         let map = match path {
             None => None,
@@ -134,12 +132,10 @@ impl Stats {
         }
     }
 
-    /// A detection started at `start` (see [`monotonic`]).
     pub fn start(&mut self, start: f64) {
         self.write(0, start);
     }
 
-    /// The detection finished after `seconds`.
     pub fn finish(&mut self, seconds: f64) -> f64 {
         let average = match self.average {
             None => seconds,
@@ -171,7 +167,6 @@ mod tests {
         assert_eq!(frames.get("front", 12).unwrap(), &[1u8; 12]);
         assert!(frames.get("front", 13).is_err());
 
-        // recreated larger under the same name
         std::fs::remove_file(dir.join("front")).unwrap();
         std::fs::write(dir.join("front"), [2u8; 24]).unwrap();
         assert_eq!(frames.get("front", 24).unwrap(), &[2u8; 24]);

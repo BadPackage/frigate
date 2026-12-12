@@ -43,14 +43,10 @@ const LIVE_TARGET_MIN = 0.3;
 const SAFARI_LIVE_TARGET_MIN = 0.75;
 const LIVE_TARGET_MAX = 1.5;
 const LIVE_TARGET_STALL_STEP = 0.25;
-// after this long without a stall the target shrinks back a step
 const LIVE_TARGET_RELAX_MS = 30000;
 const LIVE_TARGET_RELAX_STEP = 0.1;
-// a stall right after a seek is the seek's, not the network's
 const STALL_AFTER_JUMP_GRACE_MS = 1000;
-// speed up once the buffer runs this far past the target
 const LIVE_CATCHUP_MARGIN = 0.25;
-// seek instead once it runs this far past
 const JUMP_TO_LIVE_EXCESS = 2.5;
 const SAFARI_JUMP_EXCESS = 1.0;
 const MAX_BUFFER_STALL_SECONDS = 10;
@@ -635,8 +631,6 @@ function MSEPlayer({
     };
   };
 
-  // Playback ran out of media: the network delivers less evenly than the
-  // target allows for, so keep more buffered from now on.
   const onWaiting = useCallback(() => {
     if (!isPlaying || !playbackEnabled || !initialSeekDoneRef.current) return;
 
@@ -657,7 +651,6 @@ function MSEPlayer({
     const bufferTime = getBufferedTime(video);
     const now = Date.now();
 
-    // a long run without stalls lets the target creep back down
     if (lastStallRef.current === 0) {
       lastStallRef.current = now;
     } else if (now - lastStallRef.current > LIVE_TARGET_RELAX_MS) {

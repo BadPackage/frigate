@@ -1,5 +1,3 @@
-"""Tests for how cameras are handed to their trackers in frigate-detector."""
-
 import json
 import mmap
 import os
@@ -92,7 +90,6 @@ class TestTrackerSettings(unittest.TestCase):
             run_lengths(camera.motion.rasterized_mask),
         )
 
-        # the settings are what the detector reads as JSON
         json.dumps(settings)
 
     def test_a_dedicated_lpr_camera_has_no_plate_attribute(self):
@@ -142,12 +139,10 @@ class TestPtzMetrics(unittest.TestCase):
             metrics.reset.set()
             metrics.motor_stopped.clear()
 
-            # the layout the tracker in frigate-detector reads
             with open(metrics.path, "r+b") as f:
                 block = mmap.mmap(f.fileno(), PTZ_METRICS_SIZE)
                 self.assertEqual(struct.unpack_from("<dd", block, 0), (12.5, 13.25))
                 self.assertEqual((block[48], block[49]), (0, 1))
-                # and writes
                 struct.pack_into("<d", block, 16, 99.5)
                 block[49] = 0
                 block.close()

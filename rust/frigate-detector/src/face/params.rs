@@ -1,10 +1,7 @@
-//! Request and result types of the face RPC operations.
-
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-/// Configuration parameters for `face_configure`.
 #[derive(Clone, Debug, Deserialize)]
 pub struct FaceConfigureParams {
     pub detector_path: PathBuf,
@@ -34,7 +31,6 @@ fn default_blur_filter() -> bool {
     true
 }
 
-/// Result returned by `face_configure`.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct FaceConfigureResult {
     pub detector_model_id: u64,
@@ -43,7 +39,6 @@ pub struct FaceConfigureResult {
     pub embedder_device: String,
 }
 
-/// Processing mode for `face_process_shm`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FaceProcessMode {
@@ -51,7 +46,6 @@ pub enum FaceProcessMode {
     Attribute,
 }
 
-/// Parameters for `face_process_shm`.
 #[derive(Clone, Debug, Deserialize)]
 pub struct FaceProcessShmParams {
     #[serde(default)]
@@ -89,7 +83,6 @@ fn default_detection_threshold() -> f32 {
     0.7
 }
 
-/// Result returned by `face_process_shm`.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct FaceProcessShmResult {
     pub status: String,
@@ -127,7 +120,6 @@ impl FaceProcessShmResult {
     }
 }
 
-/// Result returned by `face_recognize` and `face_reprocess`.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct FaceMatchResult {
     pub found: bool,
@@ -138,7 +130,6 @@ pub struct FaceMatchResult {
     pub score: Option<f64>,
 }
 
-/// Result returned by `face_detect_crop`.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct FaceDetectCropResult {
     pub found: bool,

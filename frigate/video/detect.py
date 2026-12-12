@@ -52,7 +52,6 @@ def run_lengths(mask: np.ndarray) -> list[int]:
     if flat.size == 0:
         return [0]
 
-    # where the value changes, plus both ends
     edges = np.flatnonzero(flat[1:] != flat[:-1]) + 1
     bounds = np.concatenate(([0], edges, [flat.size]))
     runs = np.diff(bounds).tolist()
@@ -77,7 +76,6 @@ def tracker_settings(camera: CameraConfig, model: ModelConfig) -> dict[str, Any]
     height = camera.frame_shape[0]
     frame_height = motion.frame_height or height
     motion_size = (frame_height, frame_height * camera.frame_shape[1] // height)
-    # the motion detector works on a smaller frame, with the mask shrunk to it
     resized_mask = cv2.resize(
         motion.rasterized_mask,
         dsize=(motion_size[1], motion_size[0]),
@@ -154,8 +152,6 @@ def tracker_settings(camera: CameraConfig, model: ModelConfig) -> dict[str, Any]
 
 
 class CameraTracker(threading.Thread):
-    """Keeps one camera tracked by a detector."""
-
     def __init__(
         self,
         config: CameraConfig,
@@ -252,7 +248,6 @@ class CameraTracker(threading.Thread):
                         max(self.model_config.width, self.model_config.height),
                     )
                 except Exception:
-                    # keep tracking with the current grid
                     logger.exception(
                         "%s: failed to update the region grid", self.camera
                     )

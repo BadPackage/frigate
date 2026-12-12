@@ -1,5 +1,3 @@
-"""Tests for resolving the stream server pid from cpu usages."""
-
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch

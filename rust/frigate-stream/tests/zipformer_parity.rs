@@ -39,7 +39,6 @@ fn fixture() -> Fixture {
     serde_json::from_str(FIXTURE).unwrap()
 }
 
-/// The generator's triangle wave with noise.
 fn signal() -> Vec<i16> {
     let mut state: u64 = 12345;
 
@@ -93,7 +92,6 @@ fn features_match_kaldi_native_fbank() {
 
 fn read_wav(path: &Path) -> Vec<i16> {
     let data = std::fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    // the test wavs are plain 44 byte headers of 16 kHz mono 16-bit PCM
     let mut pos = 12;
 
     while pos + 8 <= data.len() {

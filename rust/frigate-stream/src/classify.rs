@@ -1,22 +1,13 @@
-//! What audio detection makes of a chunk: its volume, the classes the model
-//! heard in it and which of those count as detections, as Frigate's Python
-//! audio detector computed them.
-
 use std::path::Path;
 
 use crate::config::AudioConfig;
 
 /// Samples per chunk, 0.975 s at 16 kHz: YAMNet's input.
 pub const CHUNK_SAMPLES: usize = 15600;
-/// Full scale of 16-bit PCM.
 pub const MAX_BIT_RANGE: f64 = 32768.0;
-/// Scores below this are not reported at all.
 pub const MIN_CONFIDENCE: f32 = 0.5;
-/// The most classes reported for a chunk.
 pub const MAX_HEARD: usize = 20;
-/// The threshold of a listened label without a filter.
 pub const DEFAULT_THRESHOLD: f64 = 0.8;
-/// Classes in the model.
 pub const CLASSES: usize = 521;
 
 /// The RMS and dBFS of a chunk. Silence is 0 dBFS, as Frigate reported it.
@@ -36,7 +27,6 @@ pub fn levels(samples: &[i16]) -> (f64, f64) {
     (rms, dbfs)
 }
 
-/// The model input: samples scaled to [-1, 1).
 pub fn waveform(samples: &[i16]) -> Vec<f32> {
     samples
         .iter()
@@ -84,7 +74,6 @@ pub fn load_labels(path: &Path) -> Result<Vec<String>, String> {
         .map_err(|e| format!("can't read {}: {e}", path.display()))
 }
 
-/// The labelmap with a camera's overrides merged over it.
 pub fn merge_labels(
     labels: &[String],
     overrides: &std::collections::BTreeMap<usize, String>,
@@ -125,7 +114,6 @@ pub fn heard(scores: &[f32], labels: &[String]) -> Vec<(String, f32)> {
     heard
 }
 
-/// The heard labels the camera listens for, above their thresholds.
 pub fn detections(heard: &[(String, f32)], config: &AudioConfig) -> Vec<(String, f32)> {
     heard
         .iter()

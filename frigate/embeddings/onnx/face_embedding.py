@@ -105,7 +105,6 @@ class ArcfaceEmbedding(BaseEmbedding):
 
     @property
     def is_ready(self) -> bool:
-        """Whether the embedding model file has finished downloading."""
         return self._ready
 
     def _load_model_and_utils(self):

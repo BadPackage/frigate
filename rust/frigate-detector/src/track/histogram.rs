@@ -1,6 +1,3 @@
-//! Color histograms of object boxes, which the PTZ tracker re-identifies
-//! objects with (`get_histogram` and `cv2.compareHist`).
-
 use super::image::{ColorOrder, yuv420_to_rgb};
 
 pub const BINS: usize = 512;

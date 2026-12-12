@@ -1,5 +1,3 @@
-//! Minimal 16 kHz PCM16 RIFF/WAVE decoder for Whisper transcription.
-
 const EXPECTED_SAMPLE_RATE: u32 = 16_000;
 const WAVE_FORMAT_PCM: u16 = 1;
 const WAVE_FORMAT_EXTENSIBLE: u16 = 0xFFFE;
@@ -236,7 +234,6 @@ mod tests {
 
     #[test]
     fn downmixes_stereo_and_multichannel_to_mono() {
-        // Stereo: (16384, 0) -> 0.25, (-16384, 16384) -> 0.0, (-32768, -32768) -> -1.0
         let stereo = [16384i16, 0, -16384, 16384, -32768, -32768];
         let wav = build_wav(1, 2, 16000, 16, &[], &stereo, false);
         let decoded = decode_wav_pcm16(&wav).unwrap();
@@ -245,7 +242,6 @@ mod tests {
         assert!(decoded[1].abs() < 1e-6);
         assert!((decoded[2] + 1.0).abs() < 1e-6);
 
-        // 4 channels: (32768/2, 32768/2, 0, 0) -> 0.25
         let quad = [16384i16, 16384, 0, 0];
         let wav = build_wav(1, 4, 16000, 16, &[], &quad, false);
         let decoded = decode_wav_pcm16(&wav).unwrap();
@@ -291,9 +287,9 @@ mod tests {
         fmt_body.extend_from_slice(&32000u32.to_le_bytes());
         fmt_body.extend_from_slice(&2u16.to_le_bytes());
         fmt_body.extend_from_slice(&16u16.to_le_bytes());
-        fmt_body.extend_from_slice(&22u16.to_le_bytes()); // cbSize
-        fmt_body.extend_from_slice(&16u16.to_le_bytes()); // wValidBitsPerSample
-        fmt_body.extend_from_slice(&4u32.to_le_bytes()); // dwChannelMask
+        fmt_body.extend_from_slice(&22u16.to_le_bytes());
+        fmt_body.extend_from_slice(&16u16.to_le_bytes());
+        fmt_body.extend_from_slice(&4u32.to_le_bytes());
         fmt_body.extend_from_slice(&SUBTYPE_PCM_GUID);
 
         let mut wav = Vec::new();
@@ -318,23 +314,18 @@ mod tests {
         assert!(decode_wav_pcm16(b"NOT_RIFFWAVE").is_err());
         assert!(decode_wav_pcm16(b"RIFF\x00\x00\x00\x00AVI ").is_err());
 
-        // Unsupported sample rate (44100 Hz)
         let bad_rate = build_wav(1, 1, 44100, 16, &[], &[0], false);
         assert!(decode_wav_pcm16(&bad_rate).unwrap_err().contains("44100"));
 
-        // Unsupported bit depth (8-bit)
         let bad_bits = build_wav(1, 1, 16000, 8, &[], &[0], false);
         assert!(decode_wav_pcm16(&bad_bits).unwrap_err().contains("8"));
 
-        // Unsupported audio format (IEEE float = 3)
         let bad_fmt = build_wav(3, 1, 16000, 16, &[], &[0], false);
         assert!(decode_wav_pcm16(&bad_fmt).unwrap_err().contains("format 3"));
 
-        // Zero channels
         let zero_ch = build_wav(1, 0, 16000, 16, &[], &[], false);
         assert!(decode_wav_pcm16(&zero_ch).is_err());
 
-        // Missing data chunk
         let mut no_data = Vec::new();
         no_data.extend_from_slice(b"RIFF\x24\x00\x00\x00WAVEfmt ");
         no_data.extend_from_slice(&16u32.to_le_bytes());

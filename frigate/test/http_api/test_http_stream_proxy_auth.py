@@ -1,5 +1,3 @@
-"""Tests for the /auth subrequest on proxied live-stream paths."""
-
 import time
 from unittest.mock import patch
 

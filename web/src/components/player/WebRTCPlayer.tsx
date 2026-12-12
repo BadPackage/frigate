@@ -21,7 +21,6 @@ const STALL_RECONNECT_WINDOW_MS = 60000;
 // element's progress events can't tell one: with a MediaStream source,
 // browsers fire a single one just after playback starts.
 const STALL_MS = 3000;
-// how long a connection has to decode its first frame
 const FIRST_FRAME_MS = 5000;
 
 type WebRtcPlayerProps = {
@@ -99,7 +98,6 @@ export default function WebRtcPlayer({
   const micPcRef = useRef<RTCPeerConnection | undefined>(undefined);
   const micWsRef = useRef<WebSocket | null>(null);
   const [connection, setConnection] = useState(0);
-  // the current connection once made, for the effects that read its stats
   const [peer, setPeer] = useState<RTCPeerConnection>();
   const reconnectsRef = useRef<number[]>([]);
 
@@ -220,8 +218,6 @@ export default function WebRtcPlayer({
       return;
     }
 
-    // the connection is made asynchronously, so a cleanup that runs first
-    // marks it cancelled and it is closed as soon as it exists
     let cancelled = false;
     let pc: RTCPeerConnection | undefined;
     let ws: WebSocket | undefined;
@@ -237,7 +233,6 @@ export default function WebRtcPlayer({
         return;
       }
 
-      // ICE gave up: reconnect like a stall, without waiting it out
       pc.addEventListener("connectionstatechange", () => {
         if (pc?.connectionState === "failed" && !cancelled) {
           onStalledRef.current();
@@ -326,10 +321,8 @@ export default function WebRtcPlayer({
         return;
       }
 
-      // no report before the first video packet counts as nothing decoded
       let decoded = 0;
       let counted = true;
-      // a connection closed by a reconnect meanwhile has no stats
       const report = await pc?.getStats().catch(() => undefined);
       report?.forEach((stat) => {
         if (stat.type === "inbound-rtp" && stat.kind === "video") {
@@ -509,7 +502,6 @@ export default function WebRtcPlayer({
           }
         });
 
-        // the average time frames waited in the jitter buffer this interval
         const emitted = jitterEmitted - lastJitterEmitted;
         const bufferDelay =
           emitted > 0

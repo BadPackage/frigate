@@ -1,10 +1,6 @@
-//! The model input of a region: cropped from the I420 frame, converted to the
-//! model's pixel format and resized, as `create_tensor_input` built it.
-
 use super::BoxI;
 use super::image::{ColorOrder, Image, Interpolation, resize, yuv420_to_rgb};
 
-/// The pixel format a model takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PixelFormat {
     Rgb,
@@ -23,12 +19,10 @@ impl PixelFormat {
     }
 }
 
-/// Python's `//` for a positive divisor.
 fn floordiv(a: i64, b: i64) -> i64 {
     a.div_euclid(b)
 }
 
-/// A Python slice bound of a sequence of `len` items.
 fn slice_bound(v: i64, len: usize) -> usize {
     let len = len as i64;
 
@@ -39,14 +33,12 @@ fn slice_bound(v: i64, len: usize) -> usize {
     }
 }
 
-/// `start:stop` of `len` items, as Python resolves it.
 fn slice(start: i64, stop: i64, len: usize) -> (usize, usize) {
     let a = slice_bound(start, len);
     let b = slice_bound(stop, len);
     (a, b.max(a))
 }
 
-/// A row major 8 bit array.
 struct Plane<'a> {
     data: &'a [u8],
     rows: usize,
@@ -203,7 +195,6 @@ pub fn yuv_crop(
     Ok((out, cols))
 }
 
-/// `yuv_to_3_channel_yuv`: an I420 picture as interleaved Y, U and V.
 fn yuv_to_3_channel(i420: &[u8], size: usize) -> Image {
     let mut out = Image::new(size, size, 3);
     let y_count = size * size;

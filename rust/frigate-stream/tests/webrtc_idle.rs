@@ -10,7 +10,6 @@ use str0m::format::Codec;
 use str0m::{Event, Output};
 use webrtc_peer::{connect, ffmpeg_missing, receive, source};
 
-/// User plus system CPU time of this process (ffmpeg, a child, excluded).
 fn cpu_time() -> Duration {
     let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
     unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut usage) };
@@ -44,7 +43,6 @@ async fn a_viewer_without_signaling_stays_idle() {
                     if data.params.spec().codec == Codec::H264 =>
                 {
                     frames += 1;
-                    // measured from the first frame, once the peer is playing
                     measured.get_or_insert_with(|| (Instant::now(), cpu_time()));
                 }
                 Output::Event(_) => {}

@@ -1,5 +1,3 @@
-//! ONNX Runtime implementation of the session backend.
-
 use std::path::Path;
 
 use ort::environment::Environment;
@@ -15,7 +13,6 @@ use super::tensor::{
 use crate::config::ProviderOptions;
 use crate::engine::load_enrichment_session;
 
-/// Builds sessions in the detector process's shared ONNX Runtime environment.
 pub(super) struct OrtBackend {
     pub(super) env: Environment,
     pub(super) options: ProviderOptions,

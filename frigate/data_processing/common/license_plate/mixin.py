@@ -98,7 +98,6 @@ def jaro_winkler_similarity(s1: str, s2: str, prefix_weight: float = 0.1) -> flo
 
 
 def levenshtein_distance(s1: str, s2: str) -> int:
-    """Compute the Levenshtein edit distance between two strings."""
     if s1 == s2:
         return 0
     if len(s1) < len(s2):

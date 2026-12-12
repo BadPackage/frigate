@@ -79,7 +79,6 @@ def _detector(outputs: list[np.ndarray]) -> FaceDetector:
 
 class TestScrfdDecoding(unittest.TestCase):
     def test_face_is_scaled_back_to_the_image(self):
-        # a 1280px wide image is halved to fit the 640px input
         detector = _detector(_scrfd_outputs([(200, 120, 0.9)]))
 
         result = detector.detect(np.zeros((960, 1280, 3), np.uint8), 0.5)
@@ -96,7 +95,6 @@ class TestScrfdDecoding(unittest.TestCase):
 
     def test_largest_face_is_returned(self):
         outputs = _scrfd_outputs([(100, 100, 0.95), (400, 400, 0.8)])
-        # widen the second face to 80px
         index = ((400 // 8) * (SCRFD_INPUT_SIZE // 8) + 400 // 8) * 2
         outputs[3][index] = np.full(4, 40 / 8)
         detector = _detector(outputs)
@@ -134,7 +132,6 @@ class TestScrfdDecoding(unittest.TestCase):
         with patch.object(detector, "detect", return_value=padded_face) as detect:
             result = detector.detect_in_crop(crop)
 
-        # padded by half of the crop on every side
         self.assertEqual(detect.call_args.args[0].shape, (200, 160, 3))
         assert result is not None
         self.assertEqual(result.face, (10, 10, 80, 100))
@@ -156,7 +153,6 @@ class TestLegacyModels(unittest.TestCase):
 
 
 def _recognizer(blur_filter: bool = True) -> FaceRecognizer:
-    """A recognizer with stubbed models."""
     recognizer = FaceRecognizer.__new__(FaceRecognizer)
     recognizer.config = MagicMock()
     recognizer.config.face_recognition.blur_confidence_filter = blur_filter
@@ -216,7 +212,6 @@ class TestQuality(unittest.TestCase):
 
     def test_turned_face_is_skipped(self):
         left_eye, right_eye, nose, *mouth = TEMPLATE_LANDMARKS
-        # nose in line with the right eye
         turned = (left_eye, right_eye, (right_eye[0], nose[1]), *mouth)
         self.assertGreater(yaw(turned), MAX_YAW)
 
@@ -304,7 +299,6 @@ class TestMatching(unittest.TestCase):
         self.assertAlmostEqual(score, expected, places=2)
 
     def test_guess_between_two_people_is_unknown(self):
-        # equally close to both, well within the margin
         result = self._classify({"tom": [1, 0, 0], "sam": [0, 1, 0]}, [1, 1, 0.2])
 
         assert result is not None
@@ -378,7 +372,6 @@ class TestFaceRecognizerRpc(unittest.TestCase):
         recognizer.clear()
         self.assertEqual(self.server.face_clear_calls, 1)
 
-        # Simulate frigate-detector restart clearing face config -> auto reconfigures
         self.server.clear_models()
         rec2 = recognizer.recognize_image(b"img", threshold=0.5)
         assert rec2 is not None

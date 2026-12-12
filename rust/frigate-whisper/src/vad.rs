@@ -1,8 +1,3 @@
-//! faster-whisper's voice activity detection, as its batched pipeline used
-//! it: the Silero VAD v6 model it ships, `get_speech_timestamps` with the
-//! pipeline's options, `collect_chunks` and the map that puts times in the
-//! speech-only audio back on the original timeline.
-
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -16,7 +11,6 @@ const SAMPLE_RATE: f64 = 16000.0;
 const WINDOW: usize = 512;
 const CONTEXT: usize = 64;
 const STATE: usize = 128;
-/// Windows per run, as faster-whisper batches them.
 const BATCH: usize = 10000;
 
 /// The batched pipeline's VadOptions: max_speech_duration_s is the chunk
@@ -28,7 +22,6 @@ const MAX_SPEECH_S: f64 = 30.0;
 const MIN_SILENCE_MS: f64 = 160.0;
 const SPEECH_PAD_MS: f64 = 400.0;
 
-/// The longest audio collected into one chunk, in seconds.
 pub const CHUNK_SECONDS: f64 = 30.0;
 
 pub struct Vad {
@@ -42,7 +35,6 @@ pub struct Speech {
     pub end: i64,
 }
 
-/// Speech collected into one chunk for the model.
 pub struct Chunk {
     pub audio: Vec<f32>,
     /// Seconds into the speech-only timeline.
@@ -111,7 +103,6 @@ impl Vad {
         Ok(probabilities)
     }
 
-    /// `get_speech_timestamps` with the batched pipeline's options.
     pub fn speech(&self, audio: &[f32]) -> Result<Vec<Speech>, String> {
         Ok(speech_timestamps(&self.probabilities(audio)?, audio.len()))
     }
@@ -247,7 +238,6 @@ pub fn speech_timestamps(probabilities: &[f32], audio_length: usize) -> Vec<Spee
     speeches
 }
 
-/// `collect_chunks`: speech joined into chunks of at most 30 seconds.
 pub fn collect_chunks(audio: &[f32], speeches: &[Speech]) -> Vec<Chunk> {
     let max = (CHUNK_SECONDS * SAMPLE_RATE) as i64;
 
@@ -324,7 +314,6 @@ impl TimestampsMap {
             return index;
         }
 
-        // bisect_right
         let index = self.chunk_end_sample.partition_point(|&s| s <= sample);
         index.min(self.chunk_end_sample.len().saturating_sub(1))
     }
@@ -349,16 +338,12 @@ mod tests {
 
     #[test]
     fn speech_is_padded_and_short_gaps_split_evenly() {
-        // 10 windows of speech, 20 of silence, 10 of speech, then silence
         let mut probabilities = vec![0.9; 10];
         probabilities.extend(vec![0.1; 20]);
         probabilities.extend(vec![0.9; 10]);
         probabilities.extend(vec![0.1; 20]);
         let speeches = speech_timestamps(&probabilities, 60 * 512);
 
-        // speech ends where the silence began (5120 and 20480); the 10240
-        // sample gap is under twice the 6400 sample padding, so it is
-        // split in half, and the last speech is padded to 26880
         assert_eq!(
             speeches,
             [
@@ -395,7 +380,6 @@ mod tests {
         assert_eq!(chunks[1].duration, 14.0);
 
         let map = TimestampsMap::new(&speeches);
-        // 25 s into the speech is 26 s into the audio: 1 s of silence before
         assert_eq!(map.original_time(25.0, map.chunk_index(25.0, false)), 26.0);
     }
 }

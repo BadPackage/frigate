@@ -1,11 +1,7 @@
-//! Keeps a consumer's timestamps going forward when its source reconnects
-//! and starts its own over, and sanitizes per-track source timestamps.
-
 use std::time::Instant;
 
 use crate::media::Frame;
 
-/// Maximum normal timestamp step between consecutive frames before rebasing.
 const MAX_PTS_JUMP_SECS: i64 = 10;
 
 /// Consecutive clamped frames far behind the output clock before treating a
@@ -41,7 +37,6 @@ impl PtsSanitizer {
         }
     }
 
-    /// Maps `raw_pts` onto a strictly monotonic timeline for this track.
     pub fn sanitize(&mut self, raw_pts: i64, now: Instant) -> i64 {
         let Some(last_out) = self.last_out else {
             self.last_out = Some(raw_pts);
@@ -92,8 +87,6 @@ pub struct Timeline {
     session: u64,
     offset: i64,
     last: Option<i64>,
-    /// Gap left between the last frame of one session and the first of the
-    /// next, about one video frame.
     step: i64,
 }
 
@@ -107,7 +100,6 @@ impl Timeline {
         }
     }
 
-    /// The frame's time on this consumer's clock.
     pub fn map(&mut self, frame: &Frame) -> i64 {
         if frame.tracks.session != self.session {
             self.offset = match self.last {
@@ -190,17 +182,14 @@ mod tests {
             sanitizer.sanitize(6000, t0 + Duration::from_millis(66)),
             6000
         );
-        // Small backward tick (for example, Reolink B-frame/RTP jitter)
         assert_eq!(
             sanitizer.sanitize(4500, t0 + Duration::from_millis(100)),
             6001
         );
-        // Duplicate timestamp also advances monotonically
         assert_eq!(
             sanitizer.sanitize(6001, t0 + Duration::from_millis(110)),
             6002
         );
-        // Normal frame rejoins the original camera clock with zero drift
         assert_eq!(
             sanitizer.sanitize(9000, t0 + Duration::from_millis(133)),
             9000
@@ -218,12 +207,10 @@ mod tests {
             3000
         );
 
-        // Camera clock jumps forward by 1 hour after 40 ms of wall time (3600 ticks)
         let jumped_raw = 3000 + 3600 * 90_000;
         let out = sanitizer.sanitize(jumped_raw, t0 + Duration::from_millis(73));
         assert_eq!(out, 3000 + 3600);
 
-        // Subsequent frames continue smoothly from the rebased offset
         let next = sanitizer.sanitize(jumped_raw + 3000, t0 + Duration::from_millis(106));
         assert_eq!(next, out + 3000);
     }
@@ -240,11 +227,9 @@ mod tests {
             start + 3000
         );
 
-        // Camera resets RTP timestamp to 0 (> 10 s backward) after 50 ms (4500 ticks)
         let out = sanitizer.sanitize(0, t0 + Duration::from_millis(83));
         assert_eq!(out, start + 3000 + 4500);
 
-        // Subsequent frames advance monotonically from the new offset
         let next = sanitizer.sanitize(3000, t0 + Duration::from_millis(116));
         assert_eq!(next, out + 3000);
     }
@@ -254,7 +239,6 @@ mod tests {
         let mut sanitizer = PtsSanitizer::new(90_000);
         let t0 = Instant::now();
 
-        // Stream ran for 3 seconds then reset to 0 (< 10 s, > 1 s backward)
         assert_eq!(sanitizer.sanitize(0, t0), 0);
         assert_eq!(
             sanitizer.sanitize(270_000, t0 + Duration::from_secs(3)),
@@ -269,7 +253,6 @@ mod tests {
             prev = out;
         }
 
-        // After rebasing, frame spacing should be back to 3000 ticks
         let t_next = t0 + Duration::from_secs(3) + Duration::from_millis(33 * 11);
         let next = sanitizer.sanitize(10 * 3000, t_next);
         assert_eq!(next - prev, 3000);

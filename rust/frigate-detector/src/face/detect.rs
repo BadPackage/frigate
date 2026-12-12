@@ -1,22 +1,10 @@
-//! SCRFD face detection: input preprocessing, anchor decoding, NMS and
-//! scaling back to image coordinates.
-
 use crate::enrichment::NativeOutput;
 use crate::track::image::{Image, Interpolation, resize};
 
-/// Fixed square input resolution expected by SCRFD ONNX models.
 pub const SCRFD_INPUT_SIZE: usize = 640;
-
-/// Feature-map strides output by SCRFD in order.
 pub const SCRFD_STRIDES: [usize; 3] = [8, 16, 32];
-
-/// Number of anchors per spatial grid point in SCRFD.
 pub const SCRFD_ANCHORS_PER_POINT: usize = 2;
-
-/// Non-maximum suppression IoU threshold for SCRFD detections.
 pub const NMS_THRESHOLD: f32 = 0.4;
-
-/// Fraction of crop size padded on every side before running SCRFD on tight crops.
 pub const CROP_PADDING: f64 = 0.5;
 
 /// A detected face with clamped integer box and unclamped sub-pixel landmarks.
@@ -207,7 +195,6 @@ pub fn nms_boxes(detections: &[RawDetection], iou_threshold: f32) -> Vec<usize> 
     keep
 }
 
-/// Postprocess SCRFD outputs into image-coordinate [`FaceDetection`]s.
 pub fn postprocess_scrfd(
     outputs: &[NativeOutput],
     threshold: f32,
@@ -246,7 +233,6 @@ pub fn postprocess_scrfd(
     Ok(faces)
 }
 
-/// Pad an RGB image on all 4 sides with constant black pixels.
 pub fn pad_rgb_black(src: &Image, pad_x: usize, pad_y: usize) -> Image {
     let new_w = src.width + 2 * pad_x;
     let new_h = src.height + 2 * pad_y;

@@ -1,13 +1,9 @@
-//! Telling whether a stationary object really moved, ported from
-//! frigate/track/stationary_classifier.py.
-
 use std::collections::HashMap;
 use std::f64::consts::PI;
 
 use super::BoxI;
 use super::image::{Image, Interpolation, gaussian_filter, resize};
 
-/// IoU thresholds and history sizes of a group of labels.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Thresholds {
     /// Below this IoU the object is active right away.
@@ -28,22 +24,18 @@ const DEFAULT: Thresholds = Thresholds {
     motion_classifier_enabled: false,
 };
 
-/// `get_stationary_threshold`.
 pub fn thresholds(label: &str) -> Thresholds {
     match label {
-        // expected to be stationary
         "bbq_grill" | "package" | "waste_bin" => Thresholds {
             known_active_iou: 0.0,
             motion_classifier_enabled: true,
             ..DEFAULT
         },
-        // active, but can stand still for long
         "bicycle" | "boat" | "car" | "motorcycle" | "tractor" | "truck" => Thresholds {
             active_check_iou: 0.75,
             motion_classifier_enabled: true,
             ..DEFAULT
         },
-        // not expected to be stationary
         "license_plate" => Thresholds {
             known_active_iou: 0.9,
             stationary_check_iou: 0.9,
@@ -131,7 +123,6 @@ pub fn ncc(image: &Image, template: &Image) -> f64 {
     }
 }
 
-/// `np.hanning(n)`.
 fn hanning(n: usize) -> Vec<f64> {
     if n == 1 {
         return vec![1.0];
@@ -145,7 +136,6 @@ fn hanning(n: usize) -> Vec<f64> {
         .collect()
 }
 
-/// A square 2D DFT, done as row then column transforms.
 struct Dft {
     n: usize,
     cos: Vec<f64>,
@@ -204,7 +194,6 @@ impl Dft {
     }
 }
 
-/// `cv2.phaseCorrelate` of two windowed images of `n` x `n`.
 fn phase_correlate(dft: &Dft, a: &[f64], b: &[f64]) -> (f64, f64) {
     let n = dft.n;
     let (mut ar, mut ai) = (a.to_vec(), vec![0f64; n * n]);
@@ -318,7 +307,6 @@ impl MotionClassifier {
         self.shift_histories.insert(id.to_string(), Vec::new());
     }
 
-    /// Drop all state of an object no longer tracked.
     pub fn forget(&mut self, id: &str) {
         self.anchors.remove(id);
         self.changed_counts.remove(id);
@@ -331,7 +319,6 @@ impl MotionClassifier {
         self.shift_histories.clear();
     }
 
-    /// Remember what the object's (median) box looks like now.
     pub fn ensure_anchor(&mut self, id: &str, frame: &[u8], width: usize, height: usize, b: BoxI) {
         if !self.anchors.contains_key(id) {
             self.anchors

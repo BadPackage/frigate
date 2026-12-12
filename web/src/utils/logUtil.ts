@@ -154,7 +154,6 @@ export function parseLogLines(logService: LogType, logs: string[]) {
         // Remove nanoseconds from the final output
         const dateStamp = fullTimestamp.split(".")[0];
 
-        // the HTTP server's own lines: "<LEVEL> <message>"
         const afterStamp = line.slice(fullTimestamp.length).trim();
         const serverLine = /^(DEBUG|INFO|WARNING|ERROR) (.*)$/.exec(afterStamp);
 

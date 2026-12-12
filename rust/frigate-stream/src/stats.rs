@@ -1,5 +1,3 @@
-//! Rates and counters the supervisor reads from the stats file.
-
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -9,7 +7,6 @@ use serde::Serialize;
 
 use crate::hub::lock;
 
-/// Events per second over the last ten seconds, like Frigate's EventsPerSecond.
 #[derive(Default)]
 pub struct Rate {
     times: Mutex<VecDeque<Instant>>,
@@ -44,7 +41,6 @@ impl Rate {
     }
 }
 
-/// A float shared between threads.
 #[derive(Default)]
 pub struct AtomicF64(AtomicU64);
 
@@ -58,7 +54,6 @@ impl AtomicF64 {
     }
 }
 
-/// CPU time a thread has used so far, in nanoseconds.
 fn thread_cpu_ns(clock: libc::clockid_t) -> Option<u64> {
     let mut ts = libc::timespec {
         tv_sec: 0,
@@ -72,18 +67,12 @@ fn thread_cpu_ns(clock: libc::clockid_t) -> Option<u64> {
     Some(ts.tv_sec as u64 * 1_000_000_000 + ts.tv_nsec as u64)
 }
 
-/// How far back a camera's CPU use is averaged.
 const CPU_WINDOW: Duration = Duration::from_secs(60);
 
-/// CPU time of the threads working for one camera, so its usage can be told
-/// apart from the rest of the stream server.
 #[derive(Default)]
 pub struct CpuTime {
-    /// CPU clocks of the camera's live threads.
     live: Mutex<Vec<libc::clockid_t>>,
-    /// CPU time of the camera's threads that have exited.
     finished_ns: AtomicU64,
-    /// Samples over the last minute, as (when, total CPU time).
     samples: Mutex<VecDeque<(Instant, u64)>>,
 }
 
@@ -103,8 +92,6 @@ impl CpuTime {
         self.finished_ns.load(Ordering::Relaxed) + live
     }
 
-    /// Percent of one core used over the last minute, or since the first
-    /// sample; the stats writer calls this once a second.
     fn sample(&self) -> f64 {
         let now = Instant::now();
         let total = self.total_ns();
@@ -166,9 +153,7 @@ impl Drop for ThreadCpu {
 
 #[derive(Default)]
 pub struct RecordStats {
-    /// Unix time the last finished segment started.
     pub last_segment: AtomicF64,
-    /// Unix time the segment being written started.
     pub current_segment: AtomicF64,
     pub segments: AtomicU64,
     pub writing: AtomicBool,
@@ -176,22 +161,16 @@ pub struct RecordStats {
 
 #[derive(Default)]
 pub struct CameraStats {
-    /// Frames decoded at the detect rate, delivered or skipped.
     pub camera_fps: Rate,
-    /// Frames skipped because detection was still busy.
     pub skipped_fps: Rate,
-    /// Unix time of the last frame handed to detection.
     pub last_frame: AtomicF64,
     pub detect_online: AtomicBool,
     pub hardware_decoding: AtomicBool,
     pub record_main: RecordStats,
     pub record_sub: RecordStats,
-    /// Live transcription is on.
     pub transcribing: AtomicBool,
-    /// Levels of the last audio chunk detection looked at.
     pub audio_rms: AtomicF64,
     pub audio_dbfs: AtomicF64,
-    /// CPU time of the camera's threads.
     pub cpu: CpuTime,
 }
 
@@ -226,7 +205,6 @@ pub struct CameraSnapshot {
     pub audio_rms: f64,
     #[serde(rename = "audio_dBFS")]
     pub audio_dbfs: f64,
-    /// Percent of one core the camera's threads used over the last minute.
     pub cpu: f64,
 }
 
@@ -260,7 +238,6 @@ impl CameraStats {
 pub struct StreamSnapshot {
     pub online: bool,
     pub consumers: usize,
-    /// Source connections in the last hour.
     pub reconnects: usize,
     pub bytes: u64,
     pub error: Option<String>,
@@ -278,7 +255,6 @@ mod tests {
             rate.tick();
         }
 
-        // five events within the first second count as five per second
         assert_eq!(rate.per_second(), 5.0);
     }
 
@@ -305,7 +281,6 @@ mod tests {
         };
         worker.join().unwrap();
 
-        // the thread has exited, and its time still counts
         assert!(stats.cpu.total_ns() >= 150_000_000);
         assert!(lock(&stats.cpu.live).is_empty());
         assert!(stats.cpu.sample() > 0.0);

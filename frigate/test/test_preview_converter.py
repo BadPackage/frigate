@@ -14,8 +14,6 @@ from frigate.util.image import write_image
 
 class PreviewCacheTestCase(unittest.TestCase):
     def setUp(self):
-        # a directory of its own so test groups running in parallel can't
-        # delete each other's preview frames
         self.cache_dir = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.cache_dir, ignore_errors=True)
         os.mkdir(os.path.join(self.cache_dir, preview.FOLDER_PREVIEW_FRAMES))
@@ -110,7 +108,6 @@ class TestFFMpegConverter(PreviewCacheTestCase):
         self.assertEqual(inserted["start_time"], 11.0)
         self.assertEqual(inserted["end_time"], 13.0)
 
-        # broken frames are cleaned up too; the last frame starts the next hour
         self.assertFalse(os.path.exists(self.frame_path(10.0)))
         self.assertFalse(os.path.exists(self.frame_path(12.0)))
         self.assertTrue(os.path.exists(self.frame_path(13.0)))

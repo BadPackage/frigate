@@ -1,5 +1,3 @@
-//! Concurrent, deduplicating store of loaded enrichment model sessions.
-
 use std::collections::HashMap;
 use std::hash::BuildHasher;
 use std::path::{Path, PathBuf};
@@ -44,7 +42,6 @@ pub(super) trait ModelStore: ModelRunner {
     fn loaded_devices(&self) -> Vec<LoadedModelInfo>;
 }
 
-/// A freshly built session and the metadata reported for it.
 pub(super) struct LoadedSession<S> {
     pub(super) session: S,
     pub(super) device: String,
@@ -52,8 +49,6 @@ pub(super) struct LoadedSession<S> {
     pub(super) outputs: Vec<IoMeta>,
 }
 
-/// Builds and runs sessions of one kind (ONNX Runtime in production, a mock
-/// in tests).
 pub(super) trait SessionBackend<S>: Send + Sync + 'static {
     fn load(&self, path: &Path, device: &str, model_type: &str)
     -> Result<LoadedSession<S>, String>;
@@ -95,10 +90,7 @@ impl<S> ModelEntry<S> {
     }
 }
 
-/// Bits of a model ID that identify the store (server process) issuing it.
 const GENERATION_BITS: u32 = 21;
-
-/// Bits of a model ID counting loads within one store.
 const COUNTER_BITS: u32 = 32;
 
 /// First model ID a new store hands out: `generation << 32 | 1`.

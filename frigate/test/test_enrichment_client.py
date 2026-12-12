@@ -1,5 +1,3 @@
-"""Tests for EnrichmentClient and RemoteOnnxRunner over Unix domain sockets."""
-
 import json
 import os
 import socket
@@ -33,8 +31,6 @@ from frigate.detectors.enrichment_client import (
 
 
 class MockEnrichmentServer:
-    """In-process Unix domain socket mock implementing frigate-detector's RPC."""
-
     def __init__(
         self,
         socket_path: str,
@@ -538,7 +534,6 @@ class MockEnrichmentServer:
             self._next_id = 1
 
     def drop_connections_and_restart(self, delay: float = 0.1) -> None:
-        """Simulate frigate-detector crashing and restarting on the same socket."""
         self.stop()
         self.clear_models()
 
@@ -624,7 +619,6 @@ class TestEnrichmentClient(unittest.TestCase):
         def handler(
             _model: dict[str, Any], inputs: dict[str, np.ndarray]
         ) -> list[tuple[str, np.ndarray]]:
-            # Return outputs in a specific order to verify ordering preservation
             return [
                 ("f32_out", inputs["f32"] * 2.0),
                 ("i64_out", inputs["i64"] + 1),
@@ -645,7 +639,6 @@ class TestEnrichmentClient(unittest.TestCase):
         client = self._client()
         loaded = client.load_model("/models/multi.onnx", "AUTO", "jina_v2")
 
-        # Include a non-contiguous transposed float32 array and big-endian int32
         f32_non_contig = np.arange(12, dtype=np.float32).reshape(3, 4).T
         self.assertFalse(f32_non_contig.flags["C_CONTIGUOUS"])
         i32_be = np.array([10, -20, 30], dtype=">i4")
@@ -774,7 +767,6 @@ class TestEnrichmentClient(unittest.TestCase):
         with self.assertRaisesRegex(EnrichmentError, "input shape mismatch"):
             runner.run({"x": np.zeros((1, 3), dtype=np.float32)})
 
-        # Non-model-id errors must not trigger a reload retry
         self.assertEqual(len(server.load_calls), 2)
 
     def test_startup_wait_retries_until_socket_exists(self) -> None:
@@ -799,7 +791,6 @@ class TestEnrichmentClient(unittest.TestCase):
         np.testing.assert_array_equal(runner.run({"x": sample})[0], sample)
         self.assertEqual(len(server.load_calls), 1)
 
-        # Crash and restart the mock server on the same socket path
         server.drop_connections_and_restart(delay=0.15)
         time.sleep(0.05)
 
@@ -815,8 +806,6 @@ class TestEnrichmentClient(unittest.TestCase):
         sample = np.array([[4.0, 5.0]], dtype=np.float32)
         np.testing.assert_array_equal(runner.run({"x": sample})[0], sample)
 
-        # Keep socket alive but clear server model registry, simulating a fresh
-        # connection to a restarted server that has not reloaded this model yet
         server.clear_models()
 
         out = runner.run({"x": sample})
@@ -880,7 +869,6 @@ class TestEnrichmentClient(unittest.TestCase):
         self.assertEqual(open_connections(), 0)
         self.assertEqual(len(client._connections), 0)
 
-        # The client still works from the current thread afterwards
         self.assertTrue(client.ping())
 
     def test_get_optimized_runner_uses_env_socket_and_avoids_onnxruntime(self) -> None:
@@ -1007,7 +995,6 @@ class TestEnrichmentClient(unittest.TestCase):
         )
         self.assertEqual(received_wav, wav_payload)
 
-        # Optional language and model_dir are omitted when None, and bytearray works
         auto_wav = bytearray(b"RIFF....WAVEdata")
         auto_result = client.whisper_transcribe_wav(
             auto_wav,

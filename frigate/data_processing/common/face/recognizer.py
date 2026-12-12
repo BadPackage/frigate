@@ -414,7 +414,6 @@ class FaceRecognizer:
         image: np.ndarray,
         landmarks: tuple[tuple[float, float], ...] | None,
     ) -> tuple[tuple[float, float], ...] | None:
-        """The given landmarks, or those of the face the image was cropped to."""
         if landmarks is not None:
             return landmarks
 

@@ -1,6 +1,3 @@
-//! The region and detection reduction cases Frigate's Python tests covered
-//! (frigate/test/test_video.py), against the Rust tracker.
-
 use frigate_detector::track::BoxI;
 use frigate_detector::track::regions::{
     Detection, RegionGrid, cluster_candidates, cluster_region, reduce_detections, region_from_grid,

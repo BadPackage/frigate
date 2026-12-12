@@ -1,5 +1,3 @@
-//! Loads ONNX models into ONNX Runtime on the configured hardware and runs them.
-
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -34,7 +32,6 @@ static MIGRAPHX_LOCK: Mutex<()> = Mutex::new(());
 /// Lock ordering: always acquire `GPU_SESSION_LOCK` before `MIGRAPHX_LOCK`.
 static GPU_SESSION_LOCK: Mutex<()> = Mutex::new(());
 
-/// Load the ONNX Runtime library of the image's build.
 pub fn init_runtime() -> Result<Environment, String> {
     let path = runtime_library(Path::new(PYTHON_LIB));
 
@@ -73,7 +70,6 @@ fn runtime_library(python_lib: &Path) -> PathBuf {
         })
 }
 
-/// The libonnxruntime in `<python_lib>/python3.*/site-packages/onnxruntime/capi`.
 fn package_library(python_lib: &Path) -> Option<PathBuf> {
     let mut libraries: Vec<PathBuf> = std::fs::read_dir(python_lib)
         .ok()?
@@ -94,15 +90,12 @@ fn package_library(python_lib: &Path) -> Option<PathBuf> {
     libraries.into_iter().next()
 }
 
-/// Execution provider setups, tried in order until one loads the model.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EnrichmentProvider {
-    /// AMD GPUs through the MIGraphX plugin, in the ROCm image
     MiGraphX,
     Cuda(i32),
     /// TensorRT on the first GPU, with CUDA for the nodes it doesn't take
     TensorRt,
-    /// OpenVINO on the CPU, in the amd64 image
     OpenVino,
     Cpu,
 }
@@ -209,7 +202,6 @@ pub fn enrichment_plan(device: &str, model_type: &str) -> Result<Vec<EnrichmentP
     })
 }
 
-/// Graph optimization level for an enrichment model type.
 pub fn enrichment_opt_level(model_type: &str) -> GraphOptimizationLevel {
     match model_type {
         // Aggressive optimizations create or expect nodes that do not exist in Jina v1.
@@ -226,7 +218,6 @@ fn create_dir(path: &Path) -> Result<String, String> {
     Ok(path.display().to_string())
 }
 
-/// Whether this ONNX Runtime build has the provider, so it is worth trying.
 fn available(provider: Provider, options: &ProviderOptions) -> bool {
     match provider {
         Provider::MiGraphX => options.migraphx_library.is_some(),
@@ -360,14 +351,11 @@ fn configure(
     Ok(builder)
 }
 
-/// A loaded enrichment ORT session paired with its normalized device label.
 pub struct LoadedEnrichment {
     pub session: Session,
     pub device: &'static str,
 }
 
-/// Load a generic ONNX enrichment model using the shared ONNX Runtime
-/// environment and provider options.
 pub fn load_enrichment_session(
     env: &Environment,
     path: &Path,
@@ -492,13 +480,10 @@ pub struct Engine {
     session: Session,
     input_name: String,
     config: Config,
-    /// The execution provider the model loaded on.
     pub provider: String,
 }
 
 impl Engine {
-    /// Load the model on the first execution provider of the device's plan
-    /// that takes it.
     pub fn load(env: &Environment, config: &Config) -> Result<Self, String> {
         let mut last_error = String::new();
         let options = config.provider_options();
@@ -573,7 +558,6 @@ impl Engine {
         ))
     }
 
-    /// Run the model on a frame and return its raw outputs.
     pub fn infer(&mut self, frame: &[u8]) -> Result<Vec<Output>, String> {
         let c = &self.config;
         let shape = input_shape(c.input_tensor, c.width, c.height);
@@ -600,7 +584,6 @@ impl Engine {
         outputs.values().map(|value| to_output(&value)).collect()
     }
 
-    /// Run the model on a frame and decode its detections.
     pub fn detect(&mut self, frame: &[u8]) -> Result<Detections, String> {
         let outputs = self.infer(frame)?;
         decode::decode(
@@ -621,7 +604,6 @@ impl Engine {
     }
 }
 
-/// Copy an output tensor out as f32, whatever its numeric type.
 fn to_output(value: &DynValue) -> Result<Output, String> {
     let ValueType::Tensor { ty, .. } = value.dtype() else {
         return Err(format!("unsupported model output {:?}", value.dtype()));

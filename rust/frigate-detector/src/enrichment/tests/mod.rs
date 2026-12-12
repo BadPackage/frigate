@@ -1,6 +1,3 @@
-//! Socket-level tests of the enrichment RPC server over a mock session backend
-//! and a mock Whisper backend, so no ONNX Runtime library is needed.
-
 mod native;
 mod rpc;
 mod whisper;
@@ -126,7 +123,6 @@ impl WhisperBackend for MockWhisperBackend {
     }
 }
 
-/// A registry over `backend` and the mock Whisper backend.
 fn mock_registry(backend: MockBackend, shm_dir: PathBuf) -> Arc<EnrichmentRegistry> {
     Arc::new(EnrichmentRegistry::from_backend(
         backend,
@@ -232,7 +228,6 @@ impl SessionBackend<MockSession> for MockBackend {
         inputs: &[TensorSpec],
         payload: &[u8],
     ) -> Result<(Vec<TensorSpec>, Vec<u8>), String> {
-        // Validate inputs and echo each f32 doubled to test payload round-trip.
         let mut offset = 0usize;
         let mut out_specs = Vec::new();
         let mut out_bytes = Vec::new();

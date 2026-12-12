@@ -1,11 +1,7 @@
-//! Tensor element types and conversion between raw little-endian wire bytes,
-//! native Rust buffers and ONNX Runtime values.
-
 use ort::value::{DynValue, Outlet, Tensor, TensorElementType, ValueType};
 
 use super::protocol::{IoMeta, MAX_PAYLOAD_BYTES, TensorSpec};
 
-/// Supported primitive tensor element types on the enrichment wire protocol.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dtype {
     F32,
@@ -82,7 +78,6 @@ impl Dtype {
     }
 }
 
-/// Owned typed input tensor passed directly from native Rust pipelines to ONNX Runtime.
 #[derive(Debug)]
 pub enum NativeInput {
     F32 {
@@ -97,7 +92,6 @@ pub enum NativeInput {
     },
 }
 
-/// Float32 output tensor returned by native Rust pipeline inference.
 #[derive(Clone, Debug)]
 pub struct NativeOutput {
     pub name: String,
@@ -119,7 +113,6 @@ fn expected_tensor_bytes(dtype: Dtype, shape: &[usize]) -> Result<usize, String>
         .ok_or_else(|| format!("tensor shape {shape:?} overflows byte size"))
 }
 
-/// Validate a tensor descriptor against a raw little-endian slice.
 pub(super) fn validate_tensor_bytes(spec: &TensorSpec, raw: &[u8]) -> Result<Dtype, String> {
     let dtype = Dtype::parse(&spec.dtype)?;
     let expected = expected_tensor_bytes(dtype, &spec.shape)?;
@@ -146,7 +139,6 @@ pub(super) fn validate_tensor_bytes(spec: &TensorSpec, raw: &[u8]) -> Result<Dty
     Ok(dtype)
 }
 
-/// Build an ONNX Runtime tensor from a validated raw little-endian slice.
 pub(super) fn bytes_to_ort_tensor(spec: &TensorSpec, raw: &[u8]) -> Result<DynValue, String> {
     let dtype = validate_tensor_bytes(spec, raw)?;
     let shape = spec.shape.clone();
@@ -205,8 +197,6 @@ fn extract_shape_usize(name: &str, shape: &[i64]) -> Result<Vec<usize>, String> 
         .collect()
 }
 
-/// Append an ONNX Runtime output tensor to `out_payload` as raw little-endian
-/// bytes and describe it.
 pub(super) fn ort_value_to_bytes(
     name: &str,
     value: &DynValue,
@@ -272,7 +262,6 @@ pub(super) fn ort_value_to_bytes(
     })
 }
 
-/// Convert an ONNX Runtime output tensor to a float32 [`NativeOutput`].
 pub(super) fn ort_value_to_native_f32(
     name: &str,
     value: &DynValue,
@@ -311,7 +300,6 @@ pub(super) fn ort_value_to_native_f32(
     }
 }
 
-/// Describe a session input or output for `load_model` responses.
 pub(super) fn outlet_meta(outlet: &Outlet) -> IoMeta {
     match outlet.dtype() {
         ValueType::Tensor { ty, shape, .. } => IoMeta {
@@ -360,7 +348,6 @@ mod tests {
             assert!(validate_tensor_bytes(&spec, &vec![0u8; 6 * width]).is_ok());
         }
 
-        // Scalar tensor (empty shape -> 1 element).
         let scalar = TensorSpec {
             name: "s".to_string(),
             dtype: "i64".to_string(),
@@ -369,7 +356,6 @@ mod tests {
         };
         assert!(validate_tensor_bytes(&scalar, &[0u8; 8]).is_ok());
 
-        // Mismatched byte length is rejected.
         let bad_len = TensorSpec {
             name: "bad".to_string(),
             dtype: "f32".to_string(),
@@ -378,7 +364,6 @@ mod tests {
         };
         assert!(validate_tensor_bytes(&bad_len, &[0u8; 12]).is_err());
 
-        // Unknown dtype is rejected.
         assert!(Dtype::parse("complex128").is_err());
     }
 }

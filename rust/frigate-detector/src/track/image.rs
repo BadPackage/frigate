@@ -1,7 +1,6 @@
 //! The image operations the tracker used from OpenCV and SciPy, ported so
 //! their results match bit for bit (see tests/tracker_parity.rs).
 
-/// An 8 bit image with interleaved channels.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Image {
     pub width: usize,
@@ -44,7 +43,6 @@ impl Image {
     }
 }
 
-/// Interpolation of [`resize`], as OpenCV names them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Interpolation {
     Nearest,
@@ -55,7 +53,6 @@ pub enum Interpolation {
 const COEF_BITS: i32 = 11;
 const COEF_SCALE: f32 = (1 << COEF_BITS) as f32;
 
-/// OpenCV's cvRound for floats: round half to even.
 fn round_f32(v: f32) -> i32 {
     v.round_ties_even() as i32
 }
@@ -68,7 +65,6 @@ fn saturate_short(v: f32) -> i32 {
     round_f32(v).clamp(i16::MIN as i32, i16::MAX as i32)
 }
 
-/// `cv2.resize` for 8 bit images.
 pub fn resize(src: &Image, width: usize, height: usize, mode: Interpolation) -> Image {
     if width == src.width && height == src.height {
         return src.clone();
@@ -253,7 +249,6 @@ fn resize_area(src: &Image, width: usize, height: usize, scale_x: f64, scale_y: 
     dst
 }
 
-/// The source offsets and fixed point weights of one axis.
 fn linear_axis(
     dsize: usize,
     ssize: usize,
@@ -430,7 +425,6 @@ fn pass_ordered(
     out
 }
 
-/// `cv2.dilate` with a 3x3 rectangle, once.
 pub fn dilate3(src: &Image) -> Image {
     let (w, h) = (src.width, src.height);
     let mut out = vec![0u8; w * h];
@@ -452,7 +446,6 @@ pub fn dilate3(src: &Image) -> Image {
     Image::gray(w, h, out)
 }
 
-/// Pixel order of [`yuv420_to_rgb`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ColorOrder {
     Rgb,

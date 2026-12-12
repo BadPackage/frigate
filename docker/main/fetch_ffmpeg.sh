@@ -1,11 +1,6 @@
 #!/bin/bash
-# FFmpeg's shared-library build from BtbN, shared by the image (libraries and
-# the ffmpeg and ffprobe binaries) and the Rust build (headers to compile
-# frigate-stream against). Pinned to a month-end autobuild because BtbN
-# prunes the dailies but keeps those. Upstream publishes no checksums; these
-# digests come from the release asset metadata and guard against later
-# substitution. Update both when bumping the build.
-#
+# Pinned to a month-end BtbN autobuild because dailies are pruned. Upstream
+# publishes no checksums; update digests from release asset metadata on bump.
 # Source this file, then call: fetch_ffmpeg <archive path>
 
 ffmpeg_version="9.1"

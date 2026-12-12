@@ -1,9 +1,5 @@
-//! ISO BMFF writing: fragmented MP4 for live viewers and progressive MP4
-//! files for recording segments.
-
 use crate::media::{Codec, Track};
 
-/// Writes a box: its size, type and whatever `body` adds.
 pub fn write_box(out: &mut Vec<u8>, kind: &[u8; 4], body: impl FnOnce(&mut Vec<u8>)) {
     let start = out.len();
     out.extend_from_slice(&[0, 0, 0, 0]);
@@ -13,7 +9,6 @@ pub fn write_box(out: &mut Vec<u8>, kind: &[u8; 4], body: impl FnOnce(&mut Vec<u
     out[start..start + 4].copy_from_slice(&size.to_be_bytes());
 }
 
-/// Writes a full box, which has a version and flags.
 pub fn write_full_box(
     out: &mut Vec<u8>,
     kind: &[u8; 4],
@@ -221,7 +216,6 @@ fn write_media_header(out: &mut Vec<u8>, video: bool) {
     });
 }
 
-/// A track of an init segment.
 pub struct InitTrack<'a> {
     pub video: bool,
     pub timescale: u32,
@@ -296,7 +290,6 @@ pub fn init_segment_of(tracks: &[InitTrack]) -> Vec<u8> {
     out
 }
 
-/// One sample in a fragment.
 pub struct Sample<'a> {
     pub track_id: u32,
     /// Decode time in the track's timescale.
@@ -334,7 +327,6 @@ pub fn fragment(sequence: u32, sample: &Sample) -> Vec<u8> {
     out
 }
 
-/// What a progressive MP4 file needs to know of a sample it already wrote.
 #[derive(Clone, Copy, Debug)]
 pub struct SampleInfo {
     pub offset: u64,
@@ -354,7 +346,6 @@ pub fn progressive_header() -> Vec<u8> {
     out
 }
 
-/// Offset of the mdat largesize field in `progressive_header`.
 pub fn progressive_mdat_size_offset() -> u64 {
     (progressive_header().len() - 16) as u64 + 8
 }
@@ -522,7 +513,6 @@ mod tests {
         assert_eq!(durations(&samples), vec![3000, 3000, 3000, 4000, 4000]);
         let mut out = Vec::new();
         write_stts(&mut out, &durations(&samples));
-        // two runs: 3 x 3000 and 2 x 4000
         assert_eq!(u32::from_be_bytes(out[12..16].try_into().unwrap()), 2);
     }
 }

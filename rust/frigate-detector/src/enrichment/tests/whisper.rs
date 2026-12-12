@@ -1,5 +1,3 @@
-//! Whisper transcription RPC round trips and payload validation.
-
 use serde_json::json;
 
 use super::*;
@@ -12,7 +10,6 @@ fn whisper_rpc_round_trip_and_validation() {
     let mut server = EnrichmentServer::start(sock.clone(), registry).unwrap();
     let mut client = UnixStream::connect(&sock).unwrap();
 
-    // Build a valid 16 kHz mono PCM16 WAV with 4 samples.
     let samples = [0i16, 16384, -16384, 8192];
     let mut wav = Vec::new();
     let data_len = (samples.len() * 2) as u32;
@@ -33,7 +30,6 @@ fn whisper_rpc_round_trip_and_validation() {
         wav.extend_from_slice(&s.to_le_bytes());
     }
 
-    // whisper_transcribe_wav with defaults (device="CPU", model_size="small").
     let (resp, payload) = rpc_call(
         &mut client,
         &json!({
@@ -49,7 +45,6 @@ fn whisper_rpc_round_trip_and_validation() {
     assert_eq!(resp["device"], "CPU");
     assert_eq!(resp["model_size"], "small");
 
-    // whisper_transcribe_wav with explicit language, GPU, model_size, model_dir.
     let (resp, _) = rpc_call(
         &mut client,
         &json!({
@@ -68,7 +63,6 @@ fn whisper_rpc_round_trip_and_validation() {
     assert_eq!(resp["device"], "CUDA");
     assert_eq!(resp["model_size"], "tiny");
 
-    // Invalid WAV returns error without breaking the connection.
     let bad_wav = b"not a wav file";
     let (resp, _) = rpc_call(
         &mut client,
@@ -81,7 +75,6 @@ fn whisper_rpc_round_trip_and_validation() {
     assert_eq!(resp["ok"], false);
     assert!(resp["error"].as_str().unwrap().contains("invalid WAV"));
 
-    // whisper_transcribe_segments with defaults (device="CPU", model_size="auto" -> "tiny").
     let audio_samples = [0.25f32, -0.5, 0.75];
     let mut audio_bytes = Vec::with_capacity(audio_samples.len() * 4);
     for s in audio_samples {
@@ -109,7 +102,6 @@ fn whisper_rpc_round_trip_and_validation() {
         }])
     );
 
-    // whisper_transcribe_segments with prompt, GPU, auto -> small, explicit language.
     let (resp, _) = rpc_call(
         &mut client,
         &json!({
@@ -128,7 +120,6 @@ fn whisper_rpc_round_trip_and_validation() {
     assert_eq!(resp["model_size"], "small");
     assert_eq!(resp["segments"][0]["words"][0][2], " prev:3");
 
-    // Bad audio_bytes length (not a multiple of 4) returns error and keeps socket in sync.
     let odd_audio = [1u8, 2, 3, 4, 5];
     let (resp, _) = rpc_call(
         &mut client,
@@ -141,7 +132,6 @@ fn whisper_rpc_round_trip_and_validation() {
     assert_eq!(resp["ok"], false);
     assert!(resp["error"].as_str().unwrap().contains("multiple of 4"));
 
-    // Connection stays synchronized for subsequent calls.
     let (resp, _) = rpc_call(&mut client, &json!({"op": "ping"}), &[]);
     assert_eq!(resp, json!({"ok": true}));
 

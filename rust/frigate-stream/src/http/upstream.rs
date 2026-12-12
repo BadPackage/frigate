@@ -1,6 +1,3 @@
-//! Requests to the services behind this server: Frigate's API, its MQTT
-//! websocket and the JSMpeg relay. WebSocket upgrades are tunneled.
-
 use std::time::Duration;
 
 use http::header::{self, HeaderMap, HeaderName, HeaderValue};
@@ -15,11 +12,9 @@ use crate::http::Ctx;
 use crate::http::auth::{IDENTITY_HEADERS, Identity};
 use crate::http::body::{self, Body, Error};
 
-/// Largest request body passed on (file uploads, config saves).
 pub const MAX_BODY: usize = 20 << 20;
 const RESPONSE_TIMEOUT: Duration = Duration::from_secs(360);
 
-/// Headers that belong to one connection, never forwarded.
 const HOP_BY_HOP: [&str; 8] = [
     "connection",
     "keep-alive",
@@ -31,7 +26,6 @@ const HOP_BY_HOP: [&str; 8] = [
     "host",
 ];
 
-/// Headers only this server may set on a backend request.
 const SERVER_SET: [&str; 8] = [
     "x-forwarded-proto",
     "x-forwarded-host",
@@ -74,7 +68,6 @@ impl Upstream {
         }
     }
 
-    /// A bodiless request to the API.
     pub async fn api_request(
         &self,
         method: Method,
@@ -90,8 +83,6 @@ impl Upstream {
         self.send(request).await
     }
 
-    /// The backend request for a client request: its headers with the
-    /// identity `/auth` gave, and its body up to MAX_BODY.
     fn outgoing(
         authority: &str,
         path_and_query: &str,
@@ -142,8 +133,6 @@ impl Upstream {
         Ok(outgoing)
     }
 
-    /// Passes a request on to `authority` at `path_and_query` and returns
-    /// the backend's answer, hop-by-hop headers removed.
     pub async fn fetch(
         &self,
         authority: &str,
@@ -265,8 +254,6 @@ fn strip_hop_by_hop(headers: &mut HeaderMap) {
     }
 }
 
-/// The client's headers as a backend gets them: hop-by-hop ones dropped,
-/// the forwarding headers set by this server alone.
 fn forward_headers(incoming: &HeaderMap, ctx: &Ctx) -> HeaderMap {
     let mut headers = incoming.clone();
     strip_hop_by_hop(&mut headers);

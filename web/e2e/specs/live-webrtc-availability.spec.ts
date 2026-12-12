@@ -178,7 +178,6 @@ test.describe("WebRTC availability gating @critical", () => {
         warnings.push(msg.text());
     });
 
-    // a peer that connects as soon as it gets the answer, so the probe passes
     await frigateApp.page.addInitScript(() => {
       class ConnectingPeer extends EventTarget {
         iceConnectionState = "new";

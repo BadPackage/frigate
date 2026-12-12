@@ -1,9 +1,3 @@
-//! The audio and transcript helpers of the GenAI path, ported from
-//! `frigate/util/audio.py` (`pcm16_to_wav`, `clean_transcript`,
-//! `stitch_transcripts`, `resolve_language`) and the silence gate of
-//! `__process_audio_genai`.
-
-/// Sentinel meaning "let the model work out the language".
 pub const AUTO_LANGUAGE: &str = "auto";
 
 /// Ceiling on the run of words the stitcher treats as an overlap between two
@@ -23,8 +17,6 @@ const MAX_STITCH_REVISE: usize = 3;
 /// enough evidence to throw committed words away.
 const MIN_STITCH_REVISE_RUN: usize = 2;
 
-/// Wraps mono int16 PCM samples in a WAV container, byte for byte what
-/// Python's `wave` module writes.
 pub fn pcm16_to_wav(samples: &[i16], sample_rate: u32) -> Vec<u8> {
     let data_len = (samples.len() * 2) as u32;
     let mut out = Vec::with_capacity(44 + samples.len() * 2);
@@ -34,7 +26,6 @@ pub fn pcm16_to_wav(samples: &[i16], sample_rate: u32) -> Vec<u8> {
     out.extend_from_slice(b"WAVE");
     out.extend_from_slice(b"fmt ");
     out.extend_from_slice(&16u32.to_le_bytes());
-    // WAVE_FORMAT_PCM, one channel
     out.extend_from_slice(&1u16.to_le_bytes());
     out.extend_from_slice(&1u16.to_le_bytes());
     out.extend_from_slice(&sample_rate.to_le_bytes());
@@ -122,18 +113,14 @@ fn is_py_space(c: char) -> bool {
     c.is_whitespace() || ('\x1c'..='\x1f').contains(&c)
 }
 
-/// Python's argument-less `str.split()`.
 fn py_split(text: &str) -> impl Iterator<Item = &str> {
     text.split(is_py_space).filter(|word| !word.is_empty())
 }
 
-/// Python's `" ".join(text.split())`.
 fn collapse_whitespace(text: &str) -> String {
     py_split(text).collect::<Vec<_>>().join(" ")
 }
 
-/// Where the tag starting at the '<' at `start` ends (just past its '>'), for
-/// the regex `<[^<>]*>`, or None when no tag starts there.
 fn tag_end(bytes: &[u8], start: usize) -> Option<usize> {
     let close = bytes[start + 1..]
         .iter()
@@ -178,7 +165,6 @@ pub fn clean_transcript(text: Option<&str>) -> String {
         text = &text[end..];
     }
 
-    // drop closing tags and special tokens wherever they landed
     let bytes = text.as_bytes();
     let mut stripped = String::with_capacity(text.len());
     let mut copied = 0;
@@ -315,8 +301,6 @@ pub fn stitch_transcripts(committed: &str, incoming: &str) -> String {
     }
 }
 
-/// Turns a configured language into an explicit code, or None for
-/// auto-detect.
 pub fn resolve_language(language: Option<&str>) -> Option<&str> {
     match language {
         None | Some("") | Some(AUTO_LANGUAGE) => None,
@@ -329,7 +313,6 @@ mod tests {
     use super::*;
     use serde::Deserialize;
 
-    /// Recorded from the Python helpers by tests/gen_genai_fixtures.py.
     const FIXTURE: &str = include_str!("../../../tests/fixtures/genai.json");
 
     #[derive(Deserialize)]
@@ -362,7 +345,6 @@ mod tests {
         serde_json::from_str(FIXTURE).unwrap()
     }
 
-    /// The fixture generator's LCG samples.
     fn lcg_samples(seed: u64, count: usize, shift: u32) -> Vec<i16> {
         let mut state = seed;
 
@@ -411,7 +393,6 @@ mod tests {
         }
     }
 
-    /// The cases of frigate/test/test_audio_util.py, spelled out.
     #[test]
     fn stitch_transcripts_python_test_cases() {
         let cases = [

@@ -1,5 +1,3 @@
-//! Unix domain socket accept loop and per-connection request dispatch.
-
 use std::io::ErrorKind;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -15,7 +13,6 @@ use super::registry::EnrichmentRegistry;
 use crate::error;
 use crate::whisper::{WhisperSegmentsRequest, WhisperWavRequest};
 
-/// A response header and the raw payload that follows it.
 type Response = (ResponseHeader, Vec<u8>);
 
 /// Ends a connection, first telling the client why when there is a reason.
@@ -26,7 +23,6 @@ fn error_response(error: String) -> Response {
     (ResponseHeader::Error { ok: false, error }, Vec::new())
 }
 
-/// Map a handler result to a payload-free response.
 fn respond<T>(result: Result<T, String>, ok: impl FnOnce(T) -> ResponseHeader) -> Response {
     match result {
         Ok(value) => (ok(value), Vec::new()),
@@ -34,7 +30,6 @@ fn respond<T>(result: Result<T, String>, ok: impl FnOnce(T) -> ResponseHeader) -
     }
 }
 
-/// Map a handler result carrying output tensors to a `run`-shaped response.
 fn respond_tensors(result: Result<(Vec<TensorSpec>, Vec<u8>), String>) -> Response {
     match result {
         Ok((outputs, payload)) => (ResponseHeader::Run { ok: true, outputs }, payload),
@@ -42,7 +37,6 @@ fn respond_tensors(result: Result<(Vec<TensorSpec>, Vec<u8>), String>) -> Respon
     }
 }
 
-/// Read the `len`-byte payload following a request header.
 fn read_payload(stream: &mut UnixStream, len: usize, what: &str) -> Result<Vec<u8>, Close> {
     if len > MAX_PAYLOAD_BYTES {
         return Err(Close(Some(format!(
@@ -63,7 +57,6 @@ fn non_empty_or(value: Option<String>, default: &str) -> String {
         .unwrap_or_else(|| default.to_string())
 }
 
-/// Handle one request, reading any payload that follows its header.
 fn dispatch(
     stream: &mut UnixStream,
     registry: &EnrichmentRegistry,
@@ -281,7 +274,6 @@ fn serve_connection(mut stream: UnixStream, registry: Arc<EnrichmentRegistry>) {
     }
 }
 
-/// Background Unix-domain-socket server accepting enrichment RPC connections.
 pub struct EnrichmentServer {
     path: PathBuf,
     stop: Arc<AtomicBool>,

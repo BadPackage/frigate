@@ -115,8 +115,6 @@ fn sorted(mut detections: Vec<(String, f32)>) -> Vec<(String, f32)> {
 
 type Labeled = Vec<(String, f32)>;
 
-/// What audio detection does with a chunk's scores, as the fixture records
-/// it: the labels heard, the labels published and the activity reported.
 fn run(
     scores: &[f32],
     rms: f64,

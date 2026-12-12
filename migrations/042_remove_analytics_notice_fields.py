@@ -1,5 +1,3 @@
-"""Peewee migrations -- 042_remove_analytics_notice_fields.py."""
-
 import peewee as pw
 
 SQL = pw.SQL
@@ -12,7 +10,6 @@ REPORTED_COLUMNS = (
 
 
 def migrate(migrator, database, fake=False, **kwargs):
-    # the analytics reporter is gone, so its prompt notice has no kind to load
     migrator.sql('DELETE FROM "notice" WHERE "kind" = \'analytics_prompt\'')
     migrator.sql('DELETE FROM "noticestats" WHERE "kind" = \'analytics_prompt\'')
 

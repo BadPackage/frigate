@@ -1,5 +1,3 @@
-//! Native semantic search and face recognition RPC round trips.
-
 use std::io::Cursor;
 
 use serde_json::json;
@@ -62,7 +60,6 @@ fn semantic_and_face_rpc_round_trip() {
     )
     .unwrap();
 
-    // Create a textured PNG for both semantic vision and face library/recognition.
     let mut img = RgbImage::new(160, 160);
     for y in 0..160u32 {
         for x in 0..160u32 {
@@ -84,7 +81,6 @@ fn semantic_and_face_rpc_round_trip() {
     let mut server = EnrichmentServer::start(sock.clone(), registry).unwrap();
     let mut client = UnixStream::connect(&sock).unwrap();
 
-    // semantic_load (Jina v2) + deduplication + text + images
     let (resp, _) = rpc_call(
         &mut client,
         &json!({
@@ -126,7 +122,6 @@ fn semantic_and_face_rpc_round_trip() {
     assert_eq!(resp["outputs"][0]["shape"], json!([1, 768]));
     assert_eq!(payload.len(), 768 * 4);
 
-    // semantic_load (Jina v1 vision)
     let (resp, _) = rpc_call(
         &mut client,
         &json!({
@@ -154,7 +149,6 @@ fn semantic_and_face_rpc_round_trip() {
     assert_eq!(resp["outputs"][0]["shape"], json!([1, 768]));
     assert_eq!(payload.len(), 768 * 4);
 
-    // face_configure + wait for gallery + face_recognize + face_detect_crop + face_reprocess + face_process_shm
     let (resp, _) = rpc_call(
         &mut client,
         &json!({
@@ -212,7 +206,6 @@ fn semantic_and_face_rpc_round_trip() {
     assert_eq!(reproc["found"], true);
     assert_eq!(reproc["face_name"], "alice");
 
-    // Write an I420 frame into shm_dir and run face_process_shm with return_crop=true.
     let (fw, fh) = (200usize, 200usize);
     let mut i420 = vec![128u8; fw * fh * 3 / 2];
     for y in 0..fh {

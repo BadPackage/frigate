@@ -1,5 +1,3 @@
-"""Tests for picking the face embedding model and its device."""
-
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -16,7 +14,6 @@ def _load(model_size: str, device: str | None):
         patch.object(face_embedding.os.path, "exists", return_value=True),
     ):
         embedding = face_embedding.ArcfaceEmbedding(config)
-        # Verify the lazy runner helper forwards the resolved device and type
         embedding._load_model_and_utils()
 
     return embedding, runner.call_args

@@ -12,7 +12,6 @@ ARG SLIM_BASE=debian:13-slim
 # A hook that allows us to inject commands right after the base images
 ARG BASE_HOOK=
 
-# uv installs the python-build-standalone CPython Frigate runs on
 FROM ghcr.io/astral-sh/uv:0.13.13 AS uv
 
 FROM ${BASE_IMAGE} AS base
@@ -44,23 +43,10 @@ RUN --mount=type=tmpfs,target=/tmp --mount=type=tmpfs,target=/var/cache/apt \
     --mount=type=cache,target=/root/.ccache \
     /deps/build_sqlite_vec.sh
 
-####
-#
-# Rust processes
-#
-# frigate-detector runs the detection model with ONNX Runtime. Every image
-# loads its own ONNX Runtime build at runtime, so one binary serves them all.
-#
-# frigate-stream reads every camera once and serves detection, recording,
-# audio detection and the live view. It links the same shared FFmpeg the image
-# ships, found at runtime through its rpath.
-#
-####
 FROM rust:1-trixie AS rust
 ARG TARGETARCH
 ARG DEBIAN_FRONTEND
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
-# bindgen generates the FFmpeg bindings with libclang
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libclang-dev \
     && rm -rf /var/lib/apt/lists/*
@@ -82,13 +68,8 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     && install -D -m 755 target/release/frigate-detector /rootfs/usr/local/bin/frigate-detector \
     && install -D -m 755 target/release/frigate-stream /rootfs/usr/local/bin/frigate-stream
 
-# Native ONNX Runtime libraries for the standard image (no Python wheel at
-# runtime). On amd64 this extracts ONNX Runtime with the OpenVINO execution
-# provider, which runs on x86 CPUs faster than ONNX Runtime's own CPU provider;
-# Intel only publishes it for x86_64 as a Python wheel, and only the libraries
-# the CPU needs are kept. On arm64 it extracts the standard CPU ONNX Runtime
-# shared libraries from the official aarch64 wheel. The GPU images (CUDA, ROCm)
-# build from deps and unpack their own native ONNX Runtime libraries.
+# On amd64, OpenVINO EP runs faster on x86 CPUs than ORT's CPU EP; Intel only
+# publishes it as a Python wheel, so unpack only the CPU libraries from it.
 FROM wget AS onnxruntime-lib
 ARG TARGETARCH
 ARG ORT_OPENVINO_WHEEL=https://files.pythonhosted.org/packages/08/07/f225999919f56506b603aaa3ff837ad563ab26f86906ed7fa7e5abcd849e/onnxruntime_openvino-1.24.1-cp313-cp313-manylinux_2_28_x86_64.whl
@@ -126,9 +107,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends unzip && rm -rf
     fi \
     && chmod -R a+rX /rootfs
 
-# The audio classifier: Google's int8 YAMNet, which is only published as
-# TFLite, converted to ONNX for frigate-stream. The converter reads the
-# flatbuffer itself, so this needs neither TensorFlow nor LiteRT.
 FROM wget AS audio-model
 ARG YAMNET_TFLITE_SHA256=10c95ea3eb9a7bb4cb8bddf6feb023250381008177ac162ce169694d05c317de
 RUN --mount=type=bind,from=uv,source=/uv,target=/usr/local/bin/uv \
@@ -143,12 +121,10 @@ RUN --mount=type=bind,from=uv,source=/uv,target=/usr/local/bin/uv \
 
 FROM wget AS models
 
-# Default detection model: YOLOX nano (Apache-2.0) from Megvii's release
 RUN wget -qO yolox_nano.onnx https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_nano.onnx \
     && echo "c789161ed43c8269fcd4e67c67eeeb4e80c622da2eb296a20bc6007bd18a0b7d  yolox_nano.onnx" | sha256sum -c -
 
 COPY labelmap.txt .
-# Audio labels; the audio-model stage converts the model itself to ONNX
 COPY audio-labelmap.txt .
 
 RUN chmod -R a+rX /rootfs
@@ -256,7 +232,6 @@ ENV AUTOGRAPH_VERBOSITY=0
 ENV GLOG_minloglevel=3
 ENV GLOG_logtostderr=0
 
-# Console scripts of pip installed packages land in the Python install's bin
 ENV PATH="/usr/local/python/current/bin:${PATH}"
 
 # Install dependencies
@@ -312,8 +287,6 @@ CMD []
 HEALTHCHECK --start-period=300s --start-interval=5s --interval=15s --timeout=5s --retries=3 \
     CMD test -f /dev/shm/.frigate-is-stopping && exit 0; curl --fail --silent --show-error http://127.0.0.1:5000/api/version || exit 1
 
-# Standard image deps with native ONNX Runtime (amd64 OpenVINO, arm64 CPU).
-# GPU images inherit directly from deps instead of this stage.
 FROM deps AS deps-ort-amd64
 COPY --from=onnxruntime-lib /rootfs/ /
 ENV ORT_DYLIB_PATH=/usr/local/lib/onnxruntime-openvino/libonnxruntime.so

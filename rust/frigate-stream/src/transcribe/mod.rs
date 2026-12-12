@@ -34,23 +34,16 @@ use crate::hub::lock;
 use crate::model::Runtime;
 use crate::{debug, error, info, warning};
 
-/// Live transcription settings shared by every camera, from Frigate's
-/// `audio_transcription` config, resolved by Python (see stream_server.py).
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct TranscriptionConfig {
     pub backend: BackendKind,
-    /// A language code such as "en", or "auto".
     #[serde(default = "auto")]
     pub language: String,
-    /// "CPU" or "GPU" (GPU = CUDA where the ORT library offers it, else CPU).
     #[serde(default = "cpu")]
     pub device: String,
-    /// Frigate's model cache, /config/model_cache; models are downloaded under it.
     pub model_dir: PathBuf,
-    /// Enrichment Unix socket path on `frigate-detector` for remote Whisper RPC.
     #[serde(default)]
     pub enrichment_socket: Option<PathBuf>,
-    /// Set when backend is Genai.
     #[serde(default)]
     pub genai: Option<GenAiConfig>,
 }
@@ -63,10 +56,8 @@ pub enum BackendKind {
     Genai,
 }
 
-/// The GenAI provider with the transcribe role.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct GenAiConfig {
-    /// "openai" | "azure_openai" | "gemini" | "llamacpp"
     pub provider: String,
     #[serde(default)]
     pub base_url: Option<String>,
@@ -74,7 +65,6 @@ pub struct GenAiConfig {
     #[serde(default)]
     pub api_key: Option<String>,
     pub model: String,
-    /// Seconds per request.
     #[serde(default = "default_timeout")]
     pub timeout: f64,
     #[serde(default)]
@@ -93,7 +83,6 @@ fn default_timeout() -> f64 {
     120.0
 }
 
-/// What a transcriber has to publish after a chunk.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Update {
     pub text: String,
@@ -117,14 +106,12 @@ pub trait Transcriber: Send {
     fn reset(&mut self) -> Option<String>;
 }
 
-/// A loaded backend, shared by every camera (models/sessions/HTTP agent live here).
 pub trait Backend: Send + Sync {
     /// A new transcriber for a camera. `min_volume` is the camera's
     /// audio.min_volume (GenAI's silence gate).
     fn transcriber(&self, camera: &str, min_volume: f64) -> Result<Box<dyn Transcriber>, String>;
 }
 
-/// Loads the configured backend.
 pub fn load_backend(
     config: &TranscriptionConfig,
     env: Option<&Environment>,
@@ -136,28 +123,19 @@ pub fn load_backend(
     }
 }
 
-/// Sends a camera's text to the main process.
 pub type Publish = Arc<dyn Fn(&str, &str) + Send + Sync>;
 
-/// Makes a backend from the config, [`load_backend`] outside of tests.
 pub type Loader = Box<
     dyn Fn(&TranscriptionConfig, Option<&Environment>) -> Result<Arc<dyn Backend>, String>
         + Send
         + Sync,
 >;
 
-/// About 30 s of chunks, as Python bounded its queue, so a slow or hung
-/// backend can't grow it without limit.
 pub const QUEUE_CHUNKS: usize = (30.0 / 0.975) as usize;
-/// A backed up queue drops a chunk per cycle, so the warning is limited.
 const DROP_WARNING_INTERVAL: Duration = Duration::from_secs(10);
-/// A backend or transcriber that failed to load is tried again after this.
 const RETRY_INTERVAL: Duration = Duration::from_secs(60);
-/// How long a transcription thread waits for work before it looks again.
 const POLL: Duration = Duration::from_millis(500);
 
-/// What every camera's transcription shares: the settings, the backend once
-/// loaded and the way to the main process.
 pub struct Transcription {
     runtime: Arc<Runtime>,
     publish: Publish,
@@ -173,8 +151,6 @@ pub struct Transcription {
 
 struct Settings {
     config: Option<TranscriptionConfig>,
-    /// Bumped when the config changes, so transcribers of the old one are
-    /// replaced.
     generation: u64,
 }
 
@@ -213,8 +189,6 @@ impl Transcription {
         }
     }
 
-    /// Replaces the settings. Cameras that transcribe move to the new
-    /// backend, loaded the next time one needs it.
     pub fn set_config(&self, config: Option<TranscriptionConfig>) {
         let mut settings = lock(&self.settings);
 
@@ -240,8 +214,6 @@ impl Transcription {
         (self.publish)(camera, text);
     }
 
-    /// The backend of the current settings, loading it the first time and
-    /// at most once a minute after a failure.
     fn backend(&self) -> Option<(Arc<dyn Backend>, u64)> {
         let (config, generation) = {
             let settings = lock(&self.settings);
@@ -268,8 +240,6 @@ impl Transcription {
             return None;
         }
 
-        // GenAI and remote Whisper run outside this process; local models need
-        // ONNX Runtime.
         let needs_ort = match config.backend {
             BackendKind::Genai => false,
             BackendKind::Whisper => config.enrichment_socket.is_none(),
@@ -304,7 +274,6 @@ impl Transcription {
     }
 }
 
-/// The queue between a camera's audio thread and its transcription thread.
 struct Queue {
     state: Mutex<QueueState>,
     changed: Condvar,
@@ -313,11 +282,8 @@ struct Queue {
 #[derive(Default)]
 struct QueueState {
     chunks: VecDeque<Vec<i16>>,
-    /// Chunks were dropped before the first one queued.
     gap: bool,
-    /// The camera transcribes.
     active: bool,
-    /// The audio thread is gone.
     closed: bool,
     /// A transcriber takes the chunks; until then an overflow is no news.
     running: bool,
@@ -342,7 +308,6 @@ impl Queue {
         lock(&self.state)
     }
 
-    /// Waits up to `timeout` for a chunk or a change.
     fn next(&self, timeout: Duration) -> Next {
         let mut state = self.state();
 
@@ -385,7 +350,6 @@ impl Queue {
     }
 }
 
-/// The audio thread's end of a camera's transcription.
 pub struct Feeder {
     camera: String,
     transcription: Arc<Transcription>,
@@ -461,7 +425,6 @@ impl Feeder {
 
         while state.chunks.len() >= QUEUE_CHUNKS {
             state.chunks.pop_front();
-            // the next chunk isn't contiguous with what the transcriber has
             state.gap = true;
             dropped = state.running;
         }
@@ -504,7 +467,6 @@ impl Feeder {
         {
             Ok(_) => self.started = true,
             Err(e) => {
-                // tried again on the next change
                 self.active = false;
                 warning!("{}: can't start live transcription: {e}", self.camera);
             }
@@ -528,17 +490,13 @@ struct Current {
     min_volume: f64,
 }
 
-/// A camera's transcription thread.
 struct Worker {
     camera: String,
     transcription: Arc<Transcription>,
     queue: Arc<Queue>,
-    /// "" was published for the start of transcription.
     started: bool,
     current: Option<Current>,
-    /// When a transcriber that failed to load is tried again.
     retry_at: Option<Instant>,
-    /// Set once a failed chunk is logged, so it isn't logged every chunk.
     failing: bool,
 }
 
@@ -562,7 +520,6 @@ impl Worker {
                 } => {
                     self.start();
 
-                    // without a transcriber the chunk is dropped
                     if self.transcriber(min_volume).is_some() {
                         self.process(&chunk, gap);
                     }
@@ -575,12 +532,10 @@ impl Worker {
         if !self.started {
             self.started = true;
             info!("Live transcription started for {}", self.camera);
-            // start with an empty transcription
             self.transcription.publish(&self.camera, "");
         }
     }
 
-    /// Drops the transcriber and clears the text once transcription stops.
     fn stop(&mut self) {
         if self.started {
             self.started = false;
@@ -592,7 +547,6 @@ impl Worker {
         }
     }
 
-    /// The camera's transcriber, made from the current backend.
     fn transcriber(&mut self, min_volume: f64) -> Option<&mut Box<dyn Transcriber>> {
         let generation = self.transcription.generation();
 
@@ -665,7 +619,6 @@ impl Worker {
         &mut self.current.as_mut().expect("a transcriber").transcriber
     }
 
-    /// Publishes an update, and what the transcriber has after an endpoint.
     fn publish(&mut self, update: Update) {
         debug!(
             "{} transcribed '{}', endpoint: {}",
@@ -696,12 +649,9 @@ mod tests {
 
     struct Fake {
         events: Arc<Mutex<Vec<Event>>>,
-        /// Chunks whose first sample is in here make accept wait for a
-        /// message on `release`.
         hold: Vec<i16>,
         entered: Sender<()>,
         release: Arc<Mutex<Receiver<()>>>,
-        /// Text per chunk value, with whether it ends an utterance.
         updates: Vec<(i16, &'static str, bool)>,
         reset_text: Option<&'static str>,
     }
@@ -813,7 +763,6 @@ mod tests {
         vec![value; CHUNK_SAMPLES]
     }
 
-    /// Waits for a condition the transcription thread brings about.
     fn eventually(what: &str, check: impl Fn() -> bool) {
         let deadline = Instant::now() + Duration::from_secs(5);
 
@@ -823,8 +772,6 @@ mod tests {
         }
     }
 
-    /// Waits until the transcriber exists, so chunks aren't flushed as
-    /// stale by its creation.
     fn wait_running(h: &Harness) {
         eventually("the transcriber", || h.feeder.queue.state().running);
     }
@@ -845,7 +792,6 @@ mod tests {
             .recv_timeout(Duration::from_secs(5))
             .expect("the first chunk");
 
-        // the transcriber is busy with chunk 0; 1 is dropped for 31
         for value in 1..=31 {
             h.feeder.push(&chunk(value));
         }
@@ -892,7 +838,6 @@ mod tests {
     fn starting_and_stopping_publish_empty_text() {
         let mut h = harness(Vec::new(), vec![(1, "hi", false)], None);
 
-        // audio detection or the flag off: nothing starts
         h.feeder.set(false, 500.0);
         h.feeder.push(&chunk(1));
         assert!(!h.feeder.active());
@@ -907,12 +852,9 @@ mod tests {
         eventually("the stop", || lock(&h.published).len() == 3);
         assert_eq!(*lock(&h.published), vec!["", "hi", ""]);
 
-        // the transcriber was dropped; the fake backend makes only one, so
-        // a restart has none and publishes nothing but the start
         h.feeder.set(true, 500.0);
         eventually("the restart", || lock(&h.published).len() == 4);
 
-        // the camera stopping ends transcription too
         let Harness {
             feeder, published, ..
         } = h;

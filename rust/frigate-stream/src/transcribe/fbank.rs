@@ -22,10 +22,8 @@ const LOW_FREQ: f32 = 20.0;
 /// Below the Nyquist frequency.
 const HIGH_FREQ_OFFSET: f32 = -400.0;
 
-/// The filterbank of one audio stream, fed as it arrives.
 pub struct Fbank {
     window: Vec<f32>,
-    /// Each mel bin's first FFT bin and weights.
     mel_banks: Vec<(usize, Vec<f32>)>,
     fft: Fft,
     /// Audio not yet behind every computed frame, from sample `offset` on.
@@ -73,7 +71,6 @@ impl Fbank {
             self.frames.push_back(features);
         }
 
-        // what the next frame doesn't reach is no longer needed
         let discard = first_sample(new) - self.offset;
 
         if discard > 0 {
@@ -83,17 +80,14 @@ impl Fbank {
         }
     }
 
-    /// Frames computed since the start.
     pub fn frames_ready(&self) -> usize {
         self.first + self.frames.len()
     }
 
-    /// A frame by its index since the start, unless it was dropped.
     pub fn frame(&self, index: usize) -> Option<&[f32; FEATURE_DIM]> {
         self.frames.get(index.checked_sub(self.first)?)
     }
 
-    /// Drops the frames before `index`, which won't be read again.
     pub fn drop_before(&mut self, index: usize) {
         while self.first < index && !self.frames.is_empty() {
             self.frames.pop_front();
@@ -101,8 +95,6 @@ impl Fbank {
         }
     }
 
-    /// The frame's samples with reflection at the start, processed and
-    /// windowed, zero padded to the FFT size.
     fn extract(&self, index: usize, frame: &mut [f32; PADDED_LENGTH]) {
         frame.fill(0.0);
         let start = first_sample(index) - self.offset;
@@ -171,7 +163,6 @@ fn first_sample(frame: usize) -> i64 {
     FRAME_SHIFT * frame as i64 + FRAME_SHIFT / 2 - FRAME_LENGTH as i64 / 2
 }
 
-/// The frames that fit completely in `samples` samples, more coming.
 fn frames_in(samples: i64) -> usize {
     let mut frames = (samples + FRAME_SHIFT / 2) / FRAME_SHIFT;
 
@@ -194,7 +185,6 @@ fn mel_scale(freq: f32) -> f32 {
     1127.0 * (1.0 + freq / 700.0).ln()
 }
 
-/// Kaldi's triangular mel filters over the FFT bins.
 fn mel_banks() -> Vec<(usize, Vec<f32>)> {
     let num_fft_bins = PADDED_LENGTH / 2;
     let nyquist = 0.5 * SAMPLE_RATE;
@@ -233,7 +223,6 @@ fn mel_banks() -> Vec<(usize, Vec<f32>)> {
         .collect()
 }
 
-/// A radix 2 FFT of real frames.
 struct Fft {
     size: usize,
     /// e^(-2 pi i k / size) for k below size / 2.
@@ -253,7 +242,6 @@ impl Fft {
         Self { size, twiddles }
     }
 
-    /// |X(k)|^2 for k up to size / 2.
     fn power_spectrum(&self, frame: &[f32]) -> Vec<f32> {
         let n = self.size;
         let bits = n.trailing_zeros();
@@ -297,7 +285,6 @@ mod tests {
 
     #[test]
     fn frames_follow_kaldi_without_snipped_edges() {
-        // a frame is ready once its last sample is: 280 for the first
         assert_eq!(frames_in(279), 0);
         assert_eq!(frames_in(280), 1);
         assert_eq!(frames_in(439), 1);
@@ -311,7 +298,6 @@ mod tests {
         let power = fft.power_spectrum(&[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
         assert_eq!(power, vec![1.0; 5]);
 
-        // a cosine at bin 1 puts (n/2)^2 there
         let cosine: Vec<f32> = (0..8)
             .map(|i| (2.0 * PI * i as f64 / 8.0).cos() as f32)
             .collect();

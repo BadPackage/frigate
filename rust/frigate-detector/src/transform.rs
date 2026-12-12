@@ -1,14 +1,10 @@
-//! Turns a camera's NHWC uint8 frame into the tensor the model takes.
-
 use crate::config::{InputDType, InputTensor};
 
-/// Model input data, owned so it can be handed to ONNX Runtime.
 pub enum Input {
     U8(Vec<u8>),
     F32(Vec<f32>),
 }
 
-/// Shape of the input tensor for a `width` x `height` RGB frame.
 pub fn input_shape(layout: InputTensor, width: usize, height: usize) -> [usize; 4] {
     match layout {
         InputTensor::Nhwc => [1, height, width, 3],
@@ -58,7 +54,6 @@ pub fn transform(
 mod tests {
     use super::*;
 
-    // a 2x2 frame whose pixels are (0,1,2), (3,4,5), (6,7,8), (9,10,11)
     const FRAME: [u8; 12] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 
     #[test]

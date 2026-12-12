@@ -17,14 +17,12 @@ use crate::lock;
 
 /// Model files are tens of megabytes; this only bounds a stalled transfer.
 const READ_TIMEOUT: Duration = Duration::from_secs(60);
-/// The largest file any Whisper model downloads, with room to spare.
 const MAX_SIZE: u64 = 1 << 30;
 
 /// Serializes model downloads within this process so concurrent loads never
 /// race writing shared `.part<pid>` temporary files.
 static DOWNLOAD_LOCK: Mutex<()> = Mutex::new(());
 
-/// Supported Whisper ONNX model sizes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum WhisperModelSize {
     Tiny,
@@ -70,11 +68,9 @@ const TOKENIZER_URL: &str =
     "Systran/faster-whisper-tiny/resolve/d90ca5fe260221311c53c58e660288d3deb8d356/tokenizer.json";
 const TOKENIZER: &str = "fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab";
 
-/// The Silero VAD v6 faster-whisper 1.2.1 ships, under GITHUB_RAW_ENDPOINT.
 const VAD_PATH: &str = "SYSTRAN/faster-whisper/v1.2.1/faster_whisper/assets/silero_vad_v6.onnx";
 const VAD: &str = "4cbf549b8326f60f80f2536d9eefeb450a9abe83365a098031c89719f1be17d2";
 
-/// Local paths to all files required to load a Whisper [`crate::Asr`] instance.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModelPaths {
     pub encoder: PathBuf,

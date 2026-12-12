@@ -27,20 +27,15 @@ use crate::rtsp::{PUBLISH_PREFIX, Publish};
 use crate::timeline::PtsSanitizer;
 use crate::{debug, info, warning};
 
-/// How long a source may take to connect and send its first frame.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
-
-/// A connected source that sends nothing for this long is reconnected.
 const READ_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Debug, PartialEq)]
 pub enum Source {
-    /// Read here.
     Rtsp {
         url: String,
         transport: RtspTransport,
     },
-    /// ffmpeg reads the input and publishes what it makes of it.
     Ffmpeg(FfmpegSource),
     /// A command that publishes RTSP to `{output}`.
     Exec(String),
@@ -67,12 +62,10 @@ pub struct FfmpegSource {
     pub raw: Vec<String>,
 }
 
-/// What reading a source natively does with its audio.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NativeAudio {
     Copy,
     Drop,
-    /// Converted in-process when the camera sends another codec.
     Convert(Codec),
 }
 
@@ -167,7 +160,6 @@ pub fn parse(source: &str) -> Source {
         };
     }
 
-    // rtsps, http, rtmp and the rest: ffmpeg copies them
     Source::Ffmpeg(FfmpegSource {
         input: target.replacen("rtspx://", "rtsps://", 1),
         ..Default::default()
@@ -212,16 +204,10 @@ pub fn masked(text: &str) -> String {
 /// falling back to ffmpeg: some cameras connect fine and then send what the
 /// RTSP client rejects, such as timestamps that run backward.
 const NATIVE_SHORT_SESSION: Duration = Duration::from_secs(30);
-/// Short native sessions in a row before a source falls back to ffmpeg.
 const NATIVE_SHORT_FAILURES: u32 = 3;
 
-/// Keeps the stream connected to the first of its sources that works, until
-/// the task is aborted.
 pub async fn run(stream: Arc<Stream>) {
-    // ffmpeg: sources the server can read itself but that only worked
-    // through ffmpeg
     let mut ffmpeg_only = std::collections::HashSet::new();
-    // native sessions in a row that failed soon after connecting, by source
     let mut short_failures = std::collections::HashMap::<String, u32>::new();
 
     loop {
@@ -552,7 +538,6 @@ fn decode(text: &str) -> String {
         .unwrap_or_default()
 }
 
-/// The ffmpeg arguments for an `ffmpeg:` source, without the output URL.
 pub fn ffmpeg_command(ctx: &Context, source: &FfmpegSource) -> Result<Vec<String>, String> {
     let mut input = source.input.clone();
 
@@ -724,7 +709,6 @@ pub fn ffmpeg_command(ctx: &Context, source: &FfmpegSource) -> Result<Vec<String
     Ok(args)
 }
 
-/// Splits an exec command into arguments, honoring quotes.
 pub fn split_command(command: &str) -> Vec<String> {
     let mut args = Vec::new();
     let mut current = String::new();
@@ -756,7 +740,6 @@ pub fn split_command(command: &str) -> Vec<String> {
     args
 }
 
-/// Removes the publish path when the source stops, however it stops.
 struct PublishPath<'a> {
     ctx: &'a Context,
     path: String,
@@ -768,7 +751,6 @@ impl Drop for PublishPath<'_> {
     }
 }
 
-/// Runs a child that publishes RTSP to `{output}` and passes on its frames.
 async fn read_child(stream: &Arc<Stream>, mut args: Vec<String>) -> Result<(), String> {
     let ctx = stream.ctx().clone();
     let port = ctx
@@ -801,7 +783,6 @@ async fn read_child(stream: &Arc<Stream>, mut args: Vec<String>) -> Result<(), S
         .spawn()
         .map_err(|e| format!("can't start {}: {e}", args[0]))?;
 
-    // keep ffmpeg's last words for the error
     let stderr = child.stderr.take().expect("piped");
     let name = stream.name.clone();
     let last_lines = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
@@ -994,7 +975,6 @@ mod tests {
             );
         }
 
-        // User-supplied raw audio filter is preserved without duplicating -af
         let Source::Ffmpeg(source) =
             parse("ffmpeg:rtsp://cam/main#video=copy#audio=aac#raw=-af volume=2.0")
         else {

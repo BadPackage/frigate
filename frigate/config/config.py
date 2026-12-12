@@ -111,7 +111,6 @@ DEFAULT_MODEL = {
     "model_type": "yolox",
 }
 
-# model formats of the detectors that were folded into onnx
 UNSUPPORTED_MODEL_SUFFIXES = (".tflite", ".xml")
 DEFAULT_DETECT_DIMENSIONS = {"width": 1280, "height": 720}
 

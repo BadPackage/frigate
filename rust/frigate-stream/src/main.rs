@@ -32,9 +32,7 @@ use frigate_stream::stats::StreamSnapshot;
 use frigate_stream::webrtc::WebRtc;
 use frigate_stream::{error, http, info, log, warning};
 
-/// Where Frigate finds the server when no socket is named.
 const CONTROL_SOCKET: &str = "/tmp/frigate-stream/control.sock";
-/// How long a session gets to finish its segments when told to stop.
 const SESSION_STOP: Duration = Duration::from_secs(20);
 
 fn main() -> ExitCode {
@@ -75,14 +73,12 @@ fn serve(control: &Path) -> Result<(), String> {
     })
 }
 
-/// A camera session being run, and word of its end.
 struct Session {
     pid: i32,
     ended: tokio::sync::watch::Receiver<bool>,
 }
 
 impl Session {
-    /// Asks the session to stop, and waits for it to finish its segments.
     async fn stop(mut self) {
         if *self.ended.borrow() {
             return;
@@ -104,8 +100,6 @@ impl Session {
     }
 }
 
-/// A camera session for a control connection, which becomes its stdin,
-/// stdout and stderr.
 fn start_session(stream: tokio::net::UnixStream) -> Result<Session, String> {
     let stream = stream.into_std().map_err(|e| e.to_string())?;
     // the session reads its stdin the plain blocking way
@@ -157,8 +151,6 @@ fn secure_control_socket(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Runs one camera session at a time: a new connection replaces the
-/// running session once it has finished its segments.
 async fn control_loop(path: &Path) -> Result<(), String> {
     let _ = std::fs::remove_file(path);
     let listener = tokio::net::UnixListener::bind(path)
@@ -202,10 +194,8 @@ async fn control_loop(path: &Path) -> Result<(), String> {
     }
 }
 
-/// What the session's main loop hears about.
 enum Event {
     Command(String),
-    /// Stdin closed or SIGTERM: time to stop
     Stop,
 }
 
@@ -344,7 +334,6 @@ fn session() -> Result<(), String> {
         })
         .map_err(|e| format!("can't read commands: {e}"))?;
 
-    // commands until the connection closes or SIGTERM
     while let Ok(Event::Command(line)) = heard.recv() {
         if line.trim().is_empty() {
             continue;
@@ -375,7 +364,6 @@ fn session() -> Result<(), String> {
     }
 
     info!("Stopping");
-    // finishes the segments being written
     cameras.stop_all();
     Ok(())
 }

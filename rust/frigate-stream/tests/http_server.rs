@@ -1,6 +1,3 @@
-//! The HTTP server against a stand-in Frigate API: the auth check and what
-//! it forwards, the API cache, media files, the web UI and VOD playback.
-
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -26,7 +23,6 @@ struct Backend {
     vod_root: PathBuf,
 }
 
-/// Lets in "Bearer good" as a viewer and the internal port as admin.
 async fn auth(headers: HeaderMap) -> Response {
     let get = |n: &str| headers.get(n).and_then(|v| v.to_str().ok()).unwrap_or("");
 
@@ -35,7 +31,6 @@ async fn auth(headers: HeaderMap) -> Response {
     }
 
     if get("authorization") == "Bearer good" {
-        // the original request must be described
         assert!(!get("x-original-url").is_empty());
         assert_eq!(get("x-csrf-token"), "1");
         return (
@@ -71,7 +66,6 @@ async fn echo(request: Request) -> Response {
     .into_response()
 }
 
-/// Upgrades to a raw byte echo, for the websocket tunnel.
 async fn raw_echo(mut request: Request) -> Response {
     let upgrade = hyper::upgrade::on(&mut request);
     tokio::spawn(async move {
@@ -277,7 +271,6 @@ async fn the_api_is_behind_the_auth_check() {
     assert_eq!(allowed.header("set-cookie"), "frigate_token=refreshed");
     assert_eq!(allowed.header("cache-control"), "no-store");
 
-    // a client can't claim an identity
     let forged = f
         .ext(
             "/api/config",
@@ -286,14 +279,11 @@ async fn the_api_is_behind_the_auth_check() {
         .await;
     assert_eq!(forged.json()["user"], "alice");
 
-    // the internal port is admin
     let internal = f.get(f.internal, "/api/config", &[]).await;
     assert_eq!(internal.json()["role"], "admin");
 
-    // logging in needs no session
     assert_eq!(f.ext("/api/login", &[]).await.status, 200);
 
-    // auth is internal
     assert_eq!(f.ext("/auth", &[GOOD]).await.status, 404);
     assert_eq!(f.ext("/../etc/passwd", &[GOOD]).await.status, 400);
 }
@@ -311,7 +301,6 @@ async fn json_answers_are_cached_briefly_per_user() {
     assert_eq!(bypassed.header("x-cache-status"), "BYPASS");
     assert_eq!(bypassed.json()["n"], 2);
 
-    // another user gets their own answer
     let admin = f.get(f.internal, "/api/count", &[]).await;
     assert_eq!(admin.header("x-cache-status"), "MISS");
     assert_eq!(admin.json()["n"], 3);
@@ -343,7 +332,6 @@ async fn media_files_ranges_and_listings() {
         .await;
     assert_eq!(cached.status, 304);
 
-    // nothing in clips runs in the browser
     let page = f.ext("/clips/page.html", &[GOOD]).await;
     assert_eq!(page.header("content-type"), "application/octet-stream");
 
@@ -372,7 +360,6 @@ async fn the_web_ui_gets_its_base_path() {
     assert!(root.text().contains("window.baseUrl=\"/\""));
     assert_eq!(root.header("cache-control"), "no-store");
 
-    // the single page app answers every route
     assert!(
         f.ext("/review", &[])
             .await
@@ -397,7 +384,6 @@ async fn the_web_ui_gets_its_base_path() {
     assert!(based.text().contains("src=\"/frigate/assets/app.js\""));
     assert_eq!(f.ext("/frigate", &[]).await.header("location"), "/frigate/");
 
-    // under the base path the API is the external one, even from inside
     let api = f.get(f.internal, "/frigate/api/config", &[]).await;
     assert_eq!(api.status, 401);
 }
@@ -475,7 +461,6 @@ async fn websockets_are_tunneled() {
     assert_eq!(&buf, b"ping");
 }
 
-/// A self-signed certificate made with openssl, or None without it.
 fn certificate(dir: &Path, name: &str) -> Option<()> {
     std::fs::create_dir_all(dir).ok()?;
     let status = std::process::Command::new("openssl")

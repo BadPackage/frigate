@@ -22,8 +22,6 @@ _TUPLE_FIELDS = ("box", "region", "centroid", "estimate")
 
 
 def _object(data: dict[str, Any]) -> dict[str, Any]:
-    """An object as the Python tracker made them: tuples for boxes and a
-    numpy array for the velocity estimate."""
     for field in _TUPLE_FIELDS:
         data[field] = tuple(data[field])
 
@@ -50,8 +48,6 @@ def decode(message: bytes) -> tuple[Any, ...]:
 
 
 class TrackedObjectReceiver:
-    """The cameras' tracked objects, with the `get` of a queue."""
-
     def __init__(self, endpoint: str = TRACKED_OBJECTS_ENDPOINT) -> None:
         self.context = zmq.Context()
         self.socket = self.context.socket(zmq.PULL)

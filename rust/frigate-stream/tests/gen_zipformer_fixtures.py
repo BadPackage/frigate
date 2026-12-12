@@ -32,7 +32,6 @@ import sherpa_onnx
 
 CHUNK = 15600
 SAMPLE_RATE = 16000
-# frames of the synthetic signal: two chunks
 SIGNAL_SAMPLES = 2 * CHUNK
 SILENCE = np.zeros(3 * SAMPLE_RATE, dtype=np.int16)
 
@@ -45,7 +44,6 @@ def signal() -> np.ndarray:
     for n in range(SIGNAL_SAMPLES):
         state = (1103515245 * state + 12345) % (1 << 31)
         noise = (state >> 16) % 2001 - 1000
-        # a 100 Hz triangle between -6000 and 6000
         phase = n % 160
         triangle = (phase * 150 if phase < 80 else (160 - phase) * 150) - 6000
         out.append(triangle + noise)
@@ -54,7 +52,6 @@ def signal() -> np.ndarray:
 
 
 def fbank(samples: np.ndarray) -> list[list[float]]:
-    """The features sherpa-onnx's FeatureExtractor makes with its defaults."""
     opts = knf.FbankOptions()
     opts.frame_opts.dither = 0
     opts.frame_opts.snip_edges = False
@@ -77,7 +74,6 @@ def fbank(samples: np.ndarray) -> list[list[float]]:
 
 
 def recognizer(model_dir: str) -> sherpa_onnx.OnlineRecognizer:
-    """As frigate/data_processing/common/audio_transcription/model.py made it."""
     return sherpa_onnx.OnlineRecognizer.from_transducer(
         tokens=os.path.join(model_dir, "tokens.txt"),
         encoder=os.path.join(model_dir, "encoder.onnx"),
@@ -96,8 +92,6 @@ def recognizer(model_dir: str) -> sherpa_onnx.OnlineRecognizer:
 
 
 def transcribe(model: sherpa_onnx.OnlineRecognizer, samples: np.ndarray) -> list:
-    """What was published per chunk, as the small model branch of
-    AudioTranscriptionRealTimeProcessor did it: [chunk, text, endpoint]."""
     stream = model.create_stream()
     published = []
 
@@ -145,7 +139,6 @@ def main() -> None:
     cases = {
         "0.wav": [("0.wav", "wav")],
         "1.wav": [("1.wav", "wav")],
-        # silence after speech ends utterances by the endpoint rules
         "0.wav, silence, 1.wav, silence": [
             ("0.wav", "wav"),
             ("3 s", "silence"),

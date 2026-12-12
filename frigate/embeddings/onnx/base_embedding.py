@@ -112,7 +112,6 @@ class BaseEmbedding(ABC):
         return image
 
     def _image_to_bytes(self, image: Any) -> bytes:
-        """Convert supported image inputs into encoded bytes for Rust preprocessing."""
         if isinstance(image, bytes):
             return image
         if isinstance(image, bytearray):

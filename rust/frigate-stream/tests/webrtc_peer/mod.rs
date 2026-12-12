@@ -1,6 +1,3 @@
-//! A str0m viewer of a test stream served by frigate-stream's WebRTC
-//! server, shared by the WebRTC test binaries.
-
 #![allow(dead_code)]
 
 use std::sync::Arc;
@@ -45,8 +42,6 @@ pub fn ffmpeg_missing() -> bool {
     missing
 }
 
-/// A server playing `source` as stream "test", and a viewer that sent it an
-/// offer and took its answer. The hub and server live as long as the guard.
 pub async fn connect(source: &str, port: u16) -> (Rtc, UdpSocket, impl Sized + use<>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let rtsp_port = listener.local_addr().unwrap().port();
@@ -69,7 +64,6 @@ pub async fn connect(source: &str, port: u16) -> (Rtc, UdpSocket, impl Sized + u
 
     let socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let local = socket.local_addr().unwrap();
-    // like a browser, which offers G.711 next to Opus
     let mut rtc = RtcConfig::new()
         .enable_pcma(true, false)
         .enable_pcmu(true, false)
@@ -91,7 +85,6 @@ pub async fn connect(source: &str, port: u16) -> (Rtc, UdpSocket, impl Sized + u
     (rtc, socket, (hub, webrtc))
 }
 
-/// Feeds the viewer what arrived on its socket until its next timeout.
 pub async fn receive(rtc: &mut Rtc, socket: &UdpSocket, deadline: Instant) {
     let local = socket.local_addr().unwrap();
     let mut buf = vec![0u8; 2048];

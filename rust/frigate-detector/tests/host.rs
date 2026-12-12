@@ -1,7 +1,3 @@
-//! A camera tracked end to end through the host: frames announced on a Unix
-//! socket from shared memory files, results pushed over ZeroMQ, PTZ metrics
-//! and stats shared through files, as Frigate and the stream server do it.
-
 mod common;
 
 use std::collections::HashMap;
@@ -25,7 +21,6 @@ fn key(frame: &[u8]) -> u64 {
     })
 }
 
-/// The stand in detector, told which frame it looks at by its pixels.
 struct Lookup {
     truths: Arc<HashMap<u64, Vec<GroundTruth>>>,
     inner: FakeDetector,
@@ -139,14 +134,12 @@ fn a_camera_is_tracked_through_the_host() {
 
     let _stream = server.join().unwrap();
 
-    // the tracker told the autotracker which frame it is at
     let ptz = std::fs::read(dir.join("ptz_cam")).unwrap();
     assert_eq!(
         f64::from_le_bytes(ptz[16..24].try_into().unwrap()),
         frame_time(FRAMES - 1)
     );
 
-    // and keeps its stats
     let deadline = Instant::now() + Duration::from_secs(5);
 
     loop {
@@ -252,7 +245,6 @@ fn multi_runner_host_routes_and_switches_camera_runners() {
 
     let mut host = Host::new(factories, &endpoint, &dir);
 
-    // Empty or unknown runner fails when multiple runners exist.
     let missing_runner: Command = serde_json::from_value(json!({
         "command": "camera",
         "name": "cam",
@@ -276,7 +268,6 @@ fn multi_runner_host_routes_and_switches_camera_runners() {
     .unwrap();
     assert!(host.handle(unknown_runner).is_err());
 
-    // Assign camera to runner_a.
     let assign_a: Command = serde_json::from_value(json!({
         "command": "camera",
         "name": "cam",
@@ -291,7 +282,6 @@ fn multi_runner_host_routes_and_switches_camera_runners() {
 
     let (mut stream, _) = listener.accept().unwrap();
 
-    // Feed two frames (frame 0 initializes motion baseline, frame 1 has motion).
     for t in 0..2 {
         let mut msg = (t as u32).to_le_bytes().to_vec();
         msg.extend_from_slice(&frame_time(t).to_le_bytes());
@@ -303,7 +293,6 @@ fn multi_runner_host_routes_and_switches_camera_runners() {
     assert!(calls_a.load(Ordering::Relaxed) > 0);
     assert_eq!(calls_b.load(Ordering::Relaxed), 0);
 
-    // Switch the camera to runner_b while running.
     let assign_b: Command = serde_json::from_value(json!({
         "command": "camera",
         "name": "cam",
@@ -316,7 +305,6 @@ fn multi_runner_host_routes_and_switches_camera_runners() {
     .unwrap();
     host.handle(assign_b).unwrap();
 
-    // Give the worker a moment to observe the update on its next loop turn.
     std::thread::sleep(Duration::from_millis(250));
 
     for t in 2..4 {

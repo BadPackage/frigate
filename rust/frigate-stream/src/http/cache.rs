@@ -1,6 +1,3 @@
-//! A few seconds of caching for JSON answers of the API, per user, so a
-//! page full of widgets asking the same thing costs one request.
-
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -14,7 +11,6 @@ use hyper::body::Incoming;
 use crate::http::body::{self, Body, Error};
 
 const TTL: Duration = Duration::from_secs(5);
-/// Answers larger than this are passed through, not kept.
 const MAX_ENTRY: usize = 1 << 20;
 const MAX_TOTAL: usize = 16 << 20;
 
@@ -30,7 +26,6 @@ pub struct ApiCache {
     entries: Mutex<HashMap<String, Entry>>,
 }
 
-/// Whether the client asked to skip the cache.
 pub fn bypassed(request: &HeaderMap) -> bool {
     request
         .get("x-cache-bypass")
@@ -38,7 +33,6 @@ pub fn bypassed(request: &HeaderMap) -> bool {
         .is_some_and(|v| !v.is_empty() && v != "0")
 }
 
-/// Whether an upstream answer may be kept.
 fn storable(response: &Response<Incoming>) -> bool {
     let headers = response.headers();
     let json = headers
@@ -84,8 +78,6 @@ impl ApiCache {
         }
     }
 
-    /// Keeps an upstream answer if it may be kept; the answer to send
-    /// either way.
     pub async fn store(&self, key: String, response: Response<Incoming>) -> Response<Body> {
         if !storable(&response) {
             let (parts, incoming) = response.into_parts();

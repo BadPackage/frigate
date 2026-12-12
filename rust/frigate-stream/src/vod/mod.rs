@@ -22,9 +22,7 @@ use std::time::{Duration, Instant, SystemTime};
 use movie::Movie;
 use plan::{Plan, StreamInfo};
 
-/// Parsed recordings kept for later segments of the same playlist.
 const MOVIE_CACHE: usize = 512;
-/// Mappings of finished recordings never change; they're reused this long.
 const MAPPING_TTL: Duration = Duration::from_secs(600);
 const MAPPING_CACHE: usize = 256;
 /// Mappings that still grow (the current hour) are rebuilt for every
@@ -38,13 +36,10 @@ const GROWING_MAPPING_TTL: Duration = Duration::from_secs(120);
 pub enum Request {
     Master,
     Index,
-    /// The init segment of a clip (0-based), for discontinuity playlists
     Init(Option<usize>),
-    /// A media segment (0-based)
     Segment(usize),
 }
 
-/// Leading number of `s`, e.g. 12 of "12-v1".
 fn leading_number(s: &str) -> Option<usize> {
     let end = s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len());
     s[..end].parse().ok()
@@ -98,9 +93,7 @@ impl Request {
 
 #[derive(Debug)]
 pub enum VodError {
-    /// The playlist has no such file
     NotFound,
-    /// A recording couldn't be read
     Io(String),
 }
 
@@ -159,7 +152,6 @@ impl Vod {
         Self::default()
     }
 
-    /// A plan cached for this mapping path, if still fresh.
     pub fn cached_plan(&self, mapping: &str, request: Request) -> Option<Arc<Plan>> {
         let key = mapping.to_string();
 
@@ -181,7 +173,6 @@ impl Vod {
         (listed && at.elapsed() < GROWING_MAPPING_TTL).then_some(plan)
     }
 
-    /// Builds the plan of a mapping, cached when the mapping allows it.
     pub fn plan(&self, mapping: &str, json: &[u8]) -> Result<Arc<Plan>, String> {
         let plan = Arc::new(Plan::from_json(json)?);
 
@@ -280,8 +271,6 @@ impl Vod {
     }
 }
 
-/// Whether a request's query asks for keyframes only (`keyframes=1`), which
-/// the player does at playback rates its decoder can't keep up with.
 fn key_frames_only(query: &str) -> bool {
     query.split('&').any(|pair| pair == "keyframes=1")
 }
@@ -290,7 +279,6 @@ fn io_error(path: &Path, e: io::Error) -> VodError {
     VodError::Io(format!("{}: {e}", path.display()))
 }
 
-/// Reads sample bytes in order, merging adjacent ranges of a file.
 fn read_samples(plan: &Plan, reads: &[(usize, u64, u32)]) -> Result<Vec<u8>, VodError> {
     let total: usize = reads.iter().map(|(_, _, size)| *size as usize).sum();
     let mut out = vec![0u8; total];
@@ -376,7 +364,6 @@ mod tests {
                 .is_some()
         );
         assert!(vod.cached_plan("m", Request::Init(None)).is_some());
-        // listed by a newer playlist than the one the plan came from
         assert!(vod.cached_plan("m", Request::Segment(segments)).is_none());
         assert!(vod.cached_plan("m", Request::Index).is_none());
         assert!(vod.cached_plan("m", Request::Master).is_none());

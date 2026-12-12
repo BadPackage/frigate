@@ -4,8 +4,6 @@
 
 use super::image::Image;
 
-/// An outer contour: its polygon's area and its bounding rectangle
-/// (x, y, width, height), as `cv2.boundingRect` gives it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Contour {
     pub area: f64,
@@ -77,7 +75,6 @@ pub fn external_contours(image: &Image) -> Vec<Contour> {
             continue;
         }
 
-        // the blob, 8-connected, for its bounding box
         let (mut x0, mut y0, mut x1, mut y1) = (usize::MAX, usize::MAX, 0, 0);
         stack.push(start);
         seen[start] = true;
@@ -151,7 +148,6 @@ fn trace_area(fg: &[bool], w: usize, start: usize) -> f64 {
     let mut back = first_dir;
 
     loop {
-        // counterclockwise from the one after the previous pixel
         let mut next = None;
 
         for k in 1..=8 {

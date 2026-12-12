@@ -39,7 +39,6 @@ DETECTOR_DEVICE_FIELDS = {
     "zmq": "endpoint",
 }
 
-# detectors that were merged into onnx
 MERGED_DETECTORS = ("cpu", "openvino")
 
 # model files the merged detectors used by default, which the image no longer
@@ -297,14 +296,12 @@ def migrate_frigate_config(config_file: str):
     # version and still use the pre-models detectors and model keys
     needs_models = "detectors" in config or "model" in config
 
-    # the cpu and openvino detectors were merged into onnx
     needs_onnx = needs_models or _uses_merged_detectors(config)
 
     # anonymous analytics was removed from this fork, and the strict config
     # schema rejects the leftover key
     needs_analytics_removal = _has_analytics_key(config)
 
-    # the stream server that replaced go2rtc reads the restream section
     needs_restream_rename = "go2rtc" in config and "restream" not in config
 
     if (
@@ -1140,7 +1137,6 @@ def migrate_models(config: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any
 
 
 def _uses_merged_detectors(config: dict[str, Any]) -> bool:
-    """Whether any model runs on a detector that was merged into onnx."""
     return any(
         str(device).partition(":")[0] in MERGED_DETECTORS
         for model in config.get("models") or []

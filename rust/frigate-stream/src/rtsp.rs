@@ -34,10 +34,8 @@ pub const PUBLISH_PREFIX: &str = "__publish_";
 /// players size their buffers for network MTUs.
 const MAX_PAYLOAD: usize = 1400;
 
-/// How long DESCRIBE waits for a stream's source to connect.
 const DESCRIBE_TIMEOUT: Duration = Duration::from_secs(15);
 
-/// What a publishing ffmpeg child sends its source task.
 pub enum Publish {
     Tracks(Arc<Tracks>),
     Frame(Frame),
@@ -71,7 +69,6 @@ pub async fn serve(listener: TcpListener, hub: Arc<Hub>, auth: Option<Auth>) {
     }
 }
 
-/// The headers and body of a response.
 type Reply = (Vec<(&'static str, String)>, Vec<u8>);
 
 struct Request {
@@ -197,18 +194,15 @@ async fn read_incoming(read: OwnedReadHalf, tx: mpsc::Sender<Incoming>) -> Resul
 struct Play {
     sub: Subscription,
     tracks: Arc<Tracks>,
-    /// Interleaved channel of each track that was set up.
     channels: HashMap<Kind, u8>,
     writers: HashMap<Kind, RtpWriter>,
     timelines: HashMap<Kind, Timeline>,
     playing: bool,
-    /// Waiting for a video key frame after joining or falling behind.
     need_key: bool,
 }
 
 struct Record {
     medias: Vec<SdpMedia>,
-    /// Channel to the index of the media set up on it.
     channels: HashMap<u8, usize>,
     inputs: Vec<Option<RtpInput>>,
     tx: mpsc::Sender<Publish>,
@@ -550,7 +544,6 @@ async fn recv_frame(play: &mut Option<Play>) -> Result<Option<Arc<Frame>>, Strin
 }
 
 impl Play {
-    /// The interleaved RTP packets of a frame, ready to write.
     fn packetize(&mut self, frame: &Frame) -> Vec<u8> {
         let Some(writer) = self.writers.get_mut(&frame.kind) else {
             return Vec::new();
@@ -706,8 +699,6 @@ impl Record {
             .map_err(|_| "source closed".to_string())
     }
 
-    /// The tracks of the publisher's first video and audio media, once every
-    /// video has its parameters.
     fn build_tracks(&self) -> Option<Arc<Tracks>> {
         let mut tracks = Tracks {
             session: self.session,
@@ -732,7 +723,6 @@ impl Record {
     }
 }
 
-/// RTP from a publisher, depacketized with the same code as a camera's.
 struct RtpInput {
     codec: Codec,
     clock_rate: u32,
@@ -790,7 +780,6 @@ impl RtpInput {
         Some(track)
     }
 
-    /// Takes one RTP packet and returns the frames it completed.
     fn push(&mut self, packet: &[u8]) -> Vec<CodecItem> {
         let Some(rtp) = parse_rtp(packet) else {
             return Vec::new();
@@ -876,7 +865,6 @@ fn parse_rtp(packet: &[u8]) -> Option<Rtp<'_>> {
     })
 }
 
-/// Sends one track's RTP over the interleaved connection.
 struct RtpWriter {
     channel: u8,
     payload_type: u8,
@@ -1226,7 +1214,6 @@ mod tests {
 
         packetize_h264(&mut writer, &mut out, 0, &nal, true);
 
-        // split the interleaved frames back apart
         let mut packets = Vec::new();
         let mut rest = &out[..];
 
@@ -1236,7 +1223,6 @@ mod tests {
             rest = &rest[4 + len..];
         }
 
-        // start, middle and end, with the marker on the end only
         assert_eq!(packets.len(), 3);
         assert_eq!(packets[0][12..14], [0x7c, 0x85]);
         assert_eq!(packets[1][13], 0x05);

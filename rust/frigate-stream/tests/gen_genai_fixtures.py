@@ -47,7 +47,6 @@ def lcg_samples(seed: int, count: int, shift: int) -> np.ndarray:
 
 
 def window_rms(window: np.ndarray) -> float:
-    # exactly the gate in __process_audio_genai
     window_as_float = window.astype(np.float32)
     return float(np.sqrt(np.mean(np.absolute(np.square(window_as_float)))))
 
@@ -116,7 +115,6 @@ def main(path: str) -> None:
     rng = random.Random(7)
     stitch = [list(case) for case in STITCH_CASES]
 
-    # random sequences from a tiny vocabulary hit the revise and tie-break paths
     for _ in range(400):
         committed = " ".join(rng.choice(VOCAB) for _ in range(rng.randint(0, 22)))
         incoming = " ".join(rng.choice(VOCAB) for _ in range(rng.randint(0, 22)))
@@ -153,7 +151,6 @@ def main(path: str) -> None:
         "language": [[lang, resolve_language(lang)] for lang in LANGUAGES],
         "wav": [
             {
-                # sample i is start + step * i
                 "start": -1000,
                 "step": 1,
                 "count": 2000,

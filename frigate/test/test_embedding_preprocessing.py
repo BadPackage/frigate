@@ -1,5 +1,3 @@
-"""Tests for legacy tokenizer migration and native Rust semantic embedding RPC wiring."""
-
 import json
 import os
 import shutil
@@ -33,7 +31,6 @@ from frigate.test.test_enrichment_client import MockEnrichmentServer
 
 
 def _save_tokenizer(path: str) -> None:
-    """Save a minimal valid HuggingFace tokenizer.json."""
     doc = {
         "version": "1.0",
         "truncation": {"max_length": 3},
@@ -160,14 +157,12 @@ class TestSemanticEmbeddingsRpc(unittest.TestCase):
             ("jina_v1", "CUDA"),
         )
 
-        # Text batch
         res = text_emb(["cat", "doggy"])
         self.assertEqual(len(res), 2)
         self.assertEqual(res[0].shape, (768,))
         self.assertEqual(res[0][0], 3.0)
         self.assertEqual(res[1][0], 5.0)
 
-        # Raw bytes pass straight through; PIL Image and ndarray are encoded as PNG bytes
         raw_jpeg = b"\xff\xd8\xff\xe0fakejpeg"
         pil_rgba = Image.new("RGBA", (16, 16), (10, 20, 30, 0))
         arr_rgb = np.zeros((8, 8, 3), dtype=np.uint8)
@@ -178,7 +173,6 @@ class TestSemanticEmbeddingsRpc(unittest.TestCase):
         self.assertTrue(sent_images[1].startswith(b"\x89PNG"))
         self.assertTrue(sent_images[2].startswith(b"\x89PNG"))
 
-        # Clearing server models triggers automatic reload and retry
         load_count_before = len(self.server.semantic_load_calls)
         self.server.clear_models()
         res_after = text_emb(["hello"])

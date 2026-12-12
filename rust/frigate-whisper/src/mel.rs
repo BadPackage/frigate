@@ -17,7 +17,6 @@ pub const SAMPLE_RATE: usize = 16000;
 pub const N_FFT: usize = 400;
 pub const HOP: usize = 160;
 pub const N_MELS: usize = 80;
-/// The encoder's input length: 30 seconds of frames.
 pub const N_FRAMES: usize = 3000;
 
 const N_BINS: usize = N_FFT / 2 + 1;
@@ -55,7 +54,6 @@ impl Features {
         Features { frames, data }
     }
 
-    /// Joins features along time.
     pub fn concat(parts: &[Features]) -> Features {
         let frames = parts.iter().map(|part| part.frames).sum();
         let mut data = Vec::with_capacity(N_MELS * frames);
@@ -194,7 +192,6 @@ impl Mel {
     }
 }
 
-/// numpy's linspace: start + i * step, with the last value exactly `stop`.
 fn linspace(start: f64, stop: f64, num: usize) -> Vec<f64> {
     let step = (stop - start) / (num - 1) as f64;
     let mut values: Vec<f64> = (0..num).map(|i| i as f64 * step + start).collect();
@@ -247,7 +244,6 @@ mod tests {
     #[test]
     fn frames_follow_faster_whisper() {
         let mel = Mel::new();
-        // 1 + (len + 160) / 160 STFT frames, minus the last
         for (samples, frames) in [(0, 1), (159, 1), (160, 2), (16000, 101), (15600, 98)] {
             let features = mel.features(&vec![0.0; samples]);
             assert_eq!(features.frames, frames, "{samples} samples");

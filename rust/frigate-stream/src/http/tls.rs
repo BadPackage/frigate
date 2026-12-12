@@ -10,7 +10,6 @@ use rustls::sign::CertifiedKey;
 use rustls_pki_types::pem::PemObject;
 use rustls_pki_types::{CertificateDer, PrivateKeyDer};
 
-/// How often the certificate files are looked at, at most.
 const CHECK_EVERY: Duration = Duration::from_secs(30);
 
 type Stamp = Option<(SystemTime, u64)>;
@@ -119,7 +118,6 @@ impl ResolvesServerCert for Certificate {
     }
 }
 
-/// The server side of TLS 1.3 with HTTP/2 and HTTP/1.1.
 pub fn server_config(certificate: Arc<Certificate>) -> Result<rustls::ServerConfig, String> {
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let mut config = rustls::ServerConfig::builder_with_provider(provider)
@@ -169,7 +167,6 @@ mod tests {
         let first = certificate.current().unwrap().cert[0].clone();
         assert_eq!(certificate.current().unwrap().cert[0], first);
 
-        // a half-written renewal keeps the old one
         std::fs::write(dir.join("fullchain.pem"), "garbage").unwrap();
         assert_eq!(certificate.current().unwrap().cert[0], first);
 

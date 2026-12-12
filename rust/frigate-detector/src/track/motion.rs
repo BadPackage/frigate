@@ -1,6 +1,3 @@
-//! Frigate's improved motion detector, ported from
-//! frigate/motion/improved_motion.py.
-
 use serde::Deserialize;
 
 use super::contours::external_contours;
@@ -10,7 +7,6 @@ use super::{BoxI, Mask};
 
 const CONTRAST_HISTORY: usize = 50;
 
-/// The camera's motion settings, as Frigate sends them.
 #[derive(Clone, Debug, Deserialize)]
 pub struct MotionConfig {
     pub enabled: bool,
@@ -28,7 +24,6 @@ pub struct MotionConfig {
     pub mask: Mask,
 }
 
-/// What the motion detector needs to know about an autotracking PTZ.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PtzMotion {
     pub autotracking: bool,
@@ -53,7 +48,6 @@ pub struct MotionDetector {
 }
 
 impl MotionDetector {
-    /// A detector for frames of `width` x `height` (the detect size).
     pub fn new(width: usize, height: usize, config: MotionConfig) -> Self {
         let motion_height = config.frame_height.unwrap_or(height).max(1);
         let motion_width = motion_height * width / height;
@@ -178,7 +172,6 @@ impl MotionDetector {
 
         let mut pct_motion = total_area / (self.width * self.height) as f64;
 
-        // a PTZ that just stopped starts a new baseline
         if ptz.autotracking
             && ptz.motor_stopped
             && self.last_stop_time != Some(ptz.stop_time)
@@ -240,7 +233,6 @@ impl MotionDetector {
         let min = percentile_u8(&histogram, data.len(), 4.0) as u8;
         let max = percentile_u8(&histogram, data.len(), 96.0) as u8;
 
-        // a single colored picture has no contrast to stretch
         if min >= max {
             return;
         }

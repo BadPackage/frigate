@@ -1,12 +1,3 @@
-/**
- * Live at the end of the recording timeline -- HIGH tier.
- *
- * The Live button in the recording view switches the main player to the
- * camera's live stream in place instead of leaving for the Live page, and
- * a second press goes back to the newest recordings. Dragging the timeline
- * handlebar to its newest end goes live too.
- */
-
 import { test, expect, type FrigateApp } from "../fixtures/frigate-test";
 
 const playbackTime = Math.floor(Date.now() / 1000) - 300;
@@ -61,7 +52,6 @@ test.describe("Recording view — live at the end of the timeline @high @mobile"
     await expect(goLive).toBeVisible({ timeout: 10_000 });
     await goLive.click();
 
-    // still the recording view, now with the live badge over the player
     await expect(page).toHaveURL(/\/review/);
     await expect(page.getByText("Live", { exact: true }).first()).toBeVisible();
     const back = page.getByRole("button", { name: "Back to recordings" });

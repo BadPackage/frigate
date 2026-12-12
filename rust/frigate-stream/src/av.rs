@@ -1,7 +1,3 @@
-//! A small, safe surface over the FFmpeg libraries the image ships: video and
-//! audio decoding (with CUDA or VAAPI for video), scaling, resampling and
-//! audio encoding.
-
 use std::ffi::{CStr, CString};
 use std::ptr;
 
@@ -39,7 +35,6 @@ fn pixel_format(value: i32) -> Option<AVPixelFormat> {
         .then(|| unsafe { std::mem::transmute::<i32, AVPixelFormat>(value) })
 }
 
-/// The sample format of a decoded frame, if these bindings know it.
 fn sample_format(value: i32) -> Option<AVSampleFormat> {
     // SAFETY: AVSampleFormat is a gapless i32 enum from AV_SAMPLE_FMT_NONE
     // (-1) up to AV_SAMPLE_FMT_NB, so every value in that range is a variant
@@ -294,12 +289,10 @@ impl Drop for Decoder {
     }
 }
 
-/// A frame the decoder holds until the next `receive`.
 pub struct DecodedFrame<'a> {
     decoder: &'a mut Decoder,
 }
 
-/// A decoded picture in system memory, valid while it is borrowed.
 pub struct Picture<'a> {
     frame: *const ff::AVFrame,
     _decoder: std::marker::PhantomData<&'a Decoder>,
@@ -314,7 +307,6 @@ impl<'a> DecodedFrame<'a> {
         unsafe { (*self.decoder.frame).best_effort_timestamp }
     }
 
-    /// The frame in system memory, downloaded from the GPU if needed.
     pub fn download(self) -> Result<Picture<'a>, String> {
         // SAFETY: the frames belong to the borrowed decoder
         let frame = unsafe {
@@ -360,12 +352,10 @@ impl Scaler {
         }
     }
 
-    /// Bytes of one I420 picture.
     pub fn size(&self) -> usize {
         (self.width * self.height * 3 / 2) as usize
     }
 
-    /// Scales `picture` into `out`, which holds `size()` bytes.
     pub fn scale(&mut self, picture: &Picture, out: &mut [u8]) -> Result<(), String> {
         let frame = picture.frame;
         if out.len() < self.size() {
@@ -430,14 +420,11 @@ impl Drop for Scaler {
     }
 }
 
-/// Converts decoded audio to interleaved samples at another rate and
-/// channel count.
 pub struct Resampler {
     ctx: *mut ff::SwrContext,
     out_rate: u32,
     out_channels: u16,
     out_format: AVSampleFormat,
-    /// The input the context was set up for: rate, channels, format.
     input: Option<(i32, i32, i32)>,
 }
 
@@ -459,7 +446,6 @@ impl Resampler {
         }
     }
 
-    /// Appends the converted samples of a decoded `frame` to `out`.
     fn convert_raw<T: Copy + Default>(
         &mut self,
         frame: *const ff::AVFrame,
@@ -525,7 +511,6 @@ impl Drop for Resampler {
     }
 }
 
-/// Decodes a camera's audio track into interleaved 16-bit samples.
 pub struct AudioDecoder {
     decoder: Decoder,
     resampler: Resampler,
@@ -546,7 +531,6 @@ impl AudioDecoder {
         })
     }
 
-    /// Decodes one frame of the camera's audio, appending its samples.
     pub fn decode(&mut self, data: &[u8], out: &mut Vec<i16>) -> Result<(), String> {
         self.decoder.send(data, ff::AV_NOPTS_VALUE)?;
 
@@ -570,7 +554,6 @@ pub struct AudioEncoder {
     channels: u16,
     frame_size: usize,
     next_pts: i64,
-    /// The encoder takes planar float (AAC) instead of interleaved s16.
     planar_float: bool,
 }
 
@@ -578,7 +561,6 @@ pub struct AudioEncoder {
 unsafe impl Send for AudioEncoder {}
 
 impl AudioEncoder {
-    /// Opus at 48 kHz for WebRTC.
     pub fn opus(channels: u16) -> Result<Self, String> {
         Self::open(
             c"libopus",
@@ -589,12 +571,10 @@ impl AudioEncoder {
         )
     }
 
-    /// AAC LC at the camera's rate, for recordings.
     pub fn aac(rate: u32, channels: u16) -> Result<Self, String> {
         Self::open(c"aac", rate, channels, true, &[])
     }
 
-    /// The codec config the encoder made, such as AAC's AudioSpecificConfig.
     pub fn extradata(&self) -> Vec<u8> {
         // SAFETY: the context is open, and extradata_size bytes are valid
         unsafe {
@@ -795,7 +775,6 @@ mod tests {
     #[test]
     fn opus_packets_come_every_20_ms() {
         let Ok(mut encoder) = AudioEncoder::opus(2) else {
-            // FFmpeg without libopus
             return;
         };
         let packets = encoder.encode(&vec![0i16; 48000 / 10 * 2]).unwrap();

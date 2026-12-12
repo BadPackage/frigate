@@ -25,13 +25,10 @@ use crate::tokenizer::{WhisperTokenizer, merge_punctuations};
 use crate::vad::{TimestampsMap, Vad, collect_chunks};
 use crate::{cpu_session, lock};
 
-/// The model's maximum sequence length.
 const MAX_LENGTH: usize = 448;
 const HEAD_DIM: usize = 64;
-/// Segments with no-speech probability above this threshold are filtered out.
 const MAX_NO_SPEECH_PROB: f32 = 0.9;
 
-/// A transcribed segment with its words, on the buffer's timeline.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Segment {
     pub end: f64,
@@ -40,7 +37,6 @@ pub struct Segment {
     pub words: Vec<(f64, f64, String)>,
 }
 
-/// Transcribed text and resolved ISO language code for a recording clip.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RecordingTranscript {
     pub text: String,
@@ -58,7 +54,6 @@ pub struct Asr {
     mel: Mel,
 }
 
-/// Where the model's files are.
 pub struct Files<'a> {
     pub encoder: &'a Path,
     pub decoder: &'a Path,
@@ -66,7 +61,6 @@ pub struct Files<'a> {
     pub vad: &'a Path,
 }
 
-/// Joins non-silent recording segments into a single clean transcript string.
 pub fn format_recording_transcript(segments: &[Segment]) -> String {
     segments
         .iter()
@@ -121,7 +115,6 @@ impl Asr {
         })
     }
 
-    /// Loads encoder and decoder on CPU with `threads` intra-op threads.
     pub fn load_cpu(env: &Environment, files: &Files<'_>, threads: usize) -> Result<Self, String> {
         Self::load_with(env, files, |path| {
             cpu_session(env, path, threads, GraphOptimizationLevel::Level3)
@@ -143,7 +136,6 @@ impl Asr {
             .or_else(|| self.tokenizer.language(&code.to_ascii_lowercase()))
     }
 
-    /// The encoder output for 30 seconds of features.
     fn encode(&self, features: &Features) -> Result<DynValue, String> {
         let fail = |e: ort::Error| e.to_string();
         let input =
@@ -245,7 +237,6 @@ impl Asr {
         Ok((last, extra))
     }
 
-    /// The most likely language of the first 30 seconds of features.
     fn detect_language(&self, features: &Features) -> Result<u32, String> {
         let hidden = self.encode(features)?;
         let mut cache = None;

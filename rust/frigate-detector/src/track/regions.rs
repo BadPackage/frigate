@@ -1,6 +1,3 @@
-//! Box math, region selection and detection reduction, ported from
-//! frigate/util/object.py and frigate/util/image.py.
-
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
@@ -9,7 +6,6 @@ use super::{BoxI, Mask};
 
 pub const GRID_SIZE: usize = 8;
 
-/// One cell of a camera's region grid: the region sizes objects there had.
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct GridCell {
     #[serde(default)]
@@ -58,7 +54,6 @@ pub fn area_i(b: BoxI) -> i64 {
     (b[2] - b[0] + 1) * (b[3] - b[1] + 1)
 }
 
-/// `intersection`, or None when the boxes don't touch.
 pub fn intersection(a: [f64; 4], b: [f64; 4]) -> Option<[f64; 4]> {
     if a[2] < b[0] || a[0] > b[2] || a[1] > b[3] || a[3] < b[1] {
         return None;
@@ -72,7 +67,6 @@ pub fn intersection(a: [f64; 4], b: [f64; 4]) -> Option<[f64; 4]> {
     ])
 }
 
-/// `intersection_over_union`.
 pub fn iou(a: [f64; 4], b: [f64; 4]) -> f64 {
     let Some(i) = intersection(a, b) else {
         return 0.0;
@@ -143,7 +137,6 @@ pub fn calculate_region(
     [x, y, x + size, y + size]
 }
 
-/// `get_min_region_size` of a model.
 pub fn min_region_size(model_width: usize, model_height: usize) -> i64 {
     let largest = model_width.max(model_height) as i64;
 
@@ -188,7 +181,6 @@ fn cluster_bounds(frame: (usize, usize), cluster: &[usize], boxes: &[BoxI]) -> B
     b
 }
 
-/// `get_cluster_region`.
 pub fn cluster_region(
     frame: (usize, usize),
     min_region: i64,
@@ -238,7 +230,6 @@ pub fn cluster_candidates(
 
             if region[2] - region[0] > min_region {
                 for &k in &potential {
-                    // boxes should be more than 5% of the region
                     if (area_i(boxes[k]) as f64 / area_i(region) as f64) < 0.05 {
                         should = false;
                         break;
@@ -259,7 +250,6 @@ pub fn cluster_candidates(
     clusters
 }
 
-/// `get_region_from_grid`.
 pub fn region_from_grid(
     frame: (usize, usize),
     cluster: BoxI,
@@ -295,7 +285,6 @@ pub fn region_from_grid(
 
     let calc = (b[2] - b[0]) as f64 / w;
 
-    // within or above the expected size: keep it
     if (mean - std_dev) <= calc {
         return b;
     }
@@ -312,7 +301,6 @@ pub fn region_from_grid(
     )
 }
 
-/// `get_cluster_region_from_grid`.
 pub fn cluster_region_from_grid(
     frame: (usize, usize),
     min_region: i64,
@@ -328,7 +316,6 @@ pub fn cluster_region_from_grid(
     )
 }
 
-/// `get_startup_regions`: the regions of the 8 cells with the most history.
 pub fn startup_regions(frame: (usize, usize), min_region: i64, grid: &RegionGrid) -> Vec<BoxI> {
     // Python sorts the cells flattened x major, stably, by history size
     let mut cells: Vec<&GridCell> = grid.iter().flatten().collect();
@@ -357,7 +344,6 @@ pub fn startup_regions(frame: (usize, usize), min_region: i64, grid: &RegionGrid
     regions
 }
 
-/// A detection in frame coordinates: the tuple the Python tracker passed on.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Detection {
     pub label: String,
@@ -368,8 +354,6 @@ pub struct Detection {
     pub region: BoxI,
 }
 
-/// An object filter of the camera, with its mask as run lengths over the
-/// detect frame.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Filter {
     pub min_area: f64,
@@ -381,7 +365,6 @@ pub struct Filter {
     pub mask: Option<Mask>,
 }
 
-/// A filter ready to apply, its mask unpacked.
 #[derive(Clone, Debug)]
 pub struct ObjectFilter {
     pub filter: Filter,
@@ -449,7 +432,6 @@ fn consolidation_threshold(label: &str) -> f64 {
     }
 }
 
-/// Group by label in the order labels first appear.
 fn groups(dets: Vec<Detection>) -> Vec<Vec<Detection>> {
     let mut out: Vec<Vec<Detection>> = Vec::new();
 

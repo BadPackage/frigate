@@ -18,7 +18,6 @@ use serde::{Deserialize, Serialize};
 use crate::engine::load_whisper_session;
 use crate::{info, warning};
 
-/// Result of transcribing a complete WAV recording clip.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WhisperWavResult {
     pub text: String,
@@ -27,7 +26,6 @@ pub struct WhisperWavResult {
     pub model_size: String,
 }
 
-/// Result of transcribing raw 16 kHz mono f32 audio into timed segments.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct WhisperSegmentsResult {
     pub language: String,
@@ -36,7 +34,6 @@ pub struct WhisperSegmentsResult {
     pub segments: Vec<Segment>,
 }
 
-/// Parameters for a `whisper_transcribe_wav` RPC call.
 pub struct WhisperWavRequest<'a> {
     pub wav: &'a [u8],
     pub language: Option<&'a str>,
@@ -45,7 +42,6 @@ pub struct WhisperWavRequest<'a> {
     pub model_dir: Option<&'a Path>,
 }
 
-/// Parameters for a `whisper_transcribe_segments` RPC call.
 pub struct WhisperSegmentsRequest<'a> {
     pub audio: &'a [f32],
     pub prompt: &'a str,
@@ -66,7 +62,6 @@ pub trait WhisperBackend: Send + Sync + 'static {
     ) -> Result<WhisperSegmentsResult, String>;
 }
 
-/// Normalized device label for Whisper sessions.
 pub fn device_label(use_cuda: bool) -> &'static str {
     if use_cuda { "CUDA" } else { "CPU" }
 }
@@ -349,8 +344,6 @@ mod tests {
         let entered = Arc::new(Barrier::new(2));
         let release = Arc::new(Barrier::new(2));
 
-        // On CUDA, live ("auto") and recording ("small") resolve to the exact
-        // same (Small, true, model_dir) cache key.
         let live_size = resolve_model_size("auto", true).unwrap();
         let rec_size = resolve_model_size("small", true).unwrap();
         assert_eq!(live_size, rec_size);
@@ -371,7 +364,6 @@ mod tests {
             .unwrap()
         });
 
-        // Wait until t1 holds the per-key load lock, then start a concurrent caller.
         entered.wait();
         let c2 = cache.clone();
         let l2 = loads.clone();

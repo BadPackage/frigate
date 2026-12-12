@@ -1,7 +1,3 @@
-//! The HTTP plumbing the providers share: one blocking ureq agent, requests
-//! with httpx-like timeouts, multipart bodies and the bits of Python
-//! semantics (truthiness, error strings) the providers' parsing relies on.
-
 use std::fmt;
 use std::time::Duration;
 
@@ -9,10 +5,8 @@ use serde_json::Value;
 use ureq::Agent;
 use ureq::config::RedirectAuthHeaders;
 
-/// Responses past this are not transcripts; ureq's own default is 10 MB too.
 const MAX_BODY: u64 = 10 * 1024 * 1024;
 
-/// A finished exchange, whatever its status.
 pub struct Reply {
     pub status: u16,
     pub headers: Vec<(String, String)>,
@@ -45,7 +39,6 @@ impl Reply {
 #[derive(Debug)]
 pub enum Failure {
     Timeout,
-    /// Could not connect (DNS, refused, TLS); the SDKs retry these.
     Connect(String),
     Other(String),
 }
@@ -76,7 +69,6 @@ impl From<ureq::Error> for Failure {
     }
 }
 
-/// The one agent every camera's requests go through.
 pub struct Http {
     agent: Agent,
     timeout: Option<Duration>,
@@ -88,7 +80,6 @@ impl Http {
     /// forever.
     pub fn new(timeout: Option<Duration>) -> Self {
         let agent = Agent::config_builder()
-            // statuses are the providers' to interpret
             .http_status_as_error(false)
             // httpx keeps Authorization on a same-origin redirect
             .redirect_auth_headers(RedirectAuthHeaders::SameHost)
@@ -98,7 +89,6 @@ impl Http {
         Http { agent, timeout }
     }
 
-    /// GET with the agent's timeout unless `timeout` overrides it.
     pub fn get(
         &self,
         url: &str,
@@ -124,7 +114,6 @@ impl Http {
         read(response)
     }
 
-    /// POST of `body` with the agent's timeout unless `timeout` overrides it.
     pub fn post(
         &self,
         url: &str,
@@ -177,8 +166,6 @@ fn read(mut response: ureq::http::Response<ureq::Body>) -> Result<Reply, Failure
     })
 }
 
-/// A multipart/form-data body laid out the way httpx writes one: text
-/// fields first, in order, then files.
 pub struct Multipart {
     boundary: String,
     body: Vec<u8>,
@@ -186,7 +173,6 @@ pub struct Multipart {
 
 impl Multipart {
     pub fn new() -> Self {
-        // httpx draws 16 random bytes and hex-encodes them
         let bytes: [u8; 16] = rand::random();
         let boundary = bytes.iter().map(|b| format!("{b:02x}")).collect();
 
@@ -226,7 +212,6 @@ impl Multipart {
         self
     }
 
-    /// The Content-Type header value and the body.
     pub fn finish(mut self) -> (String, Vec<u8>) {
         self.body
             .extend_from_slice(format!("--{}--\r\n", self.boundary).as_bytes());
@@ -277,7 +262,6 @@ pub fn ordered_object(entries: Vec<(String, Value)>) -> String {
     format!("{{{}}}", fields.join(","))
 }
 
-/// Python's truthiness of a parsed JSON value.
 pub fn truthy(value: &Value) -> bool {
     match value {
         Value::Null => false,
@@ -289,7 +273,6 @@ pub fn truthy(value: &Value) -> bool {
     }
 }
 
-/// Python's `str()` of a parsed JSON value, close enough for a transcript.
 pub fn py_str(value: &Value) -> String {
     match value {
         Value::String(s) => s.clone(),
@@ -300,22 +283,18 @@ pub fn py_str(value: &Value) -> String {
     }
 }
 
-/// Python's `str.strip()`: surrounding whitespace by Python's definition.
 pub fn py_strip(text: &str) -> &str {
     text.trim_matches(|c: char| c.is_whitespace() || ('\x1c'..='\x1f').contains(&c))
 }
 
-/// A string option from a provider_options object, if set to a string.
 pub fn option_str<'a>(options: &'a Value, key: &str) -> Option<&'a str> {
     options.get(key).and_then(Value::as_str)
 }
 
-/// The value of an environment variable, if set (even to "").
 pub fn env(name: &str) -> Option<String> {
     std::env::var(name).ok()
 }
 
-/// The text of a response body for an error message, cut short.
 pub fn snippet(reply: &Reply) -> String {
     const LIMIT: usize = 500;
     let text = reply.text();
@@ -340,8 +319,6 @@ mod tests {
         form.boundary = "b0".to_string();
         let (content_type, body) = form.finish();
 
-        // the boundary was already written with the random value; rebuild
-        // with a fixed one to compare the layout
         assert!(content_type.starts_with("multipart/form-data; boundary="));
 
         let mut fixed = Multipart {

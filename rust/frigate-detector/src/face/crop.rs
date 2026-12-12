@@ -1,6 +1,3 @@
-//! Image sources for recognition: zero-copy I420 crops from `/dev/shm`
-//! frames, RGB crops and encoded image files.
-
 use std::collections::HashMap;
 use std::fs::File;
 use std::os::unix::fs::MetadataExt;
@@ -89,7 +86,6 @@ pub fn i420_crop_to_rgb(
     Ok((out, clamped))
 }
 
-/// Crop a sub-rectangle `[x1, y1, x2, y2]` out of an RGB [`Image`].
 pub(super) fn crop_rgb(src: &Image, bbox: [i32; 4]) -> Image {
     let x1 = bbox[0].clamp(0, src.width as i32) as usize;
     let y1 = bbox[1].clamp(0, src.height as i32) as usize;
@@ -129,8 +125,6 @@ pub(super) fn open_image_file_to_rgb(path: &Path) -> Result<Image, String> {
     Ok(Image::from_data(w as usize, h as usize, 3, rgb.into_raw()))
 }
 
-/// Zero-copy `/dev/shm` reader supporting both explicit frame slot names and
-/// `{camera}_frame_times` ledger lookup with timestamp verification.
 pub(super) struct ShmCropReader {
     dir: PathBuf,
     frames: Frames,
@@ -197,8 +191,6 @@ impl ShmCropReader {
         None
     }
 
-    /// Resolve the slot, verify the ledger timestamp, convert ONLY `bbox` to
-    /// RGB, and re-verify the ledger timestamp after the copy.
     pub(super) fn read_crop(
         &mut self,
         shm_name: Option<&str>,

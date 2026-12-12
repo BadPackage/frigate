@@ -1,6 +1,3 @@
-//! The GenAI transcriber's window, gate, gap and endpoint handling against a
-//! fake provider, and each provider's request against a local mock server.
-
 use std::sync::Mutex;
 
 use serde_json::json;
@@ -9,7 +6,6 @@ use super::mock::{Canned, MockServer};
 use super::*;
 use crate::classify::CHUNK_SAMPLES;
 
-/// Answers with queued transcripts and records the WAV payloads it got.
 struct Fake {
     replies: Mutex<VecDeque<Option<String>>>,
     calls: Mutex<Vec<(usize, Option<String>)>>,
@@ -71,7 +67,6 @@ fn waits_for_a_full_window_then_slides_by_a_chunk() {
     );
 
     let calls = fake.calls.lock().unwrap();
-    // two chunks of 16-bit samples plus the 44 byte WAV header, every time
     assert!(calls.iter().all(|(len, _)| *len == 44 + 4 * CHUNK_SAMPLES));
     assert!(calls.iter().all(|(_, lang)| lang.as_deref() == Some("en")));
 }
@@ -81,12 +76,10 @@ fn a_quiet_window_ends_the_utterance_without_a_request() {
     let fake = Fake::new(&[Some("hello"), Some("hello")]);
     let mut t = transcriber(&fake, 100.0);
 
-    // nothing committed: a quiet window publishes nothing
     t.accept(&quiet()).unwrap();
     assert_eq!(t.accept(&quiet()).unwrap(), None);
     assert_eq!(fake.calls(), 0);
 
-    // one loud chunk lifts the window over the gate
     assert_eq!(t.accept(&loud()).unwrap(), update("hello", false));
     assert_eq!(t.accept(&quiet()).unwrap(), update("hello", false));
     assert_eq!(t.accept(&quiet()).unwrap(), update("hello", true));
@@ -101,7 +94,6 @@ fn an_empty_or_failed_transcript_ends_the_utterance() {
     t.accept(&loud()).unwrap();
     assert_eq!(t.accept(&loud()).unwrap(), update("words", false));
     assert_eq!(t.accept(&loud()).unwrap(), update("words", true));
-    // only a preamble, which cleaning removes, is silence too
     assert_eq!(t.accept(&loud()).unwrap(), update("words", true));
 }
 
@@ -115,7 +107,6 @@ fn a_long_sentence_is_an_endpoint_and_reset_starts_over() {
     assert_eq!(t.accept(&loud()).unwrap(), update(&long, true));
     assert_eq!(t.reset(), None);
 
-    // the window was cleared too: the next request waits for two new chunks
     assert_eq!(t.accept(&loud()).unwrap(), None);
     assert_eq!(t.accept(&loud()).unwrap(), update("next", false));
 }
@@ -139,7 +130,6 @@ fn a_gap_closes_the_utterance_and_restarts_the_window() {
     assert_eq!(t.gap(), update("before", true));
     t.reset();
 
-    // Python consumed the chunk after the gap while closing the utterance
     assert_eq!(t.accept(&loud()).unwrap(), None);
     assert_eq!(t.accept(&loud()).unwrap(), None);
     assert_eq!(t.accept(&loud()).unwrap(), update("after", false));
@@ -167,7 +157,6 @@ fn config(provider: &str, base_url: Option<String>, options: serde_json::Value) 
     }
 }
 
-/// The value of a multipart text field.
 fn field(body: &str, name: &str) -> Option<String> {
     let marker = format!("name=\"{name}\"\r\n\r\n");
     let start = body.find(&marker)? + marker.len();
@@ -345,7 +334,6 @@ fn llamacpp_skips_a_model_without_audio() {
     let llama = config("llamacpp", Some(server.base.clone()), json!({}));
 
     assert_eq!(provider(&llama).unwrap().transcribe(b"RIFF", None), None);
-    // only the probe: no transcription request was sent
     assert_eq!(server.requests().len(), 2);
 }
 

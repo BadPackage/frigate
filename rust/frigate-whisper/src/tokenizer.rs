@@ -1,7 +1,3 @@
-//! Whisper's tokenizer as faster-whisper's `Tokenizer` wraps the Hugging
-//! Face one: special token ids, prompt encoding, decoding text tokens, the
-//! non-speech tokens it suppresses and the split of tokens into words.
-
 use std::path::Path;
 
 use tokenizers::Tokenizer;
@@ -176,7 +172,6 @@ impl WhisperTokenizer {
     }
 }
 
-/// faster-whisper's defaults for `merge_punctuations`.
 pub const PREPENDED: &str = "\"'“¿([{-";
 pub const APPENDED: &str = "\"'.。,，!！?？:：”)]}、";
 

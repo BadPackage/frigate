@@ -32,27 +32,18 @@ pub enum InputDType {
     FloatDenorm,
 }
 
-/// Shared execution provider options used across detection runners and
-/// enrichment sessions in this process.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProviderOptions {
-    /// Where execution providers cache compiled models (TensorRT engines etc).
     pub cache_dir: PathBuf,
-    /// Build TensorRT engines in fp16.
     pub tensorrt_fp16: bool,
-    /// AMD's MIGraphX plugin execution provider library, when it is installed
-    /// and an AMD GPU is present.
     pub migraphx_library: Option<PathBuf>,
 }
 
-/// A single detection runner entry inside [`ServerConfig`].
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct RunnerConfig {
-    /// Name of this detector runner in Frigate, for logs and camera routing.
     #[serde(default = "default_name")]
     pub name: String,
-    /// The ONNX model.
     pub path: PathBuf,
     pub model_type: ModelType,
     pub width: usize,
@@ -64,19 +55,15 @@ pub struct RunnerConfig {
     /// AUTO, CPU, OpenVINO, Tensorrt or a GPU index.
     #[serde(default = "default_device")]
     pub device: String,
-    /// File the detector publishes its stats in, created by the supervisor.
     #[serde(default)]
     pub stats_path: Option<PathBuf>,
 }
 
-/// Legacy single-runner detector configuration, also used by `bench`.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
-    /// Name of this detector in Frigate, for logs.
     #[serde(default = "default_name")]
     pub name: String,
-    /// The ONNX model.
     pub path: PathBuf,
     pub model_type: ModelType,
     pub width: usize,
@@ -88,59 +75,39 @@ pub struct Config {
     /// AUTO, CPU, OpenVINO, Tensorrt or a GPU index.
     #[serde(default = "default_device")]
     pub device: String,
-    /// ZeroMQ endpoint of Frigate's tracked object processor, which the
-    /// cameras' trackers push their results to.
     #[serde(default = "default_output_endpoint")]
     pub output_endpoint: String,
-    /// File the detector publishes its cameras' stats in, as JSON.
     #[serde(default)]
     pub camera_stats_path: Option<PathBuf>,
-    /// Directory holding the shared memory segments, /dev/shm on Linux.
     #[serde(default = "default_shm_dir")]
     pub shm_dir: PathBuf,
-    /// File the detector publishes its stats in, created by the supervisor.
     #[serde(default)]
     pub stats_path: Option<PathBuf>,
-    /// Where execution providers cache compiled models (TensorRT engines etc).
     #[serde(default = "default_cache_dir")]
     pub cache_dir: PathBuf,
-    /// Build TensorRT engines in fp16.
     #[serde(default)]
     pub tensorrt_fp16: bool,
-    /// AMD's MIGraphX plugin execution provider library, when it is installed
-    /// and an AMD GPU is present.
     #[serde(default)]
     pub migraphx_library: Option<PathBuf>,
 }
 
-/// Multi-runner detector and enrichment host configuration.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct ServerConfig {
-    /// Detection runners hosted in this process. May be empty when only the
-    /// enrichment RPC socket is used.
+    /// May be empty when only the enrichment RPC socket is used.
     pub runners: Vec<RunnerConfig>,
-    /// ZeroMQ endpoint of Frigate's tracked object processor, which the
-    /// cameras' trackers push their results to.
     #[serde(default = "default_output_endpoint")]
     pub output_endpoint: String,
-    /// Directory holding the shared memory segments, /dev/shm on Linux.
     #[serde(default = "default_shm_dir")]
     pub shm_dir: PathBuf,
-    /// Where execution providers cache compiled models (TensorRT engines etc).
     #[serde(default = "default_cache_dir")]
     pub cache_dir: PathBuf,
-    /// File the detector publishes its cameras' stats in, as JSON.
     #[serde(default)]
     pub camera_stats_path: Option<PathBuf>,
-    /// Unix socket path for the generic ONNX enrichment RPC server.
     #[serde(default)]
     pub enrichment_socket: Option<PathBuf>,
-    /// Build TensorRT engines in fp16.
     #[serde(default)]
     pub tensorrt_fp16: bool,
-    /// AMD's MIGraphX plugin execution provider library, when it is installed
-    /// and an AMD GPU is present.
     #[serde(default)]
     pub migraphx_library: Option<PathBuf>,
 }
@@ -197,7 +164,6 @@ impl Config {
         }
     }
 
-    /// Convert a legacy single-runner config into a 1-runner [`ServerConfig`].
     pub fn into_server_config(self) -> ServerConfig {
         ServerConfig {
             runners: vec![RunnerConfig {
@@ -266,7 +232,6 @@ impl ServerConfig {
         }
     }
 
-    /// Build a standalone [`Config`] for one of this server's runners.
     pub fn runner_as_config(&self, runner: &RunnerConfig) -> Config {
         Config {
             name: runner.name.clone(),

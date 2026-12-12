@@ -1,5 +1,3 @@
-"""Tests for restream source restrictions on config/save and config/set."""
-
 import contextlib
 import copy
 import os
@@ -21,7 +19,6 @@ from frigate.util.env import (
 # shape of the source in GHSA-qjjw-3v66-279f, with the payload replaced
 _INJECTED_SRC = "ffmpeg:#input='-f''h264''-i''data:placeholder''-c''copy'"
 
-# an unrestricted ffmpeg: source the operator already has in the file on disk
 _EXISTING_SRC = "ffmpeg:rtsp://10.0.0.1:554/video#raw=-vn"
 
 _PLACEHOLDER_SRC = "ffmpeg:rtsp://10.0.0.1:554/{FRIGATE_CAM_PATH}"
@@ -128,8 +125,6 @@ class TestConfigRestreamStreamRestrictions(BaseTestHttp):
             )
 
     def _start_with_placeholder_source(self) -> dict:
-        """Write and install a config whose stream reads FRIGATE_CAM_PATH from
-        environment_vars, as if Frigate had started with it."""
         config = copy.deepcopy(_CONFIG)
         config["environment_vars"] = {"FRIGATE_CAM_PATH": "video"}
         config["restream"]["streams"]["front_door"].append(_PLACEHOLDER_SRC)
@@ -140,8 +135,6 @@ class TestConfigRestreamStreamRestrictions(BaseTestHttp):
         self.addCleanup(reload_sources, warn=False)
         self.addCleanup(_CONFIG_ENV_VARS.clear)
         return config
-
-    # --- config/set ---
 
     def test_set_rejects_injected_ffmpeg_source(self):
         before = self._read_config()
@@ -199,8 +192,6 @@ class TestConfigRestreamStreamRestrictions(BaseTestHttp):
             resp = self._set_streams({"new_stream": [_INJECTED_SRC]})
         assert resp.status_code == 200, resp.text
 
-    # --- config/save ---
-
     def test_save_rejects_injected_ffmpeg_source(self):
         before = self._read_config()
         resp = self._save_streams({"new_stream": [_INJECTED_SRC]})
@@ -228,7 +219,6 @@ class TestConfigRestreamStreamRestrictions(BaseTestHttp):
         assert "rtsp://10.0.0.2:554/video" in config
 
     def test_save_tagged_config_with_standard_source_allowed(self):
-        # a tag on the root map still passes validation and startup parsing
         resp = self._save_streams(
             {"new_stream": "rtsp://10.0.0.2:554/video"}, prefix="!config\n"
         )
@@ -240,8 +230,6 @@ class TestConfigRestreamStreamRestrictions(BaseTestHttp):
         assert resp.status_code == 400
         assert "Restricted restream source" in resp.json()["message"]
         assert self._read_config() == before
-
-    # --- {FRIGATE_*} placeholders resolve the same way as at go2rtc startup ---
 
     def test_set_rejects_unresolvable_placeholder(self):
         before = self._read_config()
@@ -331,8 +319,6 @@ class TestConfigRestreamStreamRestrictions(BaseTestHttp):
         resp = self._save(config)
         assert resp.status_code == 400
 
-    # --- go2rtc ffmpeg and ngrok options ---
-
     def test_save_rejects_ffmpeg_bin_override(self):
         before = self._read_config()
         resp = self._save_restream(
@@ -413,8 +399,6 @@ class TestConfigRestreamStreamRestrictions(BaseTestHttp):
             )
         assert resp.status_code == 400
         assert self._read_config() == before
-
-    # --- go2rtc ${VAR} expansion ---
 
     def test_set_rejects_var_expansion_source(self):
         before = self._read_config()

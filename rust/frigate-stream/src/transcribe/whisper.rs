@@ -26,14 +26,11 @@ use super::{Backend, Transcriber, TranscriptionConfig, Update};
 use crate::hub::lock;
 use crate::{info, warning};
 
-/// A committed sentence ends an utterance once this much text came before.
 const ENDPOINT_LENGTH: usize = 300;
-/// How long to wait for the `frigate-detector` enrichment socket to appear.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const CONNECT_RETRY_DELAY: Duration = Duration::from_millis(100);
 /// Read/write timeout on the enrichment RPC socket (covers first model download).
 const IO_TIMEOUT: Duration = Duration::from_secs(300);
-/// Maximum JSON response header accepted from `frigate-detector` (16 MiB).
 const MAX_HEADER_BYTES: usize = 16 * 1024 * 1024;
 
 pub fn backend(
@@ -105,7 +102,6 @@ impl Backend for WhisperBackend {
     }
 }
 
-/// Local CPU Whisper backend used when no enrichment socket is configured.
 struct LocalWhisper {
     asr: Arc<Asr>,
     language: Option<u32>,
@@ -226,7 +222,6 @@ fn connect_socket(
     }
 }
 
-/// Remote Whisper backend talking to `frigate-detector`'s enrichment RPC server.
 struct RemoteWhisper {
     socket_path: PathBuf,
     device: String,
@@ -370,7 +365,6 @@ impl Transcribe for RemoteWhisper {
 struct WhisperTranscriber {
     asr: Arc<dyn Transcribe + Send + Sync>,
     online: OnlineProcessor,
-    /// The committed texts of this utterance.
     segments: Vec<String>,
 }
 
@@ -454,8 +448,6 @@ mod tests {
         let accepted_bg = accepted.clone();
 
         let server_thread = std::thread::spawn(move || {
-            // Connection 1: answer request 1, then drop immediately on request 2
-            // to simulate frigate-detector restarting mid-flight.
             let (mut conn1, _) = listener.accept().unwrap();
             accepted_bg.fetch_add(1, Ordering::Relaxed);
             let (h1, p1) = read_request(&mut conn1).unwrap();
@@ -479,12 +471,9 @@ mod tests {
             )
             .unwrap();
 
-            // Read request 2 header/payload and close without responding so
-            // client gets UnexpectedEof and reconnects automatically.
             let _ = read_request(&mut conn1);
             drop(conn1);
 
-            // Connection 2: answer retried request 2 and request 3.
             let (mut conn2, _) = listener.accept().unwrap();
             accepted_bg.fetch_add(1, Ordering::Relaxed);
             let (h2, p2) = read_request(&mut conn2).unwrap();
@@ -518,16 +507,12 @@ mod tests {
             enrichment_socket: Some(sock.clone()),
             genai: None,
         };
-        // Does not require an ONNX Runtime Environment when enrichment_socket is set.
         let backend = backend(&config, None).unwrap();
         let mut transcriber = backend.transcriber("front", 0.0).unwrap();
 
         let chunk = vec![16384i16; 4];
-        // Chunk 1: words buffered in HypothesisBuffer, nothing committed yet.
         assert_eq!(transcriber.accept(&chunk).unwrap(), None);
 
-        // Chunk 2: first attempt hits dropped connection -> reconnects and retries once;
-        // "Hello world" agrees with chunk 1 and commits, while "today" stays buffered.
         let update = transcriber.accept(&chunk).unwrap().unwrap();
         assert_eq!(
             update,
@@ -537,7 +522,6 @@ mod tests {
             }
         );
 
-        // Reset flushes uncommitted tail ("today").
         assert_eq!(transcriber.reset().as_deref(), Some("today "));
 
         server_thread.join().unwrap();
@@ -553,7 +537,6 @@ mod tests {
         assert_eq!(recorded[0].0["prompt"], "");
         assert_eq!(recorded[0].0["audio_bytes"], 16);
         assert_eq!(recorded[0].1, 16);
-        // Second call accumulated 8 f32 samples (32 bytes).
         assert_eq!(recorded[1].0["audio_bytes"], 32);
         assert_eq!(recorded[1].1, 32);
 

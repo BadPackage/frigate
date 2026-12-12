@@ -52,14 +52,12 @@ from frigate.util.services import is_restricted_restream_source
 logger = logging.getLogger(__name__)
 
 SHM_DIR = "/dev/shm"
-# the audio classifier, which the image converts from YAMNet's TFLite model
 AUDIO_MODEL = "/cpu_audio_model.onnx"
 AUDIO_LABELMAP = "/audio-labelmap.txt"
 CONTROL_SOCKET = os.environ.get(
     "FRIGATE_STREAM_SOCKET", "/tmp/frigate-stream/control.sock"
 )
 STATS_PATH = os.path.join(SHM_DIR, "frigate_stream.json")
-# seconds per GenAI transcription request
 GENAI_TIMEOUT = 120.0
 
 # streams made for camera inputs that aren't restreams; the server neither
@@ -69,13 +67,10 @@ INTERNAL_STREAM_PREFIX = "_frigate_"
 RESTREAM_PORT = 8554
 RESTREAM_HOSTS = ("127.0.0.1", "localhost")
 
-# a session that ends this often in this window is left stopped
 MAX_RESTARTS = 5
 RESTART_WINDOW_S = 60
-# how long a session gets to finish its segments when Frigate stops
 STOP_TIMEOUT_S = 25
 
-# frames the decoder may use, by the hwaccel preset that names them
 HWACCEL_BY_PRESET = {
     FFMPEG_HWACCEL_NVIDIA: "cuda",
     "preset-nvidia-h264": "cuda",
@@ -90,8 +85,6 @@ RECORD_AUDIO_BY_PRESET = {
     "preset-record-generic-audio-copy": "copy",
 }
 
-# inputs whose pictures are JPEGs, which have to become H.264 to be recorded
-# and streamed
 JPEG_INPUT_PRESETS = ("preset-http-jpeg-generic", "preset-http-mjpeg-generic")
 
 
@@ -100,7 +93,6 @@ def internal_stream_name(camera: str, index: int) -> str:
 
 
 def is_internal_stream_of(camera: str, stream: str) -> bool:
-    """Whether a stream is one of the camera's internal input streams."""
     return (
         re.fullmatch(rf"{INTERNAL_STREAM_PREFIX}{re.escape(camera)}_\d+", stream)
         is not None
@@ -108,7 +100,6 @@ def is_internal_stream_of(camera: str, stream: str) -> bool:
 
 
 def hwaccel_for(args: Any) -> str:
-    """The decoder hardware an ffmpeg hwaccel setting asks for."""
     if isinstance(args, str):
         return HWACCEL_BY_PRESET.get(args, "none")
 
@@ -124,7 +115,6 @@ def hwaccel_for(args: Any) -> str:
 
 
 def hwaccel_device(args: Any) -> str | None:
-    """The render node or CUDA device from `-hwaccel_device`, if given."""
     parts = get_ffmpeg_arg_list(args) if args else []
 
     try:
@@ -134,7 +124,6 @@ def hwaccel_device(args: Any) -> str | None:
 
 
 def record_audio_for(args: Any) -> str:
-    """What the record output arguments do with audio: none, copy or aac."""
     if isinstance(args, str) and args in RECORD_AUDIO_BY_PRESET:
         return RECORD_AUDIO_BY_PRESET[args]
 
@@ -158,7 +147,6 @@ def record_audio_for(args: Any) -> str:
 
 
 def restream_name(path: str, streams: dict[str, list[str]]) -> str | None:
-    """The stream a camera input reads when its path is the local restream."""
     match = re.fullmatch(
         rf"rtsp://(?:[^@/]*@)?(?:{'|'.join(map(re.escape, RESTREAM_HOSTS))}):"
         rf"{RESTREAM_PORT}/([^?#]+)(?:\?.*)?",
@@ -172,7 +160,6 @@ def restream_name(path: str, streams: dict[str, list[str]]) -> str | None:
 
 
 def input_source(camera: CameraConfig, index: int) -> str:
-    """The stream server source that reads a camera input directly."""
     ffmpeg_input = camera.ffmpeg.inputs[index]
     path = ffmpeg_input.path
     input_args = ffmpeg_input.input_args or camera.ffmpeg.input_args
@@ -188,16 +175,10 @@ def input_source(camera: CameraConfig, index: int) -> str:
     if preset in JPEG_INPUT_PRESETS:
         return f"ffmpeg:{path}#video=h264"
 
-    # rtsps, rtmp, http and files: ffmpeg copies them into the server
     return f"ffmpeg:{path}"
 
 
 def configured_streams(config: FrigateConfig) -> dict[str, list[str]]:
-    """The restreams from the restream config, transcodes and birdseye.
-
-    Sources the stream server would refuse (echo, expr and exec unless arbitrary exec is
-    allowed) are left out with an error, as they were for go2rtc.
-    """
     restream = config.restream.model_dump()
     streams: dict[str, list[str]] = {}
 
@@ -262,7 +243,6 @@ def configured_streams(config: FrigateConfig) -> dict[str, list[str]]:
 def camera_streams(
     camera: CameraConfig, streams: dict[str, list[str]]
 ) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
-    """A camera's inputs as server streams, with the internal streams they need."""
     inputs: list[dict[str, Any]] = []
     internal: dict[str, list[str]] = {}
 
@@ -281,8 +261,6 @@ def camera_streams(
 
 
 def audio_server_config(camera: CameraConfig) -> dict[str, Any]:
-    """What the stream server's audio detection needs from a camera's audio
-    config. A change to it alone doesn't restart the camera."""
     audio = camera.audio
 
     return {
@@ -299,8 +277,6 @@ def audio_server_config(camera: CameraConfig) -> dict[str, Any]:
 
 
 def transcribes_live(camera: CameraConfig) -> bool:
-    """Whether a camera's live transcription is on: set in its config and not
-    turned off at runtime. The server runs it while audio detection is on."""
     transcription = camera.audio_transcription
     return bool(
         camera.enabled_in_config
@@ -310,13 +286,6 @@ def transcribes_live(camera: CameraConfig) -> bool:
 
 
 def transcription_server_config(config: FrigateConfig) -> dict[str, Any] | None:
-    """The stream server's live transcription settings, or None when no camera
-    has audio transcription in its config.
-
-    The built-in model runs the streaming zipformer for model_size small and
-    Whisper for large; any other model is the name of the GenAI provider with
-    the transcribe role (the config validates that it is).
-    """
     if not any(
         camera.enabled_in_config and camera.audio_transcription.enabled
         for camera in config.cameras.values()
@@ -349,7 +318,6 @@ def transcription_server_config(config: FrigateConfig) -> dict[str, Any] | None:
         "base_url": provider.base_url,
         "api_key": provider.api_key,
         "model": provider.model,
-        # GenAIClient's default, which the manager doesn't change
         "timeout": GENAI_TIMEOUT,
         "provider_options": provider.provider_options,
     }
@@ -359,8 +327,6 @@ def transcription_server_config(config: FrigateConfig) -> dict[str, Any] | None:
 def camera_server_config(
     camera: CameraConfig, streams: dict[str, list[str]], slots: int, enabled: bool
 ) -> tuple[dict[str, Any], dict[str, list[str]]]:
-    """What the stream server runs for a camera, and the internal streams its
-    inputs need, given the server's restreams."""
     inputs, internal = camera_streams(camera, streams)
     detect_input = next(
         (i for i in camera.ffmpeg.inputs if "detect" in i.roles),
@@ -467,10 +433,6 @@ def stun_server(ice_servers: Any) -> str:
 
 
 def server_config(config: FrigateConfig) -> dict[str, Any]:
-    """The server's startup config: its listeners and the restreams.
-
-    Cameras are added by the camera maintainer once their frame slots exist.
-    """
     restream = config.restream.model_dump()
     rtsp = restream.get("rtsp") or {}
     webrtc = restream.get("webrtc") or {}
@@ -478,7 +440,6 @@ def server_config(config: FrigateConfig) -> dict[str, Any]:
 
     if candidates is None:
         candidates = []
-        # the Home Assistant app's address on the LAN; the variable overrides
         internal = (
             os.environ.get("FRIGATE_GO2RTC_WEBRTC_CANDIDATE_INTERNAL")
             or supervisor_webrtc_candidate()
@@ -518,15 +479,12 @@ def server_config(config: FrigateConfig) -> dict[str, Any]:
         "debug": logging.getLogger("frigate.stream").isEnabledFor(logging.DEBUG),
         "retry_interval": float(config.ffmpeg.retry_interval),
         "streams": configured_streams(config),
-        # audio detection reports to the main process as the Python audio
-        # process did
         "ipc": {"requests": SOCKET_REP_REQ, "detections": SOCKET_PUB},
         "audio": {
             "model": AUDIO_MODEL,
             "labelmap": AUDIO_LABELMAP,
             "onnxruntime": onnxruntime_library(),
         },
-        # live transcription runs next to audio detection
         "transcription": transcription_server_config(config),
     }
 
@@ -555,10 +513,8 @@ class StreamServer:
         self.server_logger = logging.getLogger("frigate.stream")
         self._startup = server_config(config)
         self._startup["stats_path"] = stats_path
-        # names the current session in its stats
         self._session = ""
         self._pid: int | None = None
-        # what the running session was told since startup, replayed on restart
         self._cameras: dict[str, dict] = {}
         self._streams: dict[str, list[str]] = {}
         self._lock = threading.Lock()
@@ -571,19 +527,16 @@ class StreamServer:
 
     @property
     def pid(self) -> int | None:
-        """The session's process, as its stats last named it."""
         return self._pid
 
     @property
     def streams(self) -> dict[str, list[str]]:
-        """Every stream the server has, internal ones included."""
         with self._lock:
             return dict(self._startup["streams"]) | self._streams
 
     def set_camera(
         self, name: str, camera: CameraConfig, slots: int, enabled: bool
     ) -> None:
-        """Run a camera, or change what runs for it."""
         config, internal = camera_server_config(camera, self.streams, slots, enabled)
 
         with self._lock:
@@ -608,7 +561,6 @@ class StreamServer:
                 self._send({"command": "remove_stream", "name": stream})
 
     def camera_stream(self, name: str, role: str) -> str | None:
-        """The server stream that serves a role of a running camera."""
         with self._lock:
             config = self._cameras.get(name)
 
@@ -637,12 +589,10 @@ class StreamServer:
             self._send({"command": "remove_stream", "name": name})
 
     def reconnect(self, name: str) -> None:
-        """Connect a stream's source again."""
         with self._lock:
             self._send({"command": "reconnect", "name": name})
 
     def stats(self) -> dict[str, Any]:
-        """The session's latest stats, empty while none is running."""
         try:
             with open(self.stats_path) as f:
                 stats: dict[str, Any] = json.load(f)
@@ -720,7 +670,6 @@ class StreamServer:
                 else:
                     self.server_logger.log(level, "%s", message)
         except OSError, ValueError:
-            # the connection was closed under us
             pass
 
     def _should_stop(self) -> bool:
@@ -737,8 +686,6 @@ class StreamServer:
                 try:
                     connection, reader = self._connect()
                 except OSError as err:
-                    # the server starts with the container and may not be
-                    # listening yet
                     if waiting_since is None:
                         waiting_since = time.monotonic()
                         logger.info("Waiting for the stream server: %s", err)

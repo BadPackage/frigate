@@ -13,14 +13,6 @@
 //! with each tensor's exact byte length declared in its `bytes` field. All
 //! other operations carry zero payload bytes.
 //!
-//! Layout:
-//! - [`protocol`]: wire types, requests, responses and framing
-//! - [`tensor`]: tensor dtypes and raw byte <-> ONNX Runtime conversion
-//! - [`store`]: deduplicating, concurrently loaded session store
-//! - [`ort_backend`]: the ONNX Runtime session backend behind the store
-//! - [`registry`]: the store plus the native semantic, face and Whisper engines
-//! - [`server`]: the Unix socket accept loop and per-connection dispatch
-//!
 //! [`Environment`]: ort::environment::Environment
 
 mod ort_backend;

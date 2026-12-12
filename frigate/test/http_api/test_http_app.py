@@ -561,8 +561,6 @@ class TestHttpApp(BaseTestHttp):
 
 
 class TestHttpServiceLogs(BaseTestHttp):
-    """The stream tab shows the stream server's lines from frigate's log."""
-
     LOG = (
         "2026-12-06 06:20:56.1  [2026-12-06 06:20:56] frigate.app"
         "                    INFO    : Starting Frigate\n"
@@ -580,7 +578,6 @@ class TestHttpServiceLogs(BaseTestHttp):
             AuthTestClient(self.app) as client,
         ):
             stream = client.get("/logs/stream", params={"download": True}).json()
-            # the tab's old name
             go2rtc = client.get("/logs/go2rtc", params={"download": True}).json()
             frigate_log = client.get("/logs/frigate", params={"download": True}).json()
 

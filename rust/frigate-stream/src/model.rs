@@ -38,7 +38,6 @@ impl Model {
         Ok(Self { session })
     }
 
-    /// The class scores of a chunk's waveform.
     pub fn scores(&mut self, waveform: Vec<f32>) -> Result<Vec<f32>, String> {
         let fail = |e: ort::Error| e.to_string();
 
@@ -66,7 +65,6 @@ impl Model {
     }
 }
 
-/// A session on ONNX Runtime's own CPU provider with `threads` threads.
 pub fn cpu_session(
     env: &Environment,
     path: &Path,
@@ -100,7 +98,6 @@ pub fn cpu_session(
     builder.commit_from_file(path).map_err(fail)
 }
 
-/// Loads ONNX Runtime from a library.
 pub fn init_runtime(library: &Path) -> Result<Environment, String> {
     ort::init_from(library)
         .map_err(|e| {
@@ -121,8 +118,6 @@ pub fn init_runtime(library: &Path) -> Result<Environment, String> {
         .map_err(|e| format!("failed to start ONNX Runtime: {e}"))
 }
 
-/// The process's ONNX Runtime, loaded the first time something needs it:
-/// audio detection or live transcription, which share one environment.
 pub struct Runtime {
     library: Option<PathBuf>,
     env: OnceLock<Result<Environment, String>>,
@@ -152,7 +147,6 @@ impl Runtime {
     }
 }
 
-/// The classifier sessions, created as cameras need them.
 pub struct Models {
     runtime: Arc<Runtime>,
     path: PathBuf,
@@ -168,8 +162,6 @@ impl Models {
         }
     }
 
-    /// The session for a thread count, loading the runtime and the model the
-    /// first time.
     pub fn get(&self, threads: usize) -> Result<Arc<Mutex<Model>>, String> {
         let env = self.runtime.environment()?;
         let mut sessions = lock(&self.sessions);

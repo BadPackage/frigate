@@ -1,7 +1,3 @@
-//! One camera's tracking pipeline, ported from `process_frames` in
-//! frigate/video/detect.py: motion, regions, detection, tracking and
-//! attributes, for one frame at a time.
-
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
@@ -18,7 +14,6 @@ use super::regions::{
     reduce_detections, startup_regions,
 };
 
-/// A camera's tracking settings, as Frigate sends them.
 #[derive(Clone, Debug, Deserialize)]
 pub struct CameraConfig {
     #[serde(default)]
@@ -57,7 +52,6 @@ fn default_pixel_format() -> String {
     "rgb".to_string()
 }
 
-/// The camera's autotracking settings.
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct Autotracking {
     /// On now: it can be toggled at runtime.
@@ -121,12 +115,10 @@ pub struct RegionDetection {
     pub bbox: [f32; 4],
 }
 
-/// Runs the model on a region of a frame.
 pub trait RegionDetector {
     fn detect(&mut self, frame: &[u8], region: BoxI) -> Vec<RegionDetection>;
 }
 
-/// What the PTZ metrics say at a frame.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PtzState {
     pub start_time: f64,
@@ -136,7 +128,6 @@ pub struct PtzState {
     pub reset: bool,
 }
 
-/// An attribute assigned to an object.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Attribute {
     pub label: String,
@@ -145,8 +136,6 @@ pub struct Attribute {
     pub bbox: BoxI,
 }
 
-/// The tracker's results for a frame, what went on the tracked objects
-/// queue.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FrameResult {
     pub frame_time: f64,
@@ -155,7 +144,6 @@ pub struct FrameResult {
     pub regions: Vec<BoxI>,
 }
 
-/// An object as the Python dict, `id` included.
 pub fn object_json(obj: &TrackedObject, attributes: &[Attribute]) -> Value {
     let f = &obj.data.found;
     let v = obj.estimate_velocity;
@@ -275,7 +263,6 @@ impl Camera {
         self.region_grid = grid;
     }
 
-    /// Forget every tracked object, as when the camera is disabled.
     pub fn clear(&mut self) {
         self.tracker.clear();
     }
@@ -284,8 +271,6 @@ impl Camera {
         (self.config.height, self.config.width)
     }
 
-    /// `detect`: the model's detections in a region, in frame coordinates,
-    /// filtered.
     fn detect_region(
         &self,
         detector: &mut dyn RegionDetector,
@@ -333,7 +318,6 @@ impl Camera {
         out
     }
 
-    /// The camera transform while an autotracking PTZ moves.
     fn ptz_transform(
         &mut self,
         frame: &[u8],
@@ -350,7 +334,6 @@ impl Camera {
             .estimator
             .get_or_insert_with(|| MotionEstimator::new(zooming));
 
-        // a new tracking session, or back at the preset
         if ptz.reset {
             *estimator = MotionEstimator::new(zooming);
         }
@@ -375,7 +358,6 @@ impl Camera {
         )
     }
 
-    /// Whether the autotracker should be asked for a fresh estimate.
     pub fn wants_ptz_reset(&mut self) -> bool {
         self.estimator
             .as_mut()
@@ -519,7 +501,6 @@ impl Camera {
             }
         }
 
-        // each attribute goes to the best matching object, once
         let mut attributes: Vec<Vec<Attribute>> = vec![Vec::new(); self.tracker.objects.len()];
 
         for d in consolidated
@@ -561,7 +542,6 @@ impl Camera {
     }
 }
 
-/// The frame name Frigate's frame manager knows a slot by.
 pub fn frame_name(camera: &str, slot: u32) -> String {
     format!("{camera}_frame{slot}")
 }

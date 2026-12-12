@@ -19,26 +19,17 @@ apt-get -qq install --no-install-recommends -y \
     libgl1 \
     libglib2.0-0
 
-# Python is installed separately by install_python.sh
-
 mkdir -p -m 600 /root/.gnupg
 
-# A single FFmpeg, the shared-library build from BtbN (libav* stored once
-# instead of linked into both ffmpeg and ffprobe), as frigate-stream is
-# built against
 # shellcheck source=docker/main/fetch_ffmpeg.sh
 source /deps/fetch_ffmpeg.sh
 mkdir -p "/usr/lib/ffmpeg/${ffmpeg_version}"
 fetch_ffmpeg ffmpeg.tar.xz
-# the binaries find the libraries through their $ORIGIN/../lib rpath; skip
-# ffplay, headers, pkg-config files and the unversioned .so links
 tar -xf ffmpeg.tar.xz -C "/usr/lib/ffmpeg/${ffmpeg_version}" --strip-components 1 \
     --wildcards "${ffmpeg_name}/bin/ffmpeg" "${ffmpeg_name}/bin/ffprobe" \
     "${ffmpeg_name}/lib/lib*.so.*"
 rm -f ffmpeg.tar.xz
 
-# VA-API loader and the AMD GPU stats tool. FFmpeg dlopens libva and libdrm
-# from the system.
 apt-get -qq install --no-install-recommends --no-install-suggests -y \
     libva-drm2 libvulkan1 radeontop
 

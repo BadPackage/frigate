@@ -1,6 +1,3 @@
-//! Face pipeline tests over synthetic SCRFD outputs and a stub model runner,
-//! so no ONNX Runtime library is needed.
-
 use crate::enrichment::NativeOutput;
 use crate::face::align::{FACE_TEMPLATE, FACE_TEMPLATE_SIZE};
 use crate::face::detect::{SCRFD_INPUT_SIZE, SCRFD_STRIDES};

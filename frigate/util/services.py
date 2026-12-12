@@ -385,7 +385,6 @@ def get_nvidia_gpu_stats() -> dict[int, dict]:
                 "temp": temp,
             }
     except Exception:
-        # stats are best effort; return whatever was collected
         pass
 
     return results
@@ -841,14 +840,12 @@ def get_nvidia_driver_info() -> dict[str, Any]:
                 "vbios": vbios or "unknown",
             }
     except Exception:
-        # the driver info is best effort; return whatever was collected
         pass
 
     return results
 
 
 def _hwaccel_device_works(ffmpeg_path: str, device: str) -> bool:
-    """Whether ffmpeg can open a hardware device, as go2rtc checked it."""
     try:
         result = sp.run(
             [

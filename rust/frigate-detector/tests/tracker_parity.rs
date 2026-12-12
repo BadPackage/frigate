@@ -1,11 +1,3 @@
-//! The tracker's building blocks against results recorded from the Python
-//! tracker and the OpenCV, NumPy and SciPy calls it made.
-//!
-//! The fixtures come from `gen_tracker_fixtures.py`, run in the Frigate image
-//! against the last commit that had the Python tracker. Inputs are made
-//! procedurally on both sides, so the fixtures hold only parameters and
-//! results (large results as FNV hashes).
-
 use std::path::Path;
 
 use frigate_detector::track::contours::external_contours;
@@ -32,7 +24,6 @@ fn cases<T: for<'de> Deserialize<'de>>(name: &str) -> Vec<T> {
     serde_json::from_value(fixture(name)).unwrap()
 }
 
-/// The per pixel hash `gen_tracker_fixtures.py` makes its inputs from.
 fn hash_noise(width: usize, height: usize, t: u64) -> Vec<u32> {
     let salt = (t.wrapping_mul(83492791) & 0xFFFF_FFFF) as u32;
     let mut out = Vec::with_capacity(width * height);

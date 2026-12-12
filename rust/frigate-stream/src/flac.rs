@@ -3,7 +3,6 @@
 //! The FLAC frames are verbatim (uncompressed): the point is the container,
 //! not the size, and G.711 is tiny anyway.
 
-/// A-law byte to 16-bit linear PCM (ITU-T G.711).
 pub fn alaw_to_linear(byte: u8) -> i16 {
     let a = byte ^ 0x55;
     let mut t = ((a & 0x0f) as i16) << 4;
@@ -21,7 +20,6 @@ pub fn alaw_to_linear(byte: u8) -> i16 {
     if a & 0x80 != 0 { t } else { -t }
 }
 
-/// µ-law byte to 16-bit linear PCM (ITU-T G.711).
 pub fn ulaw_to_linear(byte: u8) -> i16 {
     let u = !byte;
     let mut t = (((u & 0x0f) as i16) << 3) + 0x84;
