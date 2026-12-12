@@ -11,6 +11,12 @@
 //! only slowly, so they are given timestamps at the live edge instead (see
 //! [`LiveClock`]). Audio that old is dropped: lip sync would hold the video
 //! back to it.
+//!
+//! The same replay answers a viewer that lost the picture: a key frame
+//! request (PLI or FIR) after packets the retransmissions couldn't save, or
+//! a viewer that fell behind and dropped frames. The camera can't be asked
+//! for a key frame, and waiting for its next one freezes the picture for up
+//! to a GOP, long enough on many cameras to trip the player's stall check.
 
 use std::collections::{HashMap, VecDeque};
 use std::net::{IpAddr, SocketAddr};
@@ -50,6 +56,12 @@ const STALE_AUDIO: f64 = 0.25;
 
 /// Video frames behind live go out this far apart, in 90 kHz ticks (1 ms).
 const CATCH_UP_STEP: i64 = 90;
+
+/// Least time between two replays from the latest key frame. Browsers repeat
+/// a key frame request until one arrives, and on a link too slow for the
+/// stream every replay lags again; in between a viewer waits for the
+/// camera's next key frame.
+const REPLAY_INTERVAL: Duration = Duration::from_secs(1);
 
 /// Places video frames on the timeline the browser plays to.
 ///
@@ -342,6 +354,7 @@ impl WebRtc {
             timelines: HashMap::new(),
             video_clock: LiveClock::default(),
             need_key: true,
+            replayed_at: None,
             transcoder: None,
             pending_audio: VecDeque::new(),
         };
@@ -442,6 +455,7 @@ struct Peer {
     timelines: HashMap<Kind, Timeline>,
     video_clock: LiveClock,
     need_key: bool,
+    replayed_at: Option<Instant>,
     transcoder: Option<(u64, AudioConversion)>,
     /// Opus packets made from one AAC frame, written one per poll: str0m
     /// takes a single write between polls.
@@ -477,9 +491,21 @@ impl Peer {
                             connected = true;
                             // start from the latest key frame, not from what
                             // queued up while ICE and DTLS ran
-                            self.sub = self.stream.subscribe("webrtc").live(VIEWER_MAX_DELAY);
-                            self.need_key = true;
+                            self.replay();
                             info!("WebRTC viewer of {} connected", self.stream.name);
+                        }
+                        Event::KeyframeRequest(request)
+                            if connected
+                                && self.video.is_some_and(|(mid, _)| mid == request.mid) =>
+                        {
+                            debug!(
+                                "WebRTC viewer of {} asked for a key frame",
+                                self.stream.name
+                            );
+                            // a recent replay's key frame is already on its way
+                            if !self.replayed_recently() {
+                                self.replay();
+                            }
                         }
                         Event::IceConnectionStateChange(IceConnectionState::Disconnected) => {
                             return Ok(());
@@ -532,7 +558,10 @@ impl Peer {
                 }
                 frame = self.sub.recv(), if connected => match frame {
                     Ok(frame) => self.write(&frame)?,
-                    Err(RecvError::Lagged(_)) => self.need_key = true,
+                    // frames were dropped, so what follows can't decode
+                    // until a key frame
+                    Err(RecvError::Lagged(_)) if self.replayed_recently() => self.need_key = true,
+                    Err(RecvError::Lagged(_)) => self.replay(),
                     Err(RecvError::Closed) => return Ok(()),
                 },
                 _ = tokio::time::sleep(sleep) => {
@@ -542,6 +571,18 @@ impl Peer {
                 }
             }
         }
+    }
+
+    /// Starts over from the stream's latest key frame and the frames since.
+    fn replay(&mut self) {
+        self.sub = self.stream.subscribe("webrtc").live(VIEWER_MAX_DELAY);
+        self.need_key = true;
+        self.replayed_at = Some(Instant::now());
+    }
+
+    fn replayed_recently(&self) -> bool {
+        self.replayed_at
+            .is_some_and(|at| at.elapsed() < REPLAY_INTERVAL)
     }
 
     fn write(&mut self, frame: &Frame) -> Result<(), String> {
