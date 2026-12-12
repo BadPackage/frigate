@@ -355,6 +355,7 @@ impl WebRtc {
             video_clock: LiveClock::default(),
             need_key: true,
             replayed_at: None,
+            last_audio: None,
             transcoder: None,
             pending_audio: VecDeque::new(),
         };
@@ -456,6 +457,9 @@ struct Peer {
     video_clock: LiveClock,
     need_key: bool,
     replayed_at: Option<Instant>,
+    /// The last audio time sent: a replay starts over from the key frame,
+    /// and audio already sent since it must not go out again, behind.
+    last_audio: Option<i64>,
     transcoder: Option<(u64, AudioConversion)>,
     /// Opus packets made from one AAC frame, written one per poll: str0m
     /// takes a single write between polls.
@@ -470,6 +474,10 @@ impl Peer {
     ) -> Result<(), String> {
         let started = Instant::now();
         let mut connected = false;
+        // a closed channel is ready at once, every time: without this a
+        // peer whose signaling ended (a WHEP answer, a closed WebSocket)
+        // would spin
+        let mut signaling = true;
 
         loop {
             // str0m sends what was written only once its clock passes the
@@ -549,13 +557,14 @@ impl Peer {
                     );
                     self.rtc.handle_input(input).map_err(|e| e.to_string())?;
                 }
-                candidate = candidates.recv() => {
-                    if let Some(candidate) = candidate
-                        && let Ok(candidate) = Candidate::from_sdp_string(&candidate)
-                    {
-                        self.rtc.add_remote_candidate(candidate);
+                candidate = candidates.recv(), if signaling => match candidate {
+                    Some(candidate) => {
+                        if let Ok(candidate) = Candidate::from_sdp_string(&candidate) {
+                            self.rtc.add_remote_candidate(candidate);
+                        }
                     }
-                }
+                    None => signaling = false,
+                },
                 frame = self.sub.recv(), if connected => match frame {
                     Ok(frame) => self.write(&frame)?,
                     // frames were dropped, so what follows can't decode
@@ -603,6 +612,13 @@ impl Peer {
             .or_insert_with(|| Timeline::new(track.clock_rate))
             .map(frame);
         let time = timeline_pts.max(0) as u64;
+
+        if frame.kind == Kind::Audio {
+            if self.last_audio.is_some_and(|last| timeline_pts <= last) {
+                return Ok(());
+            }
+            self.last_audio = Some(timeline_pts);
+        }
         let now = Instant::now();
 
         match (frame.kind, track.codec) {
