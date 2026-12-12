@@ -11,6 +11,7 @@ pub mod config;
 pub mod convert;
 pub mod detect;
 pub mod flac;
+pub mod http;
 pub mod hub;
 pub mod ipc;
 pub mod live;
