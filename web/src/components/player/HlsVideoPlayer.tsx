@@ -23,6 +23,22 @@ import ObjectTrackOverlay from "@/components/overlay/ObjectTrackOverlay";
 const USE_NATIVE_HLS = false;
 const HLS_MIME_TYPE = "application/vnd.apple.mpegurl" as const;
 const DEFAULT_MAX_BUFFER_LENGTH_S = 10;
+const DEFAULT_MAX_BUFFER_SIZE_B = 20 * 1000 * 1000;
+const MAX_SCALED_BUFFER_SIZE_B = 100 * 1000 * 1000;
+
+function scaledBufferConfig(
+  baseLength: number,
+  playbackRate: number,
+): Pick<HlsConfig, "maxBufferLength" | "maxBufferSize"> {
+  const scale = Math.max(1, playbackRate);
+  return {
+    maxBufferLength: baseLength * scale,
+    maxBufferSize: Math.min(
+      DEFAULT_MAX_BUFFER_SIZE_B * scale,
+      MAX_SCALED_BUFFER_SIZE_B,
+    ),
+  };
+}
 const unsupportedErrorCodes: number[] = [
   MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED,
   MediaError.MEDIA_ERR_DECODE,
@@ -171,10 +187,29 @@ export default function HlsVideoPlayer({
     bufferLengthRef.current = bufferLength;
 
     if (hlsRef.current) {
-      hlsRef.current.config.maxBufferLength =
-        bufferLength ?? DEFAULT_MAX_BUFFER_LENGTH_S;
+      Object.assign(
+        hlsRef.current.config,
+        scaledBufferConfig(
+          bufferLength ?? DEFAULT_MAX_BUFFER_LENGTH_S,
+          videoRef.current?.playbackRate ?? 1,
+        ),
+      );
     }
-  }, [bufferLength]);
+  }, [bufferLength, hlsRef, videoRef]);
+
+  const onRateChange = useCallback(() => {
+    if (!hlsRef.current || !videoRef.current) {
+      return;
+    }
+
+    Object.assign(
+      hlsRef.current.config,
+      scaledBufferConfig(
+        bufferLengthRef.current ?? DEFAULT_MAX_BUFFER_LENGTH_S,
+        videoRef.current.playbackRate,
+      ),
+    );
+  }, [hlsRef, videoRef]);
 
   const applyVideoDimensions = useCallback(
     (width: number, height: number) => {
@@ -264,8 +299,10 @@ export default function HlsVideoPlayer({
 
     // Base HLS configuration
     const hlsConfig: Partial<HlsConfig> = {
-      maxBufferLength: bufferLengthRef.current ?? DEFAULT_MAX_BUFFER_LENGTH_S,
-      maxBufferSize: 20 * 1000 * 1000,
+      ...scaledBufferConfig(
+        bufferLengthRef.current ?? DEFAULT_MAX_BUFFER_LENGTH_S,
+        currentPlaybackRate,
+      ),
       startPosition: currentSource.startPosition,
     };
 
@@ -601,6 +638,7 @@ export default function HlsVideoPlayer({
                 );
               }
             }}
+            onRateChange={onRateChange}
             onPlaying={() => {
               qualitySignalsRef.current.onStallEnd?.();
               onPlaying?.();
