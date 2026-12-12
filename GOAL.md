@@ -24,7 +24,7 @@
 - **Native ORT packaging & wheel cleanup**:
   - Native `libonnxruntime.so*` (+ OpenVINO / CUDA / MIGraphX EP) unpacked in Dockerfiles
   - Dropped Python wheels: `onnxruntime`, `onnxruntime-gpu`, `onnxruntime-ep-migraphx`, `faster-whisper` (+ `ctranslate2`, `huggingface-hub`, `av`), `scipy`, `tokenizers`, `pyclipper`, `shapely`, `rapidfuzz`, `gfortran`/`openblas`/`lapack`
-- **Live at the end of the recording timeline**: the recording view goes live in place (main player + camera tiles) when playback passes the newest recording or Live is pressed; timeline gestures return to recordings
+- **Live at the end of the recording timeline**: the recording view goes live in place (main player + camera tiles) when playback passes the newest recording, Live is pressed or the handlebar is dragged to the newest end (within a segment, so it follows the zoom); timeline gestures return to recordings. Live modes and the WebRTC check resolve before going live, and the paused recording stays on screen until the live stream plays
 - **nginx replaced by `frigate-stream serve`** (`rust/frigate-stream/src/http/`, `src/vod/`):
   - HTTP server started by s6 (`http` service): web UI with base path filling, `/auth` gate, API/WS/JSMpeg/stream proxying, 5 s per-user JSON cache, media files with ranges and listings, TLS 1.3 with certificate reload (certsync gone), nginx-format access log (logs page "HTTP")
   - Own HLS VOD packager from the API mapping JSON: native timescales, keyframe cuts on a 1/2/4/10 s ladder, per-clip init in discontinuity mappings, no clip cap; segments of the current hour reuse the plan of the last playlist (no API call per segment)

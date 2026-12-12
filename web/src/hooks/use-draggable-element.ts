@@ -322,13 +322,8 @@ function useDraggableElement({
           ),
         );
 
-        if (
-          newElementPosition >= elementEarliest ||
-          newElementPosition <= elementLatest
-        ) {
-          return;
-        }
-
+        // past either end the position stays clamped there, and so does
+        // the time: a drag released beyond the newest end lands on it
         const start = Math.max(0, Math.floor(scrolled / segmentHeight));
 
         const relativePosition = newElementPosition - scrolled;
