@@ -201,15 +201,21 @@ export class AutoQualityGovernor {
    * A segment finished loading. Records throughput, refreshes the
    * original stream's bitrate while playing it, and downswitches
    * predictively when sustained throughput cannot carry the stream.
+   * `demand` is how many times its bitrate playback needs carried now:
+   * the playback rate, less for keyframes-only segments. The original
+   * stream is retried only when it would be carried at that demand too.
    */
   bandwidthSample(
     estimateBps: number,
     levelBitrateBps: number | undefined,
     playingMain: boolean,
+    demand: number = 1,
   ) {
     if (!Number.isFinite(estimateBps) || estimateBps <= 0) {
       return;
     }
+
+    const needed = Math.max(1, demand);
 
     this.bandwidthEstimateBps = estimateBps;
 
@@ -222,7 +228,7 @@ export class AutoQualityGovernor {
         !this.holdLow &&
         this.probeSampleCount >= PROBE_MIN_SUB_SAMPLES &&
         this.mainBitrateBps !== undefined &&
-        estimateBps > this.mainBitrateBps * RETRY_BANDWIDTH_MARGIN
+        estimateBps > this.mainBitrateBps * needed * RETRY_BANDWIDTH_MARGIN
       ) {
         this.upswitchProbeArmed = false;
         this.requestUpswitch?.();
@@ -236,7 +242,7 @@ export class AutoQualityGovernor {
 
     this.mainBitrateBps = levelBitrateBps;
 
-    if (estimateBps < levelBitrateBps * PREDICTIVE_BANDWIDTH_MARGIN) {
+    if (estimateBps < levelBitrateBps * needed * PREDICTIVE_BANDWIDTH_MARGIN) {
       this.consecutiveLowSamples += 1;
       if (this.consecutiveLowSamples >= PREDICTIVE_SAMPLE_COUNT) {
         this.consecutiveLowSamples = 0;

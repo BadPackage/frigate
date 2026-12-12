@@ -14,7 +14,7 @@
   - Lazy JSMpeg `ffmpeg` (spawns only while WS viewers connected)
   - WebRTC AAC playback + viewer host ICE candidate
   - Live delay: WebRTC places the key frame backlog a viewer joins on at the live edge and drops stale audio (`LiveClock` in `webrtc.rs`), asks the browser for a 0 ms jitter buffer target; WebRTC is the default live technology once the connectivity probe connects (MSE otherwise, a saved per-camera choice wins); the MSE player's buffer target starts at 0.3 s (0.75 s Safari) and grows only on stalls; the stats overlay shows the player delay
-  - WebRTC picture loss: a key frame request (PLI/FIR) or a lagging viewer replays from the latest key frame instead of freezing until the camera's next one; a stalled WebRTC player reconnects in place twice a minute before falling back to a lower stream or jsmpeg
+  - WebRTC picture loss: a key frame request (PLI/FIR) or a lagging viewer replays from the latest key frame instead of freezing until the camera's next one; a stalled WebRTC player reconnects in place twice a minute before falling back to a lower stream or jsmpeg. A stall is a connection that decodes no frame for 3 s (`getStats`), not the video element's progress events, which a MediaStream fires once; a connection that never shows a frame falls back at 5 s. A peer whose signaling ended no longer spins a core polling the closed candidate channel
 - **Unified `frigate-detector` + enrichment RPC**:
   - Single process for all detectors + enrichments (`rust/frigate-detector/src/enrichment/`, Unix socket binary framing, process-tagged model IDs)
   - Native Rust Jina v1/v2 semantic search (`semantic.rs`)
@@ -28,7 +28,7 @@
 - **nginx replaced by `frigate-stream serve`** (`rust/frigate-stream/src/http/`, `src/vod/`):
   - HTTP server started by s6 (`http` service): web UI with base path filling, `/auth` gate, API/WS/JSMpeg/stream proxying, 5 s per-user JSON cache, media files with ranges and listings, TLS 1.3 with certificate reload (certsync gone), nginx-format access log (logs page "HTTP")
   - Own HLS VOD packager from the API mapping JSON: native timescales, keyframe cuts on a 1/2/4/10 s ladder, per-clip init in discontinuity mappings, no clip cap; segments of the current hour reuse the plan of the last playlist (no API call per segment)
-  - Fast playback: hls.js forward buffer scales with the rate but is capped at 60 MB (30 MB behind), under the SourceBuffer quota
+  - Fast playback: hls.js forward buffer scales with the rate but is capped at 60 MB (30 MB behind), under the SourceBuffer quota; a stall above 1x with media buffered (the decoder can't keep up, as with 4K at 16x), or any stall from 4x up, switches to keyframes-only segments (`keyframes=1` in `vod/package.rs`, each keyframe stretched to the next) until the rate drops; the auto quality governor measures bandwidth against the bitrate times the playback rate
   - Camera sessions: Frigate connects to `/tmp/frigate-stream/control.sock`; each connection runs a `frigate-stream session` child (crash isolation, ports and children released when it ends)
   - Removed: `build_nginx.sh`, the nginx Dockerfile stage, nginx confs/templates, tempio, certsync
 - **Code health**:

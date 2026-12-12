@@ -630,13 +630,14 @@ export default function DynamicVideoPlayer({
     [governor],
   );
   const onBandwidthSample = useCallback(
-    (estimateBps: number, levelBitrateBps?: number) =>
+    (estimateBps: number, levelBitrateBps?: number, demand?: number) =>
       governor.bandwidthSample(
         estimateBps,
         levelBitrateBps,
         // the merged default route leads with the original stream, so
         // its samples measure original-quality sustainability
         effectiveQuality !== "sub",
+        demand,
       ),
     [governor, effectiveQuality],
   );

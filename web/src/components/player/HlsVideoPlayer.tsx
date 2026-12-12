@@ -31,6 +31,41 @@ const DEFAULT_MAX_BUFFER_SIZE_B = 20 * 1000 * 1000;
 const SCALED_FORWARD_BUFFER_B = 60 * 1000 * 1000;
 const SCALED_BACK_BUFFER_B = 30 * 1000 * 1000;
 
+// Played fast, a high resolution stream can need more frames decoded per
+// second than the browser manages: playback then stalls with plenty
+// buffered and no loading indicator. A stall like that switches to
+// keyframes-only segments (the VOD server's keyframes=1) until the rate
+// drops below the one it happened at. From KEY_FRAMES_ANY_STALL_RATE up
+// any stall during playback does, since keyframes also cut the bytes a
+// connection has to carry at that rate several times over.
+const DECODE_BOUND_AHEAD_S = 2;
+const KEY_FRAMES_ANY_STALL_RATE = 4;
+// a seek decodes from the keyframe before its target, so the stall right
+// after one says nothing about keeping up
+const SEEK_SETTLE_MS = 1000;
+const MEDIA_SEGMENT_URL = /\.m4s(\?|$)/;
+
+// the recording stream a playlist plays (main, sub, or the merged default)
+function playlistStream(playlist: string): string {
+  return playlist.match(/\/vod\/[^/]+\/(main|sub)\/start\//)?.[1] ?? "auto";
+}
+
+function keyFramesOnlyUrl(url: string): string {
+  return `${url}${url.includes("?") ? "&" : "?"}keyframes=1`;
+}
+
+function bufferedAhead(video: HTMLVideoElement): number {
+  const time = video.currentTime;
+
+  for (let i = 0; i < video.buffered.length; i++) {
+    if (video.buffered.start(i) <= time && video.buffered.end(i) >= time) {
+      return video.buffered.end(i) - time;
+    }
+  }
+
+  return 0;
+}
+
 /**
  * Buffer targets for a playback rate. hls.js counts its forward buffer in
  * media seconds, so at 16x the 1x buffer drains in a sixteenth of the wall
@@ -99,7 +134,13 @@ type HlsVideoPlayerProps = {
   onStallStart?: () => void;
   onStallEnd?: () => void;
   onSeekStart?: () => void;
-  onBandwidthSample?: (estimateBps: number, levelBitrateBps?: number) => void;
+  // demand: how many times the level's bitrate playback needs now, from
+  // the playback rate and keyframes-only segments
+  onBandwidthSample?: (
+    estimateBps: number,
+    levelBitrateBps?: number,
+    demand?: number,
+  ) => void;
   onFatalNetworkError?: () => boolean;
   onFatalCodecError?: () => boolean;
   initialBandwidthEstimate?: number;
@@ -232,6 +273,47 @@ export default function HlsVideoPlayer({
     applyBufferConfig();
   }, [bufferLength, applyBufferConfig]);
 
+  // keyframes-only playback, and the rate that needed it
+  const keyFramesOnlyRef = useRef(false);
+  const keyFramesRateRef = useRef(0);
+  const lastSeekRef = useRef(0);
+  // whether the current source has played, so its startup isn't a stall
+  const playedRef = useRef(false);
+  const streamRef = useRef<string>(undefined);
+
+  const setKeyFramesOnly = useCallback(
+    (on: boolean) => {
+      if (keyFramesOnlyRef.current === on) {
+        return;
+      }
+
+      keyFramesOnlyRef.current = on;
+      keyFramesRateRef.current = on ? (videoRef.current?.playbackRate ?? 1) : 0;
+
+      // Everything buffered goes and loads again in the new form, and the
+      // seek in place restarts the decoder: one that already read past
+      // replaced media waits for it forever, or keeps showing one picture
+      // per keyframe at the slower rate
+      const hls = hlsRef.current;
+      const video = videoRef.current;
+      if (hls && video) {
+        const time = video.currentTime;
+        hls.currentLevel = Math.max(0, hls.currentLevel);
+        video.currentTime = time;
+      }
+    },
+    [hlsRef, videoRef],
+  );
+
+  const onRateChange = useCallback(() => {
+    applyBufferConfig();
+
+    const rate = videoRef.current?.playbackRate ?? 1;
+    if (keyFramesOnlyRef.current && rate < keyFramesRateRef.current) {
+      setKeyFramesOnly(false);
+    }
+  }, [applyBufferConfig, setKeyFramesOnly, videoRef]);
+
   const applyVideoDimensions = useCallback(
     (width: number, height: number) => {
       if (setFullResolution) {
@@ -309,6 +391,15 @@ export default function HlsVideoPlayer({
     // bridges the gap while the new source loads
     const currentPlaybackRate = videoRef.current.playbackRate;
     failureReportedRef.current = false;
+    playedRef.current = false;
+
+    // another stream may decode or load in time at full frames
+    const stream = playlistStream(currentSource.playlist);
+    if (streamRef.current !== stream) {
+      streamRef.current = stream;
+      keyFramesOnlyRef.current = false;
+      keyFramesRateRef.current = 0;
+    }
 
     if (!useHlsCompat) {
       nativeRetryRef.current = 0;
@@ -326,6 +417,11 @@ export default function HlsVideoPlayer({
         undefined,
       ),
       startPosition: currentSource.startPosition,
+      xhrSetup: (xhr, url) => {
+        if (keyFramesOnlyRef.current && MEDIA_SEGMENT_URL.test(url)) {
+          xhr.open("GET", keyFramesOnlyUrl(url), true);
+        }
+      },
     };
 
     // every quality switch and chunk change recreates the instance, so
@@ -386,11 +482,21 @@ export default function HlsVideoPlayer({
     });
     // the master playlist carries the bitrate the byte caps need
     hls.on(Hls.Events.MANIFEST_PARSED, applyBufferConfig);
-    hls.on(Hls.Events.FRAG_LOADED, () => {
+    hls.on(Hls.Events.FRAG_LOADED, (_event, data) => {
       // manifests are single-variant, so the bitrate is always level 0
+      const bitrate = hls.levels?.[0]?.bitrate || undefined;
+      const rate = videoRef.current?.playbackRate ?? 1;
+      // keyframes only carry a share of the stream's bytes, measured on
+      // the segment just loaded
+      const { duration } = data.frag;
+      const share =
+        keyFramesOnlyRef.current && bitrate && duration > 0
+          ? Math.min(1, (8 * data.frag.stats.loaded) / duration / bitrate)
+          : 1;
       qualitySignalsRef.current.onBandwidthSample?.(
         hls.bandwidthEstimate,
-        hls.levels?.[0]?.bitrate || undefined,
+        bitrate,
+        rate * share,
       );
     });
     hls.attachMedia(videoRef.current);
@@ -662,8 +768,9 @@ export default function HlsVideoPlayer({
                 );
               }
             }}
-            onRateChange={applyBufferConfig}
+            onRateChange={onRateChange}
             onPlaying={() => {
+              playedRef.current = true;
               qualitySignalsRef.current.onStallEnd?.();
               onPlaying?.();
             }}
@@ -679,6 +786,7 @@ export default function HlsVideoPlayer({
               }
             }}
             onSeeking={() => {
+              lastSeekRef.current = Date.now();
               // iOS ManagedMediaSource gates hls.js fragment loading off
               // while paused and never resumes it on seek, so a seek
               // into unbuffered media would never complete
@@ -686,8 +794,20 @@ export default function HlsVideoPlayer({
               qualitySignalsRef.current.onSeekStart?.();
             }}
             onWaiting={() => {
-              if (videoRef.current?.paused) {
+              const video = videoRef.current;
+              if (!video || video.paused) {
                 return;
+              }
+
+              if (
+                useHlsCompat &&
+                playedRef.current &&
+                video.playbackRate > 1 &&
+                Date.now() - lastSeekRef.current > SEEK_SETTLE_MS &&
+                (video.playbackRate >= KEY_FRAMES_ANY_STALL_RATE ||
+                  bufferedAhead(video) >= DECODE_BOUND_AHEAD_S)
+              ) {
+                setKeyFramesOnly(true);
               }
 
               // the only stall signal under native HLS playback, which
