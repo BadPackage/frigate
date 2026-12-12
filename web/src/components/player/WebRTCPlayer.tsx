@@ -11,6 +11,12 @@ import { webRTCIceServers } from "@/utils/webrtcUtil";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import useSWR from "swr";
 
+// A stall first reconnects in place: the parent's fallback is a lower stream
+// or jsmpeg, which stays for the rest of the visit. Only stalls that keep
+// coming back are reported.
+const STALL_RECONNECTS = 2;
+const STALL_RECONNECT_WINDOW_MS = 60000;
+
 type WebRtcPlayerProps = {
   className?: string;
   camera: string;
@@ -86,6 +92,8 @@ export default function WebRtcPlayer({
   const micPcRef = useRef<RTCPeerConnection | undefined>(undefined);
   const micWsRef = useRef<WebSocket | null>(null);
   const [bufferTimeout, setBufferTimeout] = useState<NodeJS.Timeout>();
+  const [connection, setConnection] = useState(0);
+  const reconnectsRef = useRef<number[]>([]);
   const videoLoadTimeoutRef = useRef<NodeJS.Timeout>(undefined);
 
   const PeerConnection = useCallback(
@@ -237,7 +245,47 @@ export default function WebRtcPlayer({
         pcRef.current = undefined;
       }
     };
-  }, [camera, connect, PeerConnection, pcRef, videoRef, playbackEnabled]);
+  }, [
+    camera,
+    connect,
+    PeerConnection,
+    pcRef,
+    videoRef,
+    playbackEnabled,
+    connection,
+  ]);
+
+  const onStalled = useCallback(() => {
+    const now = Date.now();
+    reconnectsRef.current = reconnectsRef.current.filter(
+      (at) => now - at < STALL_RECONNECT_WINDOW_MS,
+    );
+
+    if (reconnectsRef.current.length < STALL_RECONNECTS) {
+      reconnectsRef.current.push(now);
+      setConnection((n) => n + 1);
+      // the new connection has as long as the first one had to show a
+      // frame; its progress events clear this like any stall timer
+      setBufferTimeout(
+        setTimeout(() => {
+          if (document.visibilityState === "visible") {
+            onStalledRef.current();
+          }
+        }, 5000),
+      );
+      return;
+    }
+
+    handleError(
+      "stalled",
+      "Media playback has stalled after 3 seconds due to insufficient buffering or a network interruption.",
+    );
+  }, [handleError]);
+
+  const onStalledRef = useRef(onStalled);
+  useEffect(() => {
+    onStalledRef.current = onStalled;
+  }, [onStalled]);
 
   // Backchannel connection, alive only while the mic is on.
   useEffect(() => {
@@ -504,10 +552,7 @@ export default function WebRtcPlayer({
                     document.visibilityState === "visible" &&
                     pcRef.current != undefined
                   ) {
-                    handleError(
-                      "stalled",
-                      "Media playback has stalled after 3 seconds due to insufficient buffering or a network interruption.",
-                    );
+                    onStalled();
                   }
                 }, 3000),
               );
