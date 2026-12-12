@@ -1,9 +1,3 @@
-//! Model downloads for live transcription, into Frigate's model cache.
-//!
-//! A file is written under a temporary name and renamed into place, so a
-//! download cut short never leaves a file that looks complete. Files with a
-//! digest are checked against it.
-
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -13,12 +7,9 @@ use sha2::{Digest, Sha256};
 
 use crate::info;
 
-/// Model files are tens of megabytes; this only bounds a stalled transfer.
 const READ_TIMEOUT: Duration = Duration::from_secs(60);
-/// The largest file any backend downloads, with room to spare.
 const MAX_SIZE: u64 = 1 << 30;
 
-/// Hugging Face, or the mirror Frigate's HF_ENDPOINT names.
 pub fn hf_endpoint() -> String {
     std::env::var("HF_ENDPOINT")
         .ok()
@@ -28,7 +19,6 @@ pub fn hf_endpoint() -> String {
         .to_string()
 }
 
-/// A file to fetch: where it goes and where it comes from.
 pub struct Remote<'a> {
     pub path: PathBuf,
     pub url: String,
@@ -36,7 +26,6 @@ pub struct Remote<'a> {
     pub sha256: Option<&'a str>,
 }
 
-/// Downloads every missing file.
 pub fn ensure(files: &[Remote<'_>]) -> Result<(), String> {
     for file in files {
         if file.path.is_file() {

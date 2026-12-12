@@ -1,5 +1,3 @@
-"""Tests for the restream bitrate endpoint."""
-
 from unittest.mock import patch
 
 from frigate.test.http_api.base_http_test import AuthTestClient, BaseTestHttp

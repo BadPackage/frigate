@@ -20,7 +20,6 @@ const MAX_DRIFT_MS: i64 = 80;
 pub struct AudioConversion {
     decoder: AudioDecoder,
     encoder: AudioEncoder,
-    /// The converted track.
     pub track: Track,
     source_rate: u32,
     /// Offset from the encoder's sample-counted clock to the output PTS clock.
@@ -202,7 +201,6 @@ mod tests {
 
     #[test]
     fn aac_is_reencoded() {
-        // AAC from a camera, made here by encoding G.711
         let mut camera = AudioConversion::new(&pcma(), Codec::Aac).unwrap();
         let mut aac = Vec::new();
         for i in 0..80 {
@@ -237,7 +235,6 @@ mod tests {
         // AAC LC (2) at 8 kHz (index 11), mono
         assert_eq!(&extra[..2], &[0x15, 0x88]);
 
-        // 800 ms of silence from a source that started at 8 s
         let mut frames = Vec::new();
         for i in 0..40 {
             frames.extend(conversion.convert(64000 + i * 160, &[0xd5; 160]).unwrap());
@@ -352,7 +349,6 @@ mod tests {
             );
         }
 
-        // Simulate 2.0 s (16000 ticks at 8 kHz) of dropped/undecodable packets
         let drop_ticks = 16_000i64;
         for i in 40..80i64 {
             base_pts.extend(

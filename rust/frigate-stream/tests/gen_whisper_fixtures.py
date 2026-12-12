@@ -29,7 +29,6 @@ import wave
 
 import numpy as np
 
-# LibriSpeech utterances from a sherpa-onnx model repo, at a fixed revision
 WAV_REPO = "csukuangfj/sherpa-onnx-whisper-tiny"
 WAV_REVISION = "65176e2deb88badc814a94058666cadccc29b61c"
 WAVS = {
@@ -51,7 +50,6 @@ LAYOUT = [
 CHUNK_SAMPLES = 15600
 SAMPLE_RATE = 16000
 
-# strings the prompt tokenizer has to split like Hugging Face's
 TOKENIZER_SAMPLES = [
     "",
     " hello world",
@@ -115,8 +113,6 @@ def load_whisper_online(root: str):
 
 
 class LiveWhisper:
-    """The `large` branches of AudioTranscriptionRealTimeProcessor."""
-
     def __init__(self, whisper_online, language: str, model_dir: str):
         self.asr = whisper_online.FasterWhisperASR(
             modelsize="tiny", device="cpu", lan=language, model_dir=model_dir
@@ -178,7 +174,6 @@ def run(whisper_online, audio: np.ndarray, language: str, model_dir: str) -> dic
             utterances.append(f"{last} {tail}".strip())
             last = ""
 
-    # the end of the audio closes the last utterance like an endpoint would
     tail = live.reset()
     events.append({"final": tail})
     utterances.append(f"{last} {tail}".strip())
@@ -212,14 +207,12 @@ def tokenizer_reference(model_dir: str) -> dict:
 def mel_reference() -> dict:
     from faster_whisper.feature_extractor import FeatureExtractor
 
-    # a chirp with some noise, 0.3 s, as int16 like the camera's audio
     rng = np.random.default_rng(7)
     t = np.arange(int(0.3 * SAMPLE_RATE)) / SAMPLE_RATE
     signal = 0.3 * np.sin(2 * np.pi * (200 + 3000 * t) * t) + 0.01 * rng.standard_normal(
         t.size
     )
     pcm = np.round(signal * 32767).astype(np.int16)
-    # what the batched pipeline encodes: features minus the last frame
     features = FeatureExtractor()(pcm.astype(np.float32) / 32768.0)[..., :-1]
 
     return {

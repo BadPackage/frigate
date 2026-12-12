@@ -30,7 +30,6 @@ use crate::{debug, error, warning};
 
 pub const SAMPLE_RATE: u32 = 16000;
 
-/// Topics of the main process's dispatcher (frigate.const).
 const UPDATE_AUDIO_ACTIVITY: &str = "update_audio_activity";
 const EXPIRE_AUDIO_ACTIVITY: &str = "expire_audio_activity";
 const DETECTION_TOPIC: &str = "detection/audio";
@@ -39,8 +38,6 @@ const DETECTION_TOPIC: &str = "detection/audio";
 /// Python detector's read timeout had it.
 const OFFLINE_AFTER: Duration = Duration::from_millis(5 * 975);
 
-/// What every camera's audio detection shares: the way to the main process,
-/// the classifier, the model's labels and live transcription.
 pub struct AudioDetector {
     ipc: Arc<Ipc>,
     models: Models,
@@ -78,15 +75,12 @@ impl AudioDetector {
         }
     }
 
-    /// Ends the camera's audio events and reports its audio disabled, for a
-    /// camera that was turned off.
     pub fn camera_disabled(&self, camera: &str) {
         self.ipc
             .request(format!("{camera}/status/audio"), json!("disabled"));
         self.expire(camera);
     }
 
-    /// Ends the camera's audio events.
     pub fn expire(&self, camera: &str) {
         self.ipc.request(EXPIRE_AUDIO_ACTIVITY, json!(camera));
     }
@@ -94,9 +88,7 @@ impl AudioDetector {
 
 pub struct AudioOutput {
     pub camera: String,
-    /// The camera's audio detection settings, which change while it runs.
     pub settings: Arc<Mutex<Option<AudioConfig>>>,
-    /// The camera's live transcription flag, which changes while it runs.
     pub transcribe: Arc<AtomicBool>,
     pub detector: Arc<AudioDetector>,
 }
@@ -209,17 +201,14 @@ impl AudioOutput {
     }
 }
 
-/// Audio detection on one camera while it is on.
 struct Detection {
     camera: String,
     chunk: Vec<i16>,
     status: Option<&'static str>,
     last_audio: Instant,
-    /// The labelmap overrides `labels` was merged with.
     labelmap: Option<BTreeMap<usize, String>>,
     labels: Vec<String>,
     model: Option<(usize, Arc<Mutex<Model>>)>,
-    /// Set once a failure is logged, so it isn't logged every chunk.
     failed: bool,
 }
 

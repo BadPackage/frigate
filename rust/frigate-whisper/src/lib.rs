@@ -1,6 +1,3 @@
-//! Shared Whisper ONNX transcription, Silero VAD, WAV decoding, model download,
-//! and streaming hypothesis policy for Frigate.
-
 pub mod asr;
 pub mod download;
 pub mod mel;
@@ -27,7 +24,6 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Builds a session on ONNX Runtime's own CPU provider with `threads` threads.
 pub fn cpu_session(
     env: &Environment,
     path: &Path,

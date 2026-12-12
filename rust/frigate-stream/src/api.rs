@@ -29,7 +29,6 @@ use crate::source::masked;
 use crate::webrtc::WebRtc;
 use crate::{debug, info};
 
-/// How long a viewer waits for a stream's source to connect.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 
 #[derive(Clone)]
@@ -127,7 +126,6 @@ async fn streams(State(api): State<Api>, Query(query): Query<Src>) -> Response {
     .into_response()
 }
 
-/// The `src` values of a query, which go2rtc allows more than one of.
 fn query_values(query: &str, key: &str) -> Vec<String> {
     url::form_urlencoded::parse(query.as_bytes())
         .filter(|(k, _)| k == key)
@@ -199,7 +197,6 @@ async fn serve_websocket(
     mut socket: WebSocket,
     viewer_host: Option<String>,
 ) -> Result<(), String> {
-    // the first message says what the viewer wants
     let request: Value = loop {
         match socket.recv().await {
             Some(Ok(Message::Text(t))) => {
@@ -267,7 +264,6 @@ async fn serve_mse(stream: Arc<Stream>, mut socket: WebSocket, codecs: &str) -> 
         tokio::select! {
             message = socket.recv() => match message {
                 Some(Ok(Message::Close(_))) | None | Some(Err(_)) => return Ok(()),
-                // the player's other requests don't apply to an MSE stream
                 Some(Ok(_)) => {}
             },
             frame = sub.recv() => {

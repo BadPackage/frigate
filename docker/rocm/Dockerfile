@@ -8,8 +8,6 @@ ARG HSA_OVERRIDE
 #######################################################################
 FROM deps AS deps-prelim
 
-# Debian 13's Mesa is recent enough for current AMD GPUs, so deps already has
-# the VA-API and Vulkan drivers
 RUN apt-get update && \
     apt-get install -qq -y libnuma1 libstdc++-14-dev && \
     rm -rf /var/lib/apt/lists/*
@@ -24,9 +22,7 @@ ARG ORT_MIGRAPHX_EP_WHEEL="https://stable.repo.amd.com/rocm/onnxruntime/whl-next
 
 # ROCm installs from AMD's wheels ahead of Frigate's code so code changes
 # reuse this layer, and is pruned in the same layer so the removed files never
-# reach the image. Native ONNX Runtime and the MIGraphX EP plugin are unpacked
-# directly into /usr/local/lib/onnxruntime instead of installing Python wheels.
-# /opt/rocm links to the runtime for rocminfo and HIP headers.
+# reach the image. /opt/rocm links to the runtime for rocminfo and HIP headers.
 COPY docker/rocm/requirements-wheels-rocm.txt /requirements.txt
 RUN --mount=type=bind,source=docker/rocm/prune_rocm.sh,target=/deps/prune_rocm.sh \
     pip3 install --no-cache-dir -r /requirements.txt \

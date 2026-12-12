@@ -186,7 +186,6 @@ fn run() -> Result<(), String> {
     Ok(())
 }
 
-/// The detector config `bench` runs, from its key=value arguments.
 fn bench_config(overrides: &[String]) -> Result<Config, String> {
     let custom = overrides.iter().any(|arg| arg.starts_with("path="));
 

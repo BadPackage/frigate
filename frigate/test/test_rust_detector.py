@@ -1,12 +1,3 @@
-"""Run frigate-detector under its supervisor and have it track a camera.
-
-Needs the detector binary, built with `cargo build --release` in rust/ or named
-by FRIGATE_DETECTOR, and an ONNX Runtime library (ORT_DYLIB_PATH or the
-onnxruntime package's).
-Frames go through files in a temporary directory, standing in for /dev/shm,
-and are announced on a socket as the stream server announces them.
-"""
-
 import os
 import queue
 import signal
@@ -30,8 +21,6 @@ from frigate.video.detect import tracker_settings
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SIZE = 32
-
-# the camera's detect size
 WIDTH = 64
 HEIGHT = 48
 
@@ -47,8 +36,6 @@ def _find_binary() -> str | None:
 
 
 def _field(number: int, payload: bytes | int | str) -> bytes:
-    """One protobuf field, as a varint or a length delimited value."""
-
     def varint(value: int) -> bytes:
         out = b""
 
@@ -104,9 +91,6 @@ ONNXRUNTIME = base.onnxruntime_library()
 
 
 class FrameServer(threading.Thread):
-    """Announces slot 0 of a camera every 20 ms, as the stream server does,
-    to whichever detector connects."""
-
     def __init__(self, path: str) -> None:
         super().__init__(daemon=True)
         self.listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -169,7 +153,6 @@ class TestRustDetector(unittest.TestCase):
             model_type="yolox",
         )
 
-        # the camera's frame slot, which the tracker maps by name
         with open(os.path.join(self.tmp.name, "front_frame0"), "wb") as f:
             f.write(bytes([7]) * (WIDTH * HEIGHT * 3 // 2))
 
@@ -219,7 +202,6 @@ class TestRustDetector(unittest.TestCase):
         )
         settings = tracker_settings(config.cameras["front"], self.model)
         settings["min_initialized"] = 1
-        # a learned size in one cell, so the first frame scans a region there
         grid = create_empty_regions_grid()
         grid[1][1] = {"sizes": [0.5], "x": 1, "y": 1, "mean": 0.5, "std_dev": 0.1}
         return {
@@ -262,7 +244,6 @@ class TestRustDetector(unittest.TestCase):
         camera, frame_name, frame_time, _, _, regions = results[0]
         self.assertEqual((camera, frame_name), ("front", "front_frame0"))
         self.assertGreater(frame_time, 1700000000.0)
-        # the startup scan looked where the grid learned objects are
         self.assertTrue(regions)
 
         objects = [o for item in results for o in item[3].values()]
@@ -281,7 +262,6 @@ class TestRustDetector(unittest.TestCase):
         self.assertGreater(front["process_fps"], 0)
         self.assertGreater(front["detection_frame"], 1700000000.0)
 
-        # a restarted detector gets the camera again and carries on
         first_pid = detector.pid
         os.kill(first_pid, signal.SIGKILL)
         self._results_until(lambda r: detector.pid != first_pid and len(r) > 3)
@@ -289,7 +269,6 @@ class TestRustDetector(unittest.TestCase):
         self.assertTrue(detector.is_alive())
         self.assertTrue(self._results_until(lambda r: len(r) > 3, timeout=10))
 
-        # an untracked camera stops taking frames
         detector.untrack_camera("front")
         time.sleep(1)
 

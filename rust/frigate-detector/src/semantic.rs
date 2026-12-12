@@ -1,6 +1,3 @@
-//! Native Rust semantic search preprocessing, tokenization, and execution
-//! for Jina CLIP v1 and v2 ONNX models.
-
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
@@ -12,16 +9,10 @@ use tokenizers::{PaddingParams, PaddingStrategy, Tokenizer};
 
 use crate::enrichment::{ModelRunner, NativeInput, NativeOutput, TensorSpec};
 
-/// Target embedding dimensionality stored in Frigate's sqlite-vec tables.
 pub const SEMANTIC_EMBEDDING_DIM: usize = 768;
-
-/// Fixed vision resolution expected by Jina CLIP v2.
 pub const JINA_V2_IMAGE_SIZE: u32 = 512;
-
-/// Dummy sequence length sent alongside Jina CLIP v2 vision batches.
 pub const JINA_V2_DUMMY_SEQ_LEN: usize = 16;
 
-/// Semantic search ONNX model variant hosted by [`SemanticEngine`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SemanticKind {
@@ -31,8 +22,6 @@ pub enum SemanticKind {
 }
 
 impl SemanticKind {
-    /// Model type passed to ONNX Runtime session builder for optimization and
-    /// execution provider selection.
     pub fn model_type(self) -> &'static str {
         match self {
             Self::JinaV1Text | Self::JinaV1Vision => "jina_v1",
@@ -41,7 +30,6 @@ impl SemanticKind {
     }
 }
 
-/// Metadata returned by `semantic_load`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SemanticLoadResult {
     pub model_id: u64,
@@ -52,7 +40,6 @@ fn default_resize_mode() -> String {
     "shortest".to_string()
 }
 
-/// Parsed Jina CLIP v1 `preprocessor_config.json`.
 #[derive(Clone, Debug, Deserialize)]
 pub struct PreprocessorConfig {
     #[serde(default = "default_resize_mode")]
@@ -64,7 +51,6 @@ pub struct PreprocessorConfig {
 }
 
 impl PreprocessorConfig {
-    /// Load and validate a `preprocessor_config.json` from disk.
     pub fn from_file(path: &Path) -> Result<Self, String> {
         let raw = std::fs::read_to_string(path)
             .map_err(|e| format!("failed to read preprocessor config {}: {e}", path.display()))?;
@@ -78,7 +64,6 @@ impl PreprocessorConfig {
         Ok(config)
     }
 
-    /// Validate config fields and resolve the resize filter.
     pub fn validate(&self) -> Result<FilterType, String> {
         if self.resize_mode != "shortest" {
             return Err(format!("unsupported resize_mode {:?}", self.resize_mode));
@@ -137,7 +122,6 @@ pub fn load_tokenizer(path: &Path, pad_to_longest: bool) -> Result<Tokenizer, St
     Ok(tokenizer)
 }
 
-/// Composite an image with an alpha channel onto opaque white `(255, 255, 255)`.
 fn composite_alpha_on_white(img: &DynamicImage) -> RgbImage {
     let rgba = img.to_rgba8();
     let (w, h) = rgba.dimensions();
@@ -361,8 +345,6 @@ struct SemanticEntry {
     state: SemanticState,
 }
 
-/// Manages loaded semantic search models (tokenizers, image preprocessors,
-/// and inference execution) on top of the shared ONNX [`ModelRunner`].
 pub struct SemanticEngine {
     runner: Arc<dyn ModelRunner>,
     entries: RwLock<HashMap<u64, Arc<SemanticEntry>>>,
@@ -376,7 +358,6 @@ impl SemanticEngine {
         }
     }
 
-    /// Load or reuse a semantic model session and its tokenizer/preprocessor.
     pub fn load(
         &self,
         kind: SemanticKind,
@@ -389,7 +370,6 @@ impl SemanticEngine {
             .runner
             .load_model(model_path, device, kind.model_type().to_string())?;
 
-        // Fast path: reuse already-initialized tokenizer/preprocessor for this model_id.
         {
             let entries = self.entries.read().unwrap_or_else(|p| p.into_inner());
             if let Some(entry) = entries.get(&loaded.model_id)
@@ -441,7 +421,6 @@ impl SemanticEngine {
         })
     }
 
-    /// Remove metadata associated with an unloaded model ID.
     pub fn remove(&self, model_id: u64) {
         let mut entries = self.entries.write().unwrap_or_else(|p| p.into_inner());
         entries.remove(&model_id);
@@ -455,7 +434,6 @@ impl SemanticEngine {
             .ok_or_else(|| format!("unknown semantic model_id {model_id}"))
     }
 
-    /// Tokenize and embed a batch of text strings.
     pub fn embed_text(
         &self,
         model_id: u64,
@@ -574,7 +552,6 @@ impl SemanticEngine {
         }
     }
 
-    /// Decode, preprocess, and embed a batch of encoded images (JPEG/PNG/WebP).
     pub fn embed_images(
         &self,
         model_id: u64,
@@ -801,7 +778,6 @@ mod tests {
     fn jina_v1_preprocess_shapes_normalization_center_crop_and_alpha() {
         let cfg = jina_v1_config();
 
-        // Various aspect ratios produce exact [3, 224, 224].
         for (w, h) in [(640, 480), (480, 640), (224, 224), (100, 50), (3, 900)] {
             let img = RgbImage::from_pixel(w, h, Rgb([10, 20, 30]));
             let bytes = encode_rgb_png(&img);
@@ -809,7 +785,6 @@ mod tests {
             assert_eq!(tensor.len(), 3 * 224 * 224, "size ({w}, {h})");
         }
 
-        // Exact mean/std normalization on solid red.
         let red = RgbImage::from_pixel(300, 200, Rgb([255, 0, 0]));
         let tensor = preprocess_jina_v1_image(&encode_rgb_png(&red), &cfg).unwrap();
         let exp = expected_v1_pixel([255, 0, 0]);
@@ -823,7 +798,6 @@ mod tests {
             );
         }
 
-        // Center crop on 448x224 split black/white keeps middle 224 columns.
         let mut split = RgbImage::from_pixel(448, 224, Rgb([0, 0, 0]));
         for y in 0..224 {
             for x in 224..448 {
@@ -838,7 +812,6 @@ mod tests {
             assert!((tensor[c * plane + 223] - exp_white[c]).abs() < 1e-5);
         }
 
-        // Fully transparent RGBA pixels become opaque white.
         let transparent = RgbaImage::from_pixel(224, 224, Rgba([0, 0, 0, 0]));
         let tensor = preprocess_jina_v1_image(&encode_rgba_png(&transparent), &cfg).unwrap();
         for c in 0..3 {
@@ -846,7 +819,6 @@ mod tests {
             assert!((val - exp_white[c]).abs() < 1e-5);
         }
 
-        // Unsupported resize_mode is rejected.
         let mut bad_cfg = cfg.clone();
         bad_cfg.resize_mode = "longest".to_string();
         assert!(preprocess_jina_v1_image(&encode_rgb_png(&red), &bad_cfg).is_err());
@@ -854,13 +826,11 @@ mod tests {
 
     #[test]
     fn jina_v2_preprocess_stretches_to_512_and_keeps_raw_rgb() {
-        // Transparent black RGBA should stay 0.0 (no white compositing for Jina v2).
         let transparent = RgbaImage::from_pixel(100, 50, Rgba([0, 0, 0, 0]));
         let tensor = preprocess_jina_v2_image(&encode_rgba_png(&transparent)).unwrap();
         assert_eq!(tensor.len(), 3 * 512 * 512);
         assert!(tensor.iter().all(|&v| v == 0.0));
 
-        // Solid color scales to px / 255.0 in NCHW.
         let solid = RgbImage::from_pixel(64, 128, Rgb([51, 102, 204]));
         let tensor = preprocess_jina_v2_image(&encode_rgb_png(&solid)).unwrap();
         let plane = 512 * 512;
@@ -883,7 +853,6 @@ mod tests {
         assert_eq!(sliced[768], 0.0);
         assert_eq!(sliced[768 + 767], -767.0 * 0.001);
 
-        // Already <= 768 is returned unchanged.
         let (shape_small, unchanged) = truncate_embeddings(&[1.0, 2.0, 3.0], &[1, 3], 768).unwrap();
         assert_eq!(shape_small, vec![1, 3]);
         assert_eq!(unchanged, vec![1.0, 2.0, 3.0]);
@@ -1025,7 +994,6 @@ mod tests {
         )
         .unwrap();
 
-        // Only input_ids and attention_mask are in the model (no token_type_ids).
         let runner = Arc::new(StubSemanticRunner::new(vec!["input_ids", "attention_mask"]));
         let engine = SemanticEngine::new(runner.clone());
 
@@ -1048,10 +1016,8 @@ mod tests {
             assert_eq!(calls[0].1, vec!["input_ids", "attention_mask"]);
             assert_eq!(calls[0].2, vec![vec![2, 5], vec![2, 5]]);
         }
-        // Vision op rejected on text model.
         assert!(engine.embed_images(v1_text.model_id, &[1], &[0]).is_err());
 
-        // Jina v1 vision.
         let v1_vis = engine
             .load(
                 SemanticKind::JinaV1Vision,
@@ -1067,14 +1033,12 @@ mod tests {
             .unwrap();
         assert_eq!(specs[0].shape, vec![1, 768]);
         assert_eq!(payload.len(), 768 * 4);
-        // Text op rejected on vision model.
         assert!(
             engine
                 .embed_text(v1_vis.model_id, vec!["a".to_string()])
                 .is_err()
         );
 
-        // Jina v2 text runs 1-by-1 with unpadded lengths and slices outputs[2] to 768.
         let v2 = engine
             .load(
                 SemanticKind::JinaV2,
@@ -1094,7 +1058,6 @@ mod tests {
         assert!((first_val - 1.0).abs() < 1e-6);
         assert!((last_val - 1.767).abs() < 1e-5);
 
-        // Jina v2 vision sends (B, 16) dummy input_ids and slices outputs[3] to 768.
         let mut two_pngs = png.clone();
         two_pngs.extend_from_slice(&png);
         let (specs, payload) = engine

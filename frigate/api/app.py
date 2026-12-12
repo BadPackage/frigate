@@ -1355,7 +1355,6 @@ async def logs(
     """
 
     def service_lines(contents: str) -> str:
-        """Keep only the requested service's lines of a shared log."""
         if service not in ("stream", "go2rtc"):
             return contents
 

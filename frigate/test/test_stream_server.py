@@ -1,5 +1,3 @@
-"""Tests for the stream server config."""
-
 import json
 import os
 import socket
@@ -45,7 +43,6 @@ class TestStreamServerConfig(unittest.TestCase):
         assert restream_name("rtsp://user:pass@127.0.0.1:8554/front", streams) == (
             "front"
         )
-        # a stream the server doesn't have, or another host, is read directly
         assert restream_name("rtsp://127.0.0.1:8554/back", streams) is None
         assert restream_name("rtsp://10.0.0.2:8554/front", streams) is None
 
@@ -85,7 +82,6 @@ class TestStreamServerConfig(unittest.TestCase):
         assert camera["detect"]["width"] == 640
         assert camera["detect"]["slots"] == 20
         assert camera["record"]["enabled"] is True
-        # the default record preset converts audio to AAC
         assert camera["record"]["main"]["audio"] == "aac"
         assert "sub" not in camera["record"]
 
@@ -164,9 +160,7 @@ class TestAudioDetectionConfig(unittest.TestCase):
             "enabled": True,
             "min_volume": 200,
             "listen": ["bark", "dogs"],
-            # listened labels without a filter get the default threshold
             "thresholds": {"bark": 0.6, "dogs": 0.8},
-            # JSON object keys, which the server reads back as indices
             "labelmap": {"69": "dogs", "70": "dogs"},
             "threads": 3,
         }
@@ -391,9 +385,6 @@ if __name__ == "__main__":
 
 
 class FakeControlSocket:
-    """frigate-stream's control socket: each connection is a session that
-    logs a line, writes its stats, and ends when its commands end."""
-
     def __init__(self, directory: str, stats_path: str) -> None:
         self.path = os.path.join(directory, "control.sock")
         self.stats_path = stats_path
@@ -480,7 +471,6 @@ class TestSessionSupervision(unittest.TestCase):
         self.assertTrue(self.socket.ended.is_set())
         self.assertIn("INFO:frigate.stream:session up", logs.output)
         self.assertIn("INFO:frigate.stream:Stopping", logs.output)
-        # the stats of an ended session are not this session's
         self.assertEqual(server.stats(), {})
 
     def test_stats_of_another_session_are_ignored(self):

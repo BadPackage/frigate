@@ -18,7 +18,6 @@ pub enum Kind {
 pub struct Sample {
     pub dts: u64,
     pub duration: u32,
-    /// Composition offset (pts - dts)
     pub cts: i32,
     pub size: u32,
     pub offset: u64,
@@ -29,7 +28,6 @@ pub struct Sample {
 pub struct Track {
     pub kind: Kind,
     pub timescale: u32,
-    /// The first sample entry of the stsd, as stored
     pub entry: Vec<u8>,
     pub samples: Vec<Sample>,
 }
@@ -54,7 +52,6 @@ impl Movie {
         Self::parse(&moov)
     }
 
-    /// Parses the body of a moov box.
     pub fn parse(moov: &[u8]) -> io::Result<Self> {
         let mut movie = Movie::default();
 
@@ -84,7 +81,6 @@ fn bad(what: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, what.to_string())
 }
 
-/// Reads the moov body of a file, wherever it sits.
 fn find_moov(file: &mut File) -> io::Result<Vec<u8>> {
     let len = file.metadata()?.len();
     let mut pos = 0u64;
@@ -111,7 +107,6 @@ fn find_moov(file: &mut File) -> io::Result<Vec<u8>> {
         if &header[4..8] == b"moov" {
             let body_len = usize::try_from(size - header_len).map_err(|_| bad("moov too big"))?;
 
-            // recordings are minutes long; a moov this size is not one
             if body_len > 64 << 20 {
                 return Err(bad("moov too big"));
             }
@@ -127,7 +122,6 @@ fn find_moov(file: &mut File) -> io::Result<Vec<u8>> {
     Err(bad("no moov"))
 }
 
-/// Iterates the child boxes of a box body as (type, body).
 struct Boxes<'a>(&'a [u8]);
 
 impl<'a> Iterator for Boxes<'a> {
@@ -180,7 +174,6 @@ fn be64(data: &[u8], at: usize) -> io::Result<u64> {
         .ok_or_else(|| bad("short box"))
 }
 
-/// The entries of a full box table: entry count at byte 4, entries after it.
 fn table(body: &[u8], entry_size: usize) -> io::Result<(usize, &[u8])> {
     let count = be32(body, 4)? as usize;
     let entries = body
@@ -231,7 +224,6 @@ fn parse_trak(trak: &[u8]) -> io::Result<Option<Track>> {
 }
 
 fn parse_samples(stbl: &[u8]) -> io::Result<Vec<Sample>> {
-    // sizes
     let stsz = child(stbl, b"stsz").ok_or_else(|| bad("no stsz"))?;
     let uniform = be32(stsz, 4)?;
     let count = be32(stsz, 8)? as usize;
@@ -253,7 +245,6 @@ fn parse_samples(stbl: &[u8]) -> io::Result<Vec<Sample>> {
         });
     }
 
-    // decode times
     let stts = child(stbl, b"stts").ok_or_else(|| bad("no stts"))?;
     let (entries, data) = table(stts, 8)?;
     let mut i = 0;
@@ -302,7 +293,6 @@ fn parse_samples(stbl: &[u8]) -> io::Result<Vec<Sample>> {
         }
     }
 
-    // chunk offsets, and which samples each chunk holds
     let chunks: Vec<u64> = if let Some(stco) = child(stbl, b"stco") {
         let (entries, data) = table(stco, 4)?;
         (0..entries)
@@ -352,12 +342,10 @@ fn parse_samples(stbl: &[u8]) -> io::Result<Vec<Sample>> {
 }
 
 impl Track {
-    /// The sample entry's four character code, e.g. avc1 or mp4a.
     pub fn fourcc(&self) -> &str {
         std::str::from_utf8(&self.entry[4..8]).unwrap_or("????")
     }
 
-    /// Width and height of a visual sample entry.
     pub fn dimensions(&self) -> Option<(u16, u16)> {
         let e = &self.entry;
         let w = u16::from_be_bytes(e.get(32..34)?.try_into().ok()?);
@@ -365,7 +353,6 @@ impl Track {
         Some((w, h))
     }
 
-    /// The child boxes of the sample entry (avcC, esds, ...).
     fn entry_children(&self) -> &[u8] {
         let skip = match self.kind {
             Kind::Video => 86,
@@ -408,7 +395,6 @@ impl Track {
         }
     }
 
-    /// The shortest sample duration among the first ones, for the frame rate.
     pub fn frame_rate(&self) -> Option<f64> {
         let min = self
             .samples
@@ -420,7 +406,6 @@ impl Track {
         Some(self.timescale as f64 / min as f64)
     }
 
-    /// Average bits per second over the whole track.
     pub fn bitrate(&self) -> u64 {
         let duration: u64 = self.samples.iter().map(|s| s.duration as u64).sum();
         let bytes: u64 = self.samples.iter().map(|s| s.size as u64).sum();
@@ -453,7 +438,6 @@ fn hevc_codec(fourcc: &str, c: &[u8]) -> String {
     out
 }
 
-/// The AAC audio object type from an esds box's DecoderSpecificInfo.
 fn aac_object_type(esds: &[u8]) -> Option<u32> {
     // descriptor: tag, length in up to four 7-bit bytes, body
     fn descriptor(data: &[u8]) -> Option<(u8, &[u8], &[u8])> {
@@ -516,7 +500,6 @@ mod tests {
 
     #[test]
     fn hevc_codec_strings_follow_annex_e() {
-        // Main profile, main tier, level 3.1, progressive source flag only
         let mut c = vec![1, 0x01, 0x60, 0, 0, 0, 0x90, 0, 0, 0, 0, 0, 93];
         c.resize(23, 0);
         assert_eq!(hevc_codec("hvc1", &c), "hvc1.1.6.L93.90");

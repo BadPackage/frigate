@@ -20,9 +20,7 @@ use serde_json::Value;
 use crate::config::IpcConfig;
 use crate::{debug, warning};
 
-/// About ten seconds of every camera's audio messages.
 const QUEUE: usize = 1024;
-/// How long a request may wait for the main process before it's given up.
 const TIMEOUT: Duration = Duration::from_secs(5);
 
 enum Message {
@@ -36,7 +34,6 @@ pub struct Ipc {
 }
 
 impl Ipc {
-    /// Starts the thread that connects to the sockets and sends.
     pub fn start(config: &IpcConfig) -> Self {
         let (queue, messages) = sync_channel(QUEUE);
         let config = config.clone();
@@ -54,12 +51,10 @@ impl Ipc {
         }
     }
 
-    /// Sends `[topic, payload]` to the main process's dispatcher.
     pub fn request(&self, topic: impl Into<String>, payload: Value) {
         self.send(Message::Request(topic.into(), payload));
     }
 
-    /// Publishes `payload` on a detection proxy topic.
     pub fn publish(&self, topic: impl Into<String>, payload: Value) {
         self.send(Message::Publish(topic.into(), payload));
     }

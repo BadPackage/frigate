@@ -36,7 +36,6 @@ use cache::ApiCache;
 use files::{Listing, Media, WebUi};
 use upstream::Upstream;
 
-/// The largest VOD mapping accepted from the API.
 const MAX_MAPPING: usize = 16 << 20;
 const HSTS: &str = "max-age=63072000";
 
@@ -71,18 +70,14 @@ fn default_stream() -> String {
 /// What `get_http_settings.py` prints, from Frigate's config file.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Settings {
-    /// Addresses of the internal listener, e.g. "0.0.0.0:5000", "[::]:5000"
     pub internal: Vec<String>,
     pub internal_port: u16,
     pub external: Vec<String>,
     pub external_port: u16,
-    /// The certificate folder, when the external listener uses TLS
     #[serde(default)]
     pub tls: Option<PathBuf>,
-    /// FRIGATE_BASE_PATH: the UI is also served under this prefix
     #[serde(default)]
     pub base_path: String,
-    /// Header names of the config's proxy.header_map, passed to `/auth`
     #[serde(default)]
     pub trusted_headers: Vec<String>,
     #[serde(default = "default_web_root")]
@@ -101,7 +96,6 @@ pub struct Settings {
     pub stream: String,
 }
 
-/// The connection a request came in on.
 #[derive(Debug, Clone, Copy)]
 struct Conn {
     remote: SocketAddr,
@@ -109,22 +103,15 @@ struct Conn {
     tls: bool,
 }
 
-/// What the request handlers know about a request.
 #[derive(Debug, Clone)]
 pub struct Ctx {
     pub remote: SocketAddr,
-    /// The port `/auth` is told the request came in on
     pub server_port: u16,
     pub scheme: &'static str,
-    /// Host without the port, for the backends
     pub host: String,
-    /// The Host header as sent
     pub host_header: String,
-    /// X-Forwarded-Host, or the Host header
     pub forwarded_host: String,
-    /// Path and query as sent
     pub request_uri: String,
-    /// Where the UI is mounted, without the trailing slash ("" at the root)
     pub ingress_path: String,
 }
 
@@ -151,7 +138,6 @@ pub struct Server {
     ui: WebUi,
 }
 
-/// What a route answered, and whether it goes to the access log.
 struct Routed {
     response: Response<Body>,
     log: bool,
@@ -468,8 +454,6 @@ impl Server {
         }
     }
 
-    /// The live stream endpoints of the stream server, whose camera
-    /// permissions `/auth` checks.
     async fn stream_proxy(
         &self,
         request: Request<Incoming>,
@@ -512,7 +496,6 @@ impl Server {
             .iter()
             .any(|e| lower.ends_with(e));
 
-        // the ways in, without a session yet
         if !image
             && (path.starts_with("/api/login")
                 || path.starts_with("/api/logout")
@@ -582,7 +565,6 @@ impl Server {
         }
     }
 
-    /// A playlist file of `/vod/<mapping>/<file>`.
     async fn vod(
         &self,
         request: &Request<Incoming>,
@@ -678,7 +660,6 @@ impl Server {
     }
 }
 
-/// The part of the access log line known before the answer.
 fn access_line_start<B>(request: &Request<B>, ctx: &Ctx) -> String {
     let header = |name: header::HeaderName| {
         request
@@ -758,7 +739,6 @@ fn local_time(time: SystemTime) -> String {
     )
 }
 
-/// Listening sockets for an address; a hostname may stand for several.
 async fn bind(address: &str) -> Result<Vec<TcpListener>, String> {
     let addresses: Vec<SocketAddr> = tokio::net::lookup_host(address)
         .await
@@ -856,7 +836,6 @@ async fn accept_loop(
     }
 }
 
-/// Where the listeners ended up.
 #[derive(Debug, Clone)]
 pub struct Bound {
     pub internal: Vec<SocketAddr>,
@@ -921,7 +900,6 @@ mod tests {
     fn nginx_time_format() {
         let t = SystemTime::UNIX_EPOCH + Duration::from_secs(1_796_983_200);
         let text = local_time(t);
-        // the date and offset follow the local zone
         assert_eq!(text.len(), "11/Dec/2026:10:00:00 +0000".len(), "{text}");
         assert!(text.contains("/Dec/2026:"), "{text}");
     }

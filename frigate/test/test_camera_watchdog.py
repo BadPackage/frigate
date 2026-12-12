@@ -16,8 +16,6 @@ from frigate.video.watchdog import (
 
 
 class FakeServer:
-    """The parts of StreamServer the watchdog uses."""
-
     def __init__(self) -> None:
         self.pid = 1234
         self.reconnected: list[str] = []
@@ -221,7 +219,6 @@ class TestCameraWatchdogAudio(unittest.TestCase):
         ):
             watchdog.run()
 
-        # once at startup and once for the change, which is no restart
         assert server.applied == [True, True]
         restart.assert_not_called()
 
@@ -323,7 +320,6 @@ class TestCameraWatchdogReconnects(unittest.TestCase):
         server.current_stats = self._healthy_stats(100.0, detect_online=False)
         watchdog._check_health(0)
 
-        # the same frame time, long after it last changed
         watchdog.last_frame_change = time.monotonic() - NO_FRAMES_TIMEOUT - 1
         watchdog.detect_offline_since = time.monotonic() - NO_FRAMES_TIMEOUT - 1
         watchdog._check_health(0)
@@ -342,7 +338,6 @@ class TestCameraWatchdogReconnects(unittest.TestCase):
         server.current_stats = self._healthy_stats(time.time(), detect_online=False)
         watchdog._check_health(0)
 
-        # a hiccup shorter than the grace keeps the camera online
         assert watchdog.detect_status.last_status == "online"
         assert watchdog.camera_metrics.camera_fps.value == 0
 
@@ -362,7 +357,6 @@ class TestCameraWatchdogReconnects(unittest.TestCase):
         watchdog.detect_offline_since = time.monotonic() - NO_FRAMES_TIMEOUT - 1
         watchdog._check_health(0)
 
-        # the reconnect resets the frame timer, but the camera is still down
         watchdog._check_health(time.monotonic())
 
         assert watchdog.detect_status.last_status == "offline"

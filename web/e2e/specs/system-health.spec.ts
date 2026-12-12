@@ -528,7 +528,6 @@ test.describe("System — Health hardware pane @medium", () => {
   }) => {
     await frigateApp.installDefaults({
       config: { models: [{ scene: "default", devices: ["onnx:0"] }] },
-      // only the CPU, so the GPU the model asks for isn't there
       hardware: [
         {
           key: "cpu",

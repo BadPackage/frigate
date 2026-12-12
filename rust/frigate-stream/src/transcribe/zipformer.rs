@@ -26,7 +26,6 @@ use crate::hub::lock;
 use crate::model::cpu_session;
 
 const REPO: &str = "csukuangfj/sherpa-onnx-streaming-zipformer-en-2023-06-26";
-/// (Frigate's file name, the repo's file name)
 const FILES: [(&str, &str); 4] = [
     (
         "encoder.onnx",
@@ -42,14 +41,12 @@ const FILES: [(&str, &str); 4] = [
     ),
     ("tokens.txt", "tokens.txt"),
 ];
-/// AudioTranscriptionModelRunner's num_threads.
 const THREADS: usize = 2;
 const BLANK: i64 = 0;
 /// The encoder subsamples the 10 ms frames by 4.
 const SUBSAMPLING: usize = 4;
 const FRAME_SECONDS: f32 = 0.01;
 
-/// sherpa-onnx's EndpointRule with Python's settings.
 struct Rule {
     must_contain_nonsilence: bool,
     min_trailing_silence: f32,
@@ -57,19 +54,16 @@ struct Rule {
 }
 
 const RULES: [Rule; 3] = [
-    // 2.4 s of silence ends an utterance, even with nothing decoded
     Rule {
         must_contain_nonsilence: false,
         min_trailing_silence: 2.4,
         min_utterance_length: 0.0,
     },
-    // 1.2 s of silence after something was decoded
     Rule {
         must_contain_nonsilence: true,
         min_trailing_silence: 1.2,
         min_utterance_length: 0.0,
     },
-    // an utterance 300 s long
     Rule {
         must_contain_nonsilence: false,
         min_trailing_silence: 0.0,
@@ -108,7 +102,6 @@ pub fn backend(
     Ok(Arc::new(Shared(Arc::new(Zipformer::load(env, &dir)?))))
 }
 
-/// The encoder's streaming geometry and caches, from its metadata.
 #[derive(Clone, Debug, PartialEq)]
 struct Meta {
     encoder_dims: Vec<i64>,
@@ -118,9 +111,7 @@ struct Meta {
     num_encoder_layers: Vec<i64>,
     cnn_module_kernels: Vec<i64>,
     left_context_len: Vec<i64>,
-    /// Feature frames per encoder run.
     chunk: usize,
-    /// Feature frames the stream advances per run.
     shift: usize,
 }
 
@@ -184,7 +175,6 @@ impl Meta {
     }
 }
 
-/// An encoder cache, held between runs.
 #[derive(Clone, Debug)]
 enum State {
     Floats(Vec<i64>, Vec<f32>),
@@ -226,7 +216,6 @@ struct Zipformer {
     joiner: Mutex<Session>,
     encoder_inputs: Vec<String>,
     meta: Meta,
-    /// Token text by id, the leading ▁ already a space.
     tokens: Vec<String>,
     unk: Option<i64>,
     context: usize,
@@ -299,8 +288,6 @@ impl Zipformer {
         })
     }
 
-    /// The encoder output of one chunk of frames, (frames, dim), and the
-    /// caches for the next one.
     fn encode(
         &self,
         features: Vec<f32>,
@@ -362,7 +349,6 @@ impl Zipformer {
     }
 }
 
-/// tokens.txt: "<symbol> <id>" per line.
 fn parse_tokens(text: &str) -> Result<(Vec<String>, Option<i64>), String> {
     let mut by_id: HashMap<usize, String> = HashMap::new();
 
@@ -396,7 +382,6 @@ fn parse_tokens(text: &str) -> Result<(Vec<String>, Option<i64>), String> {
     Ok((tokens, unk))
 }
 
-/// The shared model behind an Arc, so transcribers can hold it.
 struct Shared(Arc<Zipformer>);
 
 impl Backend for Shared {
@@ -405,15 +390,12 @@ impl Backend for Shared {
     }
 }
 
-/// One camera's recognizer stream.
 struct Stream {
     model: Arc<Zipformer>,
     fbank: Fbank,
     states: Vec<State>,
-    /// Frames decoded since the last reset, and where that began.
     processed: usize,
     start: usize,
-    /// The decoder's context, then what was decoded.
     tokens: Vec<i64>,
     trailing_blanks: usize,
     decoder_out: Option<Vec<f32>>,
@@ -437,7 +419,6 @@ impl Stream {
         self.processed + self.model.meta.chunk < self.fbank.frames_ready() - self.start
     }
 
-    /// One encoder run and greedy search over its frames.
     fn decode_chunk(&mut self) -> Result<(), String> {
         let model = self.model.clone();
         let meta = &model.meta;
@@ -453,7 +434,6 @@ impl Stream {
         }
 
         self.processed += meta.shift;
-        // frames before the next chunk are never read again
         self.fbank.drop_before(self.start + self.processed);
 
         let (frames, encoder_out, states) = model.encode(features, &self.states)?;
@@ -512,7 +492,6 @@ impl Stream {
     }
 }
 
-/// The first index of the largest value, as std::max_element finds it.
 fn argmax(values: &[f32]) -> usize {
     let mut best = 0;
 
@@ -546,7 +525,6 @@ impl Transcriber for Stream {
         let endpoint = is_endpoint(self.processed, self.trailing_blanks);
 
         if endpoint {
-            // Python reset the stream here and again in reset()
             self.reset_stream();
         }
 
@@ -569,10 +547,8 @@ mod tests {
         // blank frames of 40 ms miss by float rounding, as in sherpa-onnx
         assert!(!is_endpoint(240, 60));
         assert!(is_endpoint(244, 61));
-        // something decoded: 1.2 s of trailing silence
         assert!(!is_endpoint(500, 30));
         assert!(is_endpoint(500, 31));
-        // 300 s, whatever the silence
         assert!(is_endpoint(30000, 0));
         assert!(!is_endpoint(29999, 0));
     }

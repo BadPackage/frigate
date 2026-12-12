@@ -110,11 +110,9 @@ class TestCpuAverage(unittest.TestCase):
         self.assertEqual(
             detect_cpu_usage({"pid": 11, "detect_cpu": "12.5"}, usages), 12.5
         )
-        # zero per-thread CPU must not fall back to the shared detector process
         self.assertEqual(
             detect_cpu_usage({"pid": 11, "detect_cpu": "0.0"}, usages), 0.0
         )
-        # missing detect_cpu falls back to the process lifetime average
         self.assertEqual(detect_cpu_usage({"pid": 11}, usages), 180.0)
 
 
@@ -153,7 +151,6 @@ class TestEmitterNotices(unittest.TestCase):
                 "skipped_pct": pct,
                 "dropped_pct": 0.0,
                 "ffmpeg_pid": 10,
-                # the camera's own threads in the shared stream server
                 "ffmpeg_cpu": ffmpeg_cpu,
                 "pid": 11,
             }
@@ -167,7 +164,6 @@ class TestEmitterNotices(unittest.TestCase):
             "service": {"uptime": uptime, "storage": {"/dev/shm": {}}},
             "cameras": cameras,
             "cpu_usages": {
-                # the whole stream server, which must not count for one camera
                 "10": {"cpu_average": "90.0"},
                 "11": {"cpu_average": detect_cpu},
             },

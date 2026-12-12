@@ -1,13 +1,3 @@
-//! Live transcription through a GenAI provider with the transcribe role,
-//! ported from the GenAI path of
-//! frigate/data_processing/real_time/audio_transcription.py and the
-//! `transcribe()` methods of the providers that support it.
-//!
-//! Each camera keeps a sliding window of the last two chunks. Every full
-//! window that is loud enough goes to the provider as WAV, and the cleaned
-//! transcript is stitched onto what the camera has committed so far. A quiet
-//! window, an empty transcript or a gap in the audio ends the utterance.
-
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
@@ -32,7 +22,6 @@ use text::{clean_transcript, pcm16_to_wav, resolve_language, stitch_transcripts}
 /// clipped clip.
 pub const GENAI_WINDOW_CHUNKS: usize = 2;
 
-/// AUDIO_SAMPLE_RATE: what the WAV header declares.
 const SAMPLE_RATE: u32 = 16000;
 
 /// A committed transcript longer than this that ends a sentence is an
@@ -84,7 +73,6 @@ fn provider(config: &GenAiConfig) -> Result<Arc<dyn Provider>, String> {
 
 struct GenAiBackend {
     provider: Arc<dyn Provider>,
-    /// The resolved language hint; None lets the provider detect it.
     language: Option<String>,
 }
 
@@ -99,14 +87,11 @@ impl Backend for GenAiBackend {
     }
 }
 
-/// One camera's sliding window and committed text.
 struct GenAiTranscriber {
     provider: Arc<dyn Provider>,
     language: Option<String>,
     camera: String,
     min_volume: f64,
-    /// The last GENAI_WINDOW_CHUNKS chunks; pushing past that evicts the
-    /// oldest, which is what makes the overlap.
     window: VecDeque<Vec<i16>>,
     committed: String,
     /// A gap ended the utterance, so the chunk after the gap is dropped:
@@ -133,7 +118,6 @@ impl GenAiTranscriber {
         }
     }
 
-    /// Closes out the current utterance when a window carries no speech.
     fn end_utterance(&self) -> Option<Update> {
         (!self.committed.is_empty()).then(|| Update {
             text: self.committed.clone(),
@@ -143,10 +127,6 @@ impl GenAiTranscriber {
 
     fn transcribe_window(&mut self) -> Option<Update> {
         let window: Vec<i16> = self.window.iter().flatten().copied().collect();
-
-        // Silence gate, with the threshold audio detection uses. The whole
-        // window is gated rather than single chunks; this is the main cost
-        // and privacy brake and keeps a quiet camera near zero requests.
         let rms = text::window_rms(&window);
 
         if rms < self.min_volume {
@@ -199,7 +179,6 @@ impl Transcriber for GenAiTranscriber {
         self.window.push_back(chunk.to_vec());
 
         if self.window.len() < GENAI_WINDOW_CHUNKS {
-            // wait for a full window so the first request is never a clipped clip
             return Ok(None);
         }
 
@@ -212,8 +191,6 @@ impl Transcriber for GenAiTranscriber {
         // and destroy the overlap the stitcher depends on.
         self.window.clear();
 
-        // the transcript has a hole in it; close the utterance rather than
-        // stitch across missing speech
         let update = self.end_utterance();
         self.skip_next = update.is_some();
         update
@@ -221,8 +198,6 @@ impl Transcriber for GenAiTranscriber {
 
     fn reset(&mut self) -> Option<String> {
         self.committed.clear();
-        // stale audio carried across an utterance boundary would be
-        // re-transcribed into the next one
         self.window.clear();
         debug!("Stream reset");
         None

@@ -1,7 +1,3 @@
-//! Frigate's object tracker on top of norfair, ported from
-//! frigate/track/norfair_tracker.py: object ids, stationary detection and
-//! the trackers per label.
-
 use std::collections::HashMap;
 
 use super::BoxI;
@@ -14,7 +10,6 @@ use super::ptz::Transform;
 use super::regions::{Detection as Found, area_i, iou, to_f};
 use super::stationary::{MotionClassifier, Thresholds, thresholds};
 
-/// What selects and configures the trackers.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TrackerConfig {
     pub width: usize,
@@ -42,7 +37,6 @@ impl TrackerConfig {
     }
 }
 
-/// A tracked object, the dict the Python tracker kept.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TrackedObject {
     pub id: String,
@@ -69,7 +63,6 @@ impl TrackedObject {
     }
 }
 
-/// Where a stationary object is: the last boxes and their spread.
 #[derive(Clone, Debug, PartialEq)]
 struct Position {
     xmins: Vec<i64>,
@@ -91,7 +84,6 @@ impl Position {
     }
 }
 
-/// What a norfair object looked like after an update.
 struct Snapshot {
     global_id: u64,
     estimate: [f64; 4],
@@ -110,7 +102,6 @@ fn snapshot(o: &super::norfair::TrackedObject) -> Snapshot {
     }
 }
 
-/// The trackers of one label.
 struct LabelTrackers {
     label: String,
     fixed: Option<Tracker>,
@@ -126,7 +117,6 @@ impl LabelTrackers {
     }
 }
 
-/// A small random source for the random part of object ids.
 struct Random(u64);
 
 impl Random {
@@ -158,7 +148,6 @@ const fn settings(r: f64, q: f64, threshold: f64) -> (FilterSettings, f64) {
     (FilterSettings::new(r, q), threshold)
 }
 
-/// The static camera trackers of labels with their own.
 const LABEL_SETTINGS: [(&str, (FilterSettings, f64)); 2] = [
     ("car", settings(3.4, 0.03, 2.5)),
     ("license_plate", settings(2.5, 0.05, 3.75)),
@@ -167,14 +156,12 @@ const LABEL_SETTINGS: [(&str, (FilterSettings, f64)); 2] = [
 /// Re-identification: past detections, distance threshold and hit counter.
 type Reid = (usize, f64, i64);
 
-/// The autotracking PTZ trackers of labels with their own.
 const PTZ_LABEL_SETTINGS: [(&str, (FilterSettings, f64), Reid); 1] =
     [("person", settings(4.5, 0.25, 2.0), (5, 0.5, 10))];
 
 const DEFAULT_SETTINGS: (FilterSettings, f64) = settings(3.4, 0.1, 2.5);
 const DEFAULT_PTZ_SETTINGS: (FilterSettings, f64) = settings(4.0, 0.2, 3.0);
 
-/// Frigate's `NorfairTracker`.
 pub struct ObjectTracker {
     pub config: TrackerConfig,
     pub objects: Vec<TrackedObject>,
@@ -312,7 +299,6 @@ impl ObjectTracker {
         }
     }
 
-    /// Forget every object, as when the camera is disabled.
     pub fn clear(&mut self) {
         self.objects.clear();
         self.untracked_object_boxes.clear();
@@ -622,7 +608,6 @@ impl ObjectTracker {
 
             match self.index_of(snap.global_id) {
                 None => self.register(snap, estimate),
-                // not detected this frame
                 Some(i) if snap.data.frame_time != frame_time => {
                     let obj = &mut self.objects[i];
                     obj.disappeared += 1;

@@ -287,7 +287,6 @@ export function RecordingView({
     mainControllerRef.current?.pause();
     setLiveShowing(false);
     setIsLive(true);
-    // park the handlebar at the newest end of the timeline
     setCurrentTime(timeRange.before);
   }, [timeRange.before]);
 
@@ -500,9 +499,6 @@ export function RecordingView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentTime, scrubbing, selectingRange, isLive]);
 
-  // the timeline goes live when a drag ends at its newest end, and leaves
-  // live when the handlebar moves clearly back
-
   const [timelineSegment, setTimelineSegment] = useState(30);
   const liveZone = Math.max(LIVE_ZONE, timelineSegment);
 
@@ -545,8 +541,6 @@ export function RecordingView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scrubbing]);
 
-  // the Live button toggles; leaving goes back to the newest recordings,
-  // reloading the timeline first when it ends well before now
   const toggleLive = useCallback(() => {
     if (!isLive) {
       enterLive();
@@ -648,8 +642,6 @@ export function RecordingView({
     [currentTime, allowedCameras],
   );
 
-  // live players
-
   // resolved before going live, so the players start on the stream and
   // technology they end on instead of switching once the WebRTC check is in
   const liveCameras = useMemo<CameraConfig[]>(() => {
@@ -678,7 +670,6 @@ export function RecordingView({
     webRTCUsableStates,
   } = useCameraLiveMode(liveCameras, windowVisible, liveStreams);
 
-  // same fallback as the live dashboard
   const onLiveError = useCallback(
     (cameraName: string, error: LivePlayerError) => {
       setPreferredLiveModes((prevModes) => {

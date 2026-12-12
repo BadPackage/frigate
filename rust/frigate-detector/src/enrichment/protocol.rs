@@ -1,5 +1,3 @@
-//! Enrichment RPC wire types, request and response headers, and framing.
-
 use std::io::{ErrorKind, Read, Write};
 use std::path::PathBuf;
 
@@ -12,13 +10,9 @@ use crate::face::{
 use crate::semantic::SemanticKind;
 use crate::whisper::{WhisperSegmentsResult, WhisperWavResult};
 
-/// Maximum JSON header size accepted on the enrichment RPC socket (16 MiB).
 pub const MAX_HEADER_BYTES: usize = 16 * 1024 * 1024;
-
-/// Maximum concatenated tensor payload size accepted or returned (256 MiB).
 pub const MAX_PAYLOAD_BYTES: usize = 256 * 1024 * 1024;
 
-/// Static input or output metadata reported by `load_model`.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct IoMeta {
     pub name: String,
@@ -27,7 +21,6 @@ pub struct IoMeta {
     pub shape: Vec<Option<i64>>,
 }
 
-/// Concrete runtime tensor descriptor used in `run` requests and responses.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct TensorSpec {
     pub name: String,
@@ -36,7 +29,6 @@ pub struct TensorSpec {
     pub bytes: usize,
 }
 
-/// Metadata returned when a model is loaded.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct LoadModelResult {
     pub model_id: u64,
@@ -45,7 +37,6 @@ pub struct LoadModelResult {
     pub outputs: Vec<IoMeta>,
 }
 
-/// Summary of one currently loaded enrichment model.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct LoadedModelInfo {
     pub model_id: u64,
@@ -297,8 +288,6 @@ pub(super) fn read_header_bytes<R: Read>(reader: &mut R) -> Result<Option<Vec<u8
     Ok(Some(header))
 }
 
-/// Sum the declared byte lengths of `specs`, rejecting totals past
-/// [`MAX_PAYLOAD_BYTES`].
 pub(super) fn total_tensor_bytes(specs: &[TensorSpec]) -> Result<usize, String> {
     let mut total = 0usize;
     for spec in specs {
@@ -333,10 +322,8 @@ mod tests {
         let mut decoded_payload = vec![0u8; payload.len()];
         read_exact_retry(&mut cursor, &mut decoded_payload).unwrap();
         assert_eq!(decoded_payload, payload);
-        // Clean EOF after the frame returns Ok(None).
         assert!(read_header_bytes(&mut cursor).unwrap().is_none());
 
-        // Oversized header is rejected without allocating.
         let oversized = ((MAX_HEADER_BYTES as u32) + 1).to_le_bytes();
         let mut cursor = Cursor::new(oversized.as_slice());
         assert!(matches!(
@@ -344,7 +331,6 @@ mod tests {
             Err(FrameError::Protocol(_))
         ));
 
-        // Zero-length header is rejected.
         let empty = 0u32.to_le_bytes();
         let mut cursor = Cursor::new(empty.as_slice());
         assert!(matches!(

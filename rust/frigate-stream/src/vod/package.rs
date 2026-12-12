@@ -14,7 +14,6 @@ use crate::vod::plan::{Clip, Plan, Segment};
 /// a keyframe this close before a boundary still starts the segment.
 const CUT_TOLERANCE_MS: u64 = 2;
 
-/// The tracks a playlist serves, in output order (track ids 1, 2).
 pub fn served_kinds(plan: &Plan, movie: &Movie) -> Vec<Kind> {
     let mut kinds = Vec::new();
 
@@ -48,19 +47,14 @@ pub fn init_segment(plan: &Plan, movie: &Movie) -> Option<Vec<u8>> {
     Some(init_segment_of(&tracks))
 }
 
-/// Where a clip's samples sit relative to its start.
 struct Layout {
-    /// First sample of the clip in the track
     first: usize,
-    /// Local decode times (track ticks) of the clip's samples
     times: Vec<u64>,
     /// The first sample's composition offset, removed from all of them
     /// so the clip's first frame shows at its start
     cts_base: i32,
 }
 
-/// Lays out a clip's video samples: from the first keyframe at or after
-/// clipFrom until the clip's duration is reached.
 fn video_layout(clip: &Clip, track: &Track) -> Option<Layout> {
     let ts = track.timescale as u64;
     let from = clip.clip_from.saturating_sub(1);
@@ -81,11 +75,8 @@ fn video_layout(clip: &Clip, track: &Track) -> Option<Layout> {
     })
 }
 
-/// Lays out a clip's audio from the first sample at or after the video's
-/// start, keeping its offset to the video.
 fn audio_layout(clip: &Clip, track: &Track, video: Option<(&Track, &Layout)>) -> Option<Layout> {
     let ts = track.timescale as u64;
-    // the clip's start in audio ticks
     let origin = match video {
         Some((v, layout)) => v.samples[layout.first].dts as u128 * ts as u128 / v.timescale as u128,
         None => clip.clip_from as u128 * ts as u128 / 1000,
@@ -103,7 +94,6 @@ fn audio_layout(clip: &Clip, track: &Track, video: Option<(&Track, &Layout)>) ->
     })
 }
 
-/// A sample placed on the output timeline.
 struct Placed {
     dts: u64,
     duration: u32,
@@ -113,7 +103,6 @@ struct Placed {
     size: u32,
 }
 
-/// One output track's samples in a segment, with the files they come from.
 struct OutTrack {
     kind: Kind,
     timescale: u32,
@@ -134,8 +123,6 @@ fn rescale_signed(value: i64, from: u32, to: u32) -> i64 {
     if value < 0 { -magnitude } else { magnitude }
 }
 
-/// The samples of `clip` inside the segment, placed on the timeline in
-/// the output timescale `out_ts`.
 fn place(
     clip: &Clip,
     track: &Track,
@@ -171,8 +158,6 @@ fn place(
     out
 }
 
-/// The video samples [from, to) of a clip for a segment: cuts sit on the
-/// first keyframe at or after each boundary.
 fn video_cut(clip: &Clip, segment: &Segment, track: &Track, layout: &Layout) -> (usize, usize) {
     let ts = track.timescale as u64;
     let n = layout.times.len();
@@ -193,7 +178,6 @@ fn video_cut(clip: &Clip, segment: &Segment, track: &Track, layout: &Layout) -> 
     (cut(segment.start), cut(segment.end))
 }
 
-/// The audio samples of a clip between the video cut times.
 fn audio_cut(
     clip: &Clip,
     segment: &Segment,
@@ -203,7 +187,6 @@ fn audio_cut(
 ) -> (usize, usize) {
     let ts = track.timescale as u128;
     let n = layout.times.len();
-    // a boundary as a fraction (ticks, timescale) of the clip's local time
     let boundary = |ms: u64, video_index: Option<usize>| -> Option<(u128, u128)> {
         if ms <= clip.start {
             return Some((0, 1));
@@ -238,7 +221,6 @@ fn audio_cut(
     )
 }
 
-/// The clips a segment touches, as indices into the plan.
 pub fn segment_clips(plan: &Plan, segment: &Segment) -> Vec<usize> {
     plan.clips
         .iter()
@@ -248,7 +230,6 @@ pub fn segment_clips(plan: &Plan, segment: &Segment) -> Vec<usize> {
         .collect()
 }
 
-/// What a media segment needs read from which file.
 pub struct Fragment {
     tracks: Vec<OutTrack>,
 }
@@ -327,8 +308,6 @@ pub fn fragment(
     Some(Fragment { tracks })
 }
 
-/// The keyframes of placed video samples, each lasting until the next, so
-/// the track still fills the same time.
 fn key_frames(samples: Vec<(usize, Placed)>) -> Vec<(usize, Placed)> {
     let mut out: Vec<(usize, Placed)> = Vec::new();
 

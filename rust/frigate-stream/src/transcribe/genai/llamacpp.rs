@@ -1,8 +1,3 @@
-//! The llama.cpp provider: `LlamaCppClient.transcribe` from
-//! frigate/genai/plugins/llama_cpp.py, with the model probe its
-//! `_init_provider` runs (which decides whether the model takes audio) and
-//! the manager's throttled re-initialization while the provider is missing.
-
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -16,17 +11,10 @@ use crate::{debug, error, info, warning};
 
 const PROMPT: &str = "Transcribe the speech in this audio verbatim. Respond with the transcript only, and with nothing at all if there is no speech.";
 
-/// The model probe's own timeout, separate from the request timeout.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
-
-/// GenAIClient.REINIT_INTERVAL: how often a provider that failed to
-/// initialize is tried again.
 const REINIT_INTERVAL: Duration = Duration::from_secs(60);
 
-/// What `_init_provider` found.
 struct State {
-    /// The server URL; None when there is no base_url or the server says the
-    /// model does not exist.
     server: Option<String>,
     supports_audio: bool,
     last_init_attempt: Instant,
@@ -69,7 +57,6 @@ impl LlamaCpp {
         client
     }
 
-    /// Bearer auth when an API key is configured.
     fn auth_headers(&self) -> Vec<(String, String)> {
         match self.api_key.as_deref().filter(|key| !key.is_empty()) {
             Some(key) => vec![("Authorization".to_string(), format!("Bearer {key}"))],
@@ -77,7 +64,6 @@ impl LlamaCpp {
         }
     }
 
-    /// The configured base_url without trailing slashes or /v1.
     fn server_url(&self) -> Option<String> {
         let base_url = self.base_url.as_deref().filter(|url| !url.is_empty())?;
         let base_url = base_url.trim_end_matches('/');
@@ -149,8 +135,6 @@ impl LlamaCpp {
                 if !(vision || audio) {
                     let modalities = props.get("modalities");
 
-                    // props.get("modalities", {}).get("audio") on a
-                    // non-object raises, which only logs
                     match modalities {
                         None => {}
                         Some(Value::Object(modalities)) => {
@@ -170,8 +154,6 @@ impl LlamaCpp {
         Some(audio)
     }
 
-    /// The /v1/models entry whose id or alias is the configured model.
-    /// Ok(None) when the list does not have it.
     fn find_model(&self, server: &str) -> Result<Option<Value>, String> {
         let models = self.get(&format!("{server}/v1/models"))?;
 
@@ -229,9 +211,6 @@ impl LlamaCpp {
             .or_else(|_| self.get(&format!("{server}/upstream/{}/props", self.model)))
     }
 
-    /// The server URL and audio support, after re-initializing a provider
-    /// that is still missing once REINIT_INTERVAL has passed
-    /// (`GenAIClient.ensure_provider`).
     fn ensure_provider(&self) -> (Option<String>, bool) {
         let mut state = self.state.lock().unwrap();
 
@@ -306,8 +285,6 @@ impl LlamaCpp {
             .filter(|text| !text.is_empty()))
     }
 
-    /// Chat completions with an input_audio part, for servers that predate
-    /// the transcriptions route. Errors are logged here, as in Python.
     fn transcribe_via_chat(
         &self,
         server: &str,
@@ -344,7 +321,6 @@ impl LlamaCpp {
             ],
         }]);
 
-        // provider_options ride along at the top level and may override
         let mut entries = vec![
             ("model".to_string(), Value::String(self.model.clone())),
             ("messages".to_string(), messages),
@@ -393,7 +369,6 @@ impl LlamaCpp {
     }
 }
 
-/// httpx's `raise_for_status` for anything but a 2xx.
 fn raise_for_status(reply: &Reply, url: &str) -> Result<(), String> {
     if reply.is_success() {
         return Ok(());

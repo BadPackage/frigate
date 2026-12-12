@@ -1,6 +1,3 @@
-//! Camera motion of an autotracking PTZ: the coordinate transforms the
-//! tracker follows objects through while the camera moves.
-
 /// A transform between the current frame's coordinates (relative) and the
 /// coordinates of the frame the motion estimator started from (absolute),
 /// as norfair's `TranslationTransformation` and `HomographyTransformation`.
@@ -13,7 +10,6 @@ pub enum Transform {
     },
 }
 
-/// Map points (x, y pairs) through a homography.
 fn project(m: &[[f64; 3]; 3], points: [f64; 4]) -> [f64; 4] {
     let mut out = [0.0; 4];
 
@@ -34,7 +30,6 @@ fn project(m: &[[f64; 3]; 3], points: [f64; 4]) -> [f64; 4] {
     out
 }
 
-/// The inverse of a 3x3 matrix, or None if it is singular.
 pub fn invert(m: &[[f64; 3]; 3]) -> Option<[[f64; 3]; 3]> {
     let c =
         |r0: usize, r1: usize, c0: usize, c1: usize| m[r0][c0] * m[r1][c1] - m[r0][c1] * m[r1][c0];

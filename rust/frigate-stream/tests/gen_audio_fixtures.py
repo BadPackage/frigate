@@ -34,14 +34,12 @@ from frigate.events.audio import AudioEventMaintainer, AudioTfl  # noqa: E402
 SAMPLES = 15600
 
 CONFIGS = {
-    # the defaults of AudioConfig
     "default": {
         "min_volume": 500,
         "listen": ["bark", "fire_alarm", "speech", "yell"],
         "filters": {},
         "labelmap": {},
     },
-    # everything the cases make the model hear, with some thresholds
     "wide": {
         "min_volume": 0,
         "listen": [
@@ -68,7 +66,6 @@ CONFIGS = {
         },
         "labelmap": {},
     },
-    # overrides that group classes under one label, and rename one
     "remap": {
         "min_volume": 200,
         "listen": ["tone", "hiss", "silence"],
@@ -103,7 +100,6 @@ def cases() -> list[tuple[str, np.ndarray]]:
 
 
 def run_detector(name: str, config: dict, audio: np.ndarray) -> dict:
-    """What AudioEventMaintainer.detect_audio published for one chunk."""
     labelmap = {int(k): v for k, v in config["labelmap"].items()}
     camera = SimpleNamespace(
         name="front",
@@ -166,7 +162,6 @@ def main() -> None:
         )
         interpreter.invoke()
         scores = interpreter.get_tensor(tflite.tensor_output_details[0]["index"])[0]
-        # the int8 model's scores are steps of 1/256, stored as those steps
         steps = np.rint(scores * 256).astype(int)
         assert np.array_equal(steps / 256, scores), "scores are not steps of 1/256"
 
@@ -190,7 +185,6 @@ def main() -> None:
         top = np.argsort(-scores)[:3]
         print(name, [(int(i), round(float(scores[i]), 3)) for i in top])
 
-    # a case per line keeps the file small and its diffs readable
     with open(output, "w") as f:
         f.write('{\n"configs": ' + json.dumps(CONFIGS) + ',\n"cases": [\n')
         f.write(",\n".join(json.dumps(case) for case in fixture_cases))

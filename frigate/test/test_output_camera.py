@@ -1,5 +1,3 @@
-"""Tests for lazy JSMpeg camera FFmpeg lifecycle."""
-
 import os
 import shutil
 import threading
@@ -13,12 +11,6 @@ from frigate.output.camera import JsmpegCamera
 
 
 class _FakePipeProcess:
-    """In-memory subprocess.Popen stand-in backed by real OS pipes.
-
-    Echoes stdin chunks to stdout so FFMpegConverter and BroadcastThread run
-    their real blocking pipe and thread lifecycle logic.
-    """
-
     def __init__(self, cmd: list[str], **_kwargs: Any) -> None:
         self.cmd = cmd
         in_r, in_w = os.pipe()
@@ -165,14 +157,12 @@ class TestJsmpegCameraLazySpawning(unittest.TestCase):
                 idle_timeout=0.1,
             )
 
-            # No client connected at all
             self.assertEqual(len(self.spawned), 0)
             self.assertFalse(cam.is_running)
 
             cam.write_frame(b"frame-1")
             self.assertEqual(len(self.spawned), 0)
 
-            # Client on a different camera or unauthorized role does not start FFmpeg
             self.ws_server.add_client("other", _FakeWebSocket("/back_door", "admin"))
             self.ws_server.add_client("unauth", _FakeWebSocket("/front_door", "guest"))
             self.ws_server.add_client(
@@ -181,7 +171,6 @@ class TestJsmpegCameraLazySpawning(unittest.TestCase):
             cam.write_frame(b"frame-2")
             self.assertEqual(len(self.spawned), 0)
 
-            # stop() succeeds cleanly even when converter was never started
             cam.stop()
             cam.stop()
 
@@ -240,7 +229,6 @@ class TestJsmpegCameraLazySpawning(unittest.TestCase):
             self.assertEqual(len(self.spawned), 1)
             self.assertTrue(viewer.received_event.wait(timeout=2.0))
 
-            # Disconnect and quickly reconnect before grace period expires
             self.ws_server.remove_client("v1")
             time.sleep(0.03)
             self.assertTrue(cam.is_running)
@@ -249,11 +237,9 @@ class TestJsmpegCameraLazySpawning(unittest.TestCase):
             viewer2 = _FakeWebSocket("/front_door", "admin")
             self.ws_server.add_client("v2", viewer2)
             cam.write_frame(b"frame-b")
-            # Reused existing FFmpeg process instead of spawning a new one
             self.assertEqual(len(self.spawned), 1)
             self.assertTrue(viewer2.received_event.wait(timeout=2.0))
 
-            # Disconnect and wait past grace period without writing more frames
             self.ws_server.remove_client("v2")
             self.assertTrue(
                 _wait_until(lambda: self.spawned[0].poll() is not None, timeout=2.0),
@@ -262,7 +248,6 @@ class TestJsmpegCameraLazySpawning(unittest.TestCase):
             cam.check_idle()
             self.assertFalse(cam.is_running)
 
-            # New viewer connecting later cleanly starts a fresh FFmpeg process
             viewer3 = _FakeWebSocket("/front_door", "admin")
             self.ws_server.add_client("v3", viewer3)
             cam.write_frame(b"frame-c")
@@ -275,8 +260,6 @@ class TestJsmpegCameraLazySpawning(unittest.TestCase):
 
 
 class _SlowWebSocket(_FakeWebSocket):
-    """Viewer whose sends take a while, so FFmpeg output backs up in the pipe."""
-
     def __init__(self, path: str, delay: float) -> None:
         super().__init__(path)
         self.delay = delay
@@ -287,8 +270,6 @@ class _SlowWebSocket(_FakeWebSocket):
 
 
 class _StuckWebSocket(_FakeWebSocket):
-    """Viewer whose send never returns until released."""
-
     def __init__(self, path: str) -> None:
         super().__init__(path)
         self.release = threading.Event()
@@ -300,8 +281,6 @@ class _StuckWebSocket(_FakeWebSocket):
 
 @unittest.skipIf(shutil.which("ffmpeg") is None, "ffmpeg is not installed")
 class TestJsmpegCameraShutdownWithRealFfmpeg(unittest.TestCase):
-    """Stopping a camera must not hang while FFmpeg has frames in flight."""
-
     def setUp(self) -> None:
         self.stop_event = threading.Event()
         self.ws_server = _FakeWebSocketServer()

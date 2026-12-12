@@ -40,7 +40,6 @@ def snapshot_loaded_devices() -> dict[str, tuple[str, str]]:
 
 
 def clear_loaded_devices() -> None:
-    """Clear the recorded enrichment model devices."""
     with _loaded_devices_lock:
         loaded_devices.clear()
 
@@ -107,12 +106,10 @@ class RemoteOnnxRunner(BaseModelRunner):
 
     @property
     def model_id(self) -> int:
-        """Server-assigned identifier for the currently loaded model."""
         return self._model.model_id
 
     @property
     def device_name(self) -> str:
-        """Short label of the device the model loaded on."""
         return self._model.device
 
     def get_input_names(self) -> list[str]:
@@ -158,7 +155,6 @@ class RemoteOnnxRunner(BaseModelRunner):
             return self._client.run(model_id, input)
 
     def unload(self) -> None:
-        """Explicitly unload this model from the enrichment server."""
         with self._reload_lock:
             model_id = self._model.model_id
 

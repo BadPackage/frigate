@@ -10,7 +10,6 @@ use crate::media::{Codec, Frame, Kind, Track, Tracks};
 use crate::mp4::{self, Sample};
 use crate::timeline::Timeline;
 
-/// The codecs a browser said it plays, as MSE codec strings.
 pub struct Supported(Vec<String>);
 
 impl Supported {
@@ -46,20 +45,17 @@ struct TrackState {
     timeline: Timeline,
     last_time: Option<i64>,
     last_duration: u32,
-    /// Samples written, for FLAC frame numbers.
     samples: u64,
 }
 
 pub struct Fmp4 {
     tracks: Vec<TrackState>,
-    /// The video parameters the init segment described.
     video_config: Option<Vec<u8>>,
     sequence: u32,
     need_key: bool,
 }
 
 pub enum Push {
-    /// Nothing to send for this frame.
     Skip,
     Fragment(Vec<u8>),
     /// The source changed codecs or video parameters; the viewer needs a new
@@ -183,7 +179,6 @@ impl Fmp4 {
         ))
     }
 
-    /// Called when the viewer fell behind and lost frames.
     pub fn lagged(&mut self) {
         self.need_key = self.tracks.iter().any(|t| t.kind == Kind::Video);
     }

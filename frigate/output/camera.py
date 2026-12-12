@@ -14,11 +14,7 @@ from frigate.output.ws_auth import ws_has_camera_access
 
 logger = logging.getLogger(__name__)
 
-# Grace period before shutting down an idle JSMpeg converter with no viewers
 IDLE_TIMEOUT_SECONDS = 5.0
-
-# How long stopping a converter waits for each of its threads before forcing
-# FFmpeg down and moving on
 SHUTDOWN_TIMEOUT_SECONDS = 10.0
 
 
@@ -216,7 +212,6 @@ class JsmpegCamera:
 
     @property
     def is_running(self) -> bool:
-        """Return True when the converter thread is currently active."""
         with self._lock:
             return (
                 self._converter is not None
@@ -226,7 +221,6 @@ class JsmpegCamera:
             )
 
     def has_active_clients(self) -> bool:
-        """Return True when at least one authorized JSMpeg websocket is connected."""
         manager = self.websocket_server.manager
         with manager.lock:
             websockets = list(manager.websockets.values())
@@ -284,7 +278,6 @@ class JsmpegCamera:
             converter_stop.set()
 
         if input_queue is not None:
-            # Wake the converter thread immediately if waiting on queue.get()
             try:
                 input_queue.put_nowait(None)
             except queue.Full:
@@ -361,7 +354,6 @@ class JsmpegCamera:
         return input_queue
 
     def write_frame(self, frame_bytes: bytes) -> None:
-        """Forward a raw YUV frame to FFmpeg when JSMpeg clients are connected."""
         if self.stop_event.is_set():
             return
 
@@ -409,7 +401,6 @@ class JsmpegCamera:
                 pass
 
     def check_idle(self, has_clients: bool | None = None) -> None:
-        """Stop the converter if no clients have been connected past the grace period."""
         converter = self._converter
         if converter is None:
             return
@@ -437,7 +428,6 @@ class JsmpegCamera:
             logger.debug("Stopped idle JSMpeg converter for %s", self.config.name or "")
 
     def stop(self) -> None:
-        """Stop the converter and broadcaster threads if they were started."""
         with self._lock:
             detached = self._detach_converter_locked()
 

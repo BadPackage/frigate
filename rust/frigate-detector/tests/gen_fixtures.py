@@ -45,7 +45,6 @@ def tensor(array: np.ndarray) -> dict:
 
 
 def onnx_detector(model_type: ModelTypeEnum, width: int, height: int) -> ONNXDetector:
-    """An ONNXDetector whose runner returns canned outputs."""
     detector = object.__new__(ONNXDetector)
     detector.width = width
     detector.height = height
@@ -151,7 +150,6 @@ def gen_yolo_multipart(rng):
     for stride in (8, 16, 32):
         ny, nx = height // stride, width // stride
         raw = rng.uniform(0, 1, (1, 3, 85, ny, nx))
-        # mostly low objectness, with a few confident cells
         raw[:, :, 4] *= 0.3
         hot = rng.random((1, 3, ny, nx)) < 0.25
         raw[:, :, 4][hot] = rng.uniform(0.7, 1, hot.sum())

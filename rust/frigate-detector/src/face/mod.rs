@@ -1,17 +1,3 @@
-//! Native Rust face recognition pipeline: SCRFD detection, 5-point LMEDS
-//! similarity alignment, yaw and directional blur quality filtering,
-//! ArcFace/MobileFaceNet embedding, robust trimmed-mean gallery, and
-//! zero-copy `/dev/shm` I420 cropping.
-//!
-//! Layout:
-//! - [`detect`]: SCRFD preprocessing, decoding and NMS
-//! - [`align`]: LMEDS similarity fit and warp onto the ArcFace template
-//! - [`quality`]: yaw and directional blur checks
-//! - [`embedding`]: ArcFace preprocessing, class centroids and classification
-//! - [`crop`]: `/dev/shm` I420 crops and image file decoding
-//! - [`params`]: RPC request and result types
-//! - [`engine`]: [`FaceEngine`], the gallery and the per-request pipeline
-
 mod align;
 mod crop;
 mod detect;

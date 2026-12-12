@@ -1,7 +1,3 @@
-//! Frigate's per camera tracker: motion detection, region selection,
-//! detection and object tracking, ported from frigate/video/detect.py and the
-//! modules it used, so it runs next to the model with no round trip.
-
 pub mod camera;
 pub mod contours;
 pub mod estimator;
@@ -42,7 +38,6 @@ impl Mask {
         out
     }
 
-    /// The run lengths of a mask.
     pub fn encode(flags: &[bool]) -> Self {
         let mut runs = Vec::new();
         let mut current = false;

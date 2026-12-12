@@ -1,6 +1,3 @@
-//! The face engine: model configuration, the background gallery build, and
-//! the detect, align, check and embed pipeline behind each RPC operation.
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -49,7 +46,6 @@ enum GalleryState {
     },
 }
 
-/// End-to-end native Rust face recognition engine sharing the ONNX [`ModelRunner`].
 pub struct FaceEngine {
     runner: Arc<dyn ModelRunner>,
     shm: Mutex<ShmCropReader>,
@@ -138,15 +134,12 @@ impl FaceEngine {
         })
     }
 
-    /// Clear cached gallery centroids so the next classification rebuilds them.
     pub fn clear_gallery(&self) {
         self.gallery_gen.fetch_add(1, Ordering::AcqRel);
         let mut state = self.gallery.lock().unwrap_or_else(|p| p.into_inner());
         *state = GalleryState::Empty;
     }
 
-    /// Return ready centroids if available, or start a background build thread
-    /// and return `None` if the gallery is still building.
     fn get_or_start_gallery(
         &self,
         cfg: &FaceRuntimeConfig,
@@ -207,7 +200,6 @@ impl FaceEngine {
         }
     }
 
-    /// Process a single tracked person/face crop from `/dev/shm` (or raw RGB bytes).
     pub fn process_shm(
         &self,
         params: FaceProcessShmParams,
@@ -312,7 +304,6 @@ impl FaceEngine {
             return Ok((res, Vec::new()));
         }
 
-        // Align once and reuse for both blur filtering and ArcFace embedding.
         let aligned = align_face(&crop, &landmarks, ARCFACE_INPUT_SIZE);
         if let Some(reason) =
             quality_issue_for_aligned(&landmarks, aligned.as_ref(), cfg.blur_confidence_filter)

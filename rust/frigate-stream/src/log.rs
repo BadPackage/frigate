@@ -26,8 +26,6 @@ impl Level {
     }
 }
 
-/// Turns debug lines on or off; they are dropped here when off, so the pipe
-/// to the supervisor doesn't carry per-frame noise nobody reads.
 pub fn set_debug(enabled: bool) {
     DEBUG.store(enabled, Ordering::Relaxed);
 }

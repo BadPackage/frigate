@@ -1,9 +1,5 @@
-//! Five-point face alignment: a 4-DOF similarity transform fitted with
-//! LMEDS, then a bicubic warp onto the ArcFace template.
-
 use crate::track::image::Image;
 
-/// Side length of the standard ArcFace alignment template.
 pub const FACE_TEMPLATE_SIZE: f32 = 112.0;
 
 /// Five-point ArcFace alignment template (left eye, right eye, nose, left mouth, right mouth).
@@ -38,7 +34,6 @@ impl Similarity2D {
     }
 }
 
-/// Fit an exact 2-point 4-DOF similarity transform mapping `(p0, p1) -> (q0, q1)`.
 fn fit_similarity_2pt(
     p0: [f64; 2],
     p1: [f64; 2],
@@ -66,7 +61,6 @@ fn fit_similarity_2pt(
     Some(sim)
 }
 
-/// Closed-form least-squares 4-DOF similarity transform over a subset of indices.
 fn fit_similarity_ls(
     src: &[[f64; 2]; 5],
     dst: &[[f64; 2]; 5],
@@ -180,7 +174,6 @@ pub fn estimate_similarity_lmeds(
     }
 }
 
-/// Catmull-Rom (Keys cubic with A = -0.5) 4-tap interpolation weights for `t in [0, 1]`.
 #[inline]
 fn catmull_rom_weights(t: f64) -> [f64; 4] {
     const A: f64 = -0.5;
@@ -212,7 +205,6 @@ pub fn align_face(rgb: &Image, landmarks: &[[f32; 2]; 5], output_size: usize) ->
         return None;
     }
 
-    // Inverse similarity transform maps output (dx, dy) back to source (sx, sy).
     let inv_a = sim.a / det;
     let inv_b = sim.b / det;
     let src_w = rgb.width as isize;

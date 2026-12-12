@@ -76,7 +76,6 @@ class DetectionResult:
 
 
 def _anchor_centers(stride: int) -> np.ndarray:
-    """Centers of the anchors of one stride, in input pixels."""
     size = SCRFD_INPUT_SIZE // stride
     ys, xs = np.mgrid[:size, :size]
     centers = np.stack([xs, ys], axis=-1).reshape(-1, 2).astype(np.float32) * stride

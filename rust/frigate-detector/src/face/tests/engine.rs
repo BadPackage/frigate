@@ -65,11 +65,9 @@ impl ModelRunner for StubFaceRunner {
         inputs: Vec<NativeInput>,
     ) -> Result<Vec<NativeOutput>, String> {
         if model_id == self.det_id.load(Ordering::Relaxed) {
-            // Return one centered frontal face in the 640x640 input.
             return Ok(scrfd_outputs(&[(320, 320, 0.95, 160.0)]));
         }
 
-        // Produce an embedding driven by average R vs B intensity in the aligned face.
         let NativeInput::F32 { data, .. } = &inputs[0] else {
             return Err("expected f32 input".to_string());
         };
@@ -150,7 +148,6 @@ fn face_engine_gallery_build_shm_crop_recognize_detect_and_reprocess() {
 
     write_textured_png(&face_dir.join("alice/a1.png"), true);
     write_textured_png(&face_dir.join("bob/b1.png"), false);
-    // Files in train/ must be ignored when building the gallery.
     write_textured_png(&face_dir.join("train/ignored.png"), true);
 
     let runner = Arc::new(StubFaceRunner::new());
@@ -171,7 +168,6 @@ fn face_engine_gallery_build_shm_crop_recognize_detect_and_reprocess() {
     assert_eq!(cfg_res.detector_device, "CPU");
     assert_eq!(cfg_res.embedder_device, "CPU");
 
-    // Wait briefly for the background gallery builder thread to finish.
     let deadline = Instant::now() + Duration::from_secs(5);
     let alice_bytes = encode_textured_png(true);
     let rec = loop {
@@ -185,21 +181,17 @@ fn face_engine_gallery_build_shm_crop_recognize_detect_and_reprocess() {
     assert_eq!(rec.face_name.as_deref(), Some("alice"));
     assert!(rec.score.unwrap() > 0.99);
 
-    // detect_crop returns the face box.
     let crop_det = engine.detect_crop(&alice_bytes, 0.5).unwrap();
     assert!(crop_det.found);
     assert!(crop_det.bbox.is_some());
 
-    // reprocess classifies an image file on disk via detect_in_crop.
     let reproc = engine.reprocess(&face_dir.join("bob/b1.png"), 0.5).unwrap();
     assert!(reproc.found);
     assert_eq!(reproc.face_name.as_deref(), Some("bob"));
 
-    // Write a real I420 frame and ledger in shm_dir and verify zero-copy SHM crop!
     let fw = 200usize;
     let fh = 200usize;
     let mut i420 = vec![0u8; fw * fh * 3 / 2];
-    // Textured high-V (reddish) frame in YUV420: alternating Y to pass blur check.
     for y in 0..fh {
         for x in 0..fw {
             i420[y * fw + x] = if ((x / 4) + (y / 4)) % 2 == 0 {
@@ -211,7 +203,6 @@ fn face_engine_gallery_build_shm_crop_recognize_detect_and_reprocess() {
     }
     let y_len = fw * fh;
     let uv_len = (fw / 2) * (fh / 2);
-    // Low U (blue), high V (red) -> red-dominant RGB -> matches "alice".
     i420[y_len..y_len + uv_len].fill(60);
     i420[y_len + uv_len..].fill(220);
 
@@ -222,7 +213,6 @@ fn face_engine_gallery_build_shm_crop_recognize_detect_and_reprocess() {
     ledger.extend_from_slice(&frame_time.to_ne_bytes());
     std::fs::write(shm_dir.join("front_frame_times"), &ledger).unwrap();
 
-    // Lookup by (camera, frame_time) without explicit shm_name.
     let (shm_res, crop_bytes) = engine
         .process_shm(
             FaceProcessShmParams {
@@ -252,7 +242,6 @@ fn face_engine_gallery_build_shm_crop_recognize_detect_and_reprocess() {
         shm_res.crop_width * shm_res.crop_height * 3
     );
 
-    // Stale frame_time returns frame_missing without erroring.
     let (stale_res, _) = engine
         .process_shm(
             FaceProcessShmParams {
@@ -275,7 +264,6 @@ fn face_engine_gallery_build_shm_crop_recognize_detect_and_reprocess() {
         .unwrap();
     assert_eq!(stale_res.status, "frame_missing");
 
-    // min_area check rejects too-small faces.
     let (small_res, _) = engine
         .process_shm(
             FaceProcessShmParams {
@@ -298,7 +286,6 @@ fn face_engine_gallery_build_shm_crop_recognize_detect_and_reprocess() {
         .unwrap();
     assert_eq!(small_res.status, "too_small");
 
-    // Attribute mode + raw_rgb fallback + quality_issue rejection on flat crop.
     let mut textured_rgb = vec![0u8; 80 * 80 * 3];
     for y in 0..80 {
         for x in 0..80 {
@@ -362,7 +349,6 @@ fn face_engine_gallery_build_shm_crop_recognize_detect_and_reprocess() {
     assert_eq!(blur_res.status, "quality_issue");
     assert!(blur_res.reason.as_deref().unwrap().contains("blurry"));
 
-    // clear_gallery drops centroids so next call triggers rebuild.
     engine.clear_gallery();
     let after_clear = engine.recognize(&alice_bytes, 0.5).unwrap();
     assert!(after_clear.status == "building" || after_clear.status == "ok");
@@ -372,11 +358,6 @@ fn face_engine_gallery_build_shm_crop_recognize_detect_and_reprocess() {
 
 #[test]
 fn detect_in_crop_pads_by_half_and_subtracts_padding_from_results() {
-    // Crop is 80x100 -> padded by pad_x=40, pad_y=50 -> 160x200.
-    // Scale for 160x200 into 640 is 640 / 200 = 3.2.
-    // Place a face at (320, 320) with half_box=160 in 640 space:
-    // In padded 160x200 coords: box = [160/3.2, 160/3.2, 480/3.2, 480/3.2] = [50, 50, 150, 150].
-    // Subtracting (40, 50) and clamping to (80, 100): [10, 0, 80, 100].
     let runner = StubFaceRunner::new();
     runner
         .load_model(
@@ -397,7 +378,6 @@ fn detect_in_crop_pads_by_half_and_subtracts_padding_from_results() {
     let crop = Image::new(80, 100, 3);
     let det = detect_in_crop(&runner, &cfg, &crop, 0.5).unwrap().unwrap();
     assert_eq!(det.face, [10, 0, 80, 100]);
-    // Nose landmark (index 2) is at center (320/3.2 - 40, 320/3.2 - 50) = (~60, ~50).
     assert!((det.landmarks[2][0] - 60.0).abs() < 2.0);
     assert!((det.landmarks[2][1] - 64.0).abs() < 20.0);
 }

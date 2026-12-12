@@ -39,7 +39,6 @@ struct Tokens {
     split_to_word_tokens: Vec<Split>,
 }
 
-/// Tokens, their words and each word's tokens.
 type Split = (Vec<u32>, Vec<String>, Vec<Vec<u32>>);
 
 #[derive(Deserialize)]
@@ -111,7 +110,6 @@ fn words(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// Word error rate of `got` against `want`.
 fn wer(want: &[String], got: &[String]) -> f64 {
     let mut row: Vec<usize> = (0..=got.len()).collect();
 
@@ -188,7 +186,6 @@ fn transcripts_follow_faster_whisper() {
         }
     }
 
-    // the end of the audio closes the utterance, as the generator does
     let env = frigate_stream::model::init_runtime(&library).unwrap();
 
     for case in &fixture.cases {

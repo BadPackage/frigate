@@ -52,7 +52,6 @@ class TestDetectorSupervisor(unittest.TestCase):
             detector.stop()
 
     def _script(self, body: str) -> str:
-        """A stand-in detector that counts its starts and then runs body."""
         path = os.path.join(self.tmp.name, "detector")
 
         with open(path, "w") as f:
@@ -113,7 +112,6 @@ class TestDetectorSupervisor(unittest.TestCase):
         self.assertFalse(os.path.exists(detector.stats_path))
 
     def test_a_detector_that_exits_is_restarted(self):
-        # exits the first time, keeps running after that
         detector = self._detector(
             f'[ "$(wc -l < {self.starts})" -gt 1 ] || exit 3\nexec cat > /dev/null'
         )
@@ -146,7 +144,6 @@ class TestDetectorSupervisor(unittest.TestCase):
         self.assertTrue(_wait_for(lambda: self._starts() == 2))
         self.assertIsNotNone(first.poll())
         self.assertTrue(_wait_for(lambda: detector.detect_process is not first))
-        # the new detector isn't detecting, and the speed carries over
         self.assertEqual(detector.detection_start, 0.0)
         self.assertEqual(detector.avg_inference_speed, 0.01)
         self.assertTrue(detector.is_alive())
@@ -185,7 +182,6 @@ class TestDetectorSupervisor(unittest.TestCase):
 
     def test_cameras_are_sent_again_to_a_restarted_detector(self):
         commands = os.path.join(self.tmp.name, "commands")
-        # exits after its first camera, keeps running after that
         detector = self._detector(
             f'if [ "$(wc -l < {self.starts})" -gt 1 ]; then exec cat >> {commands}; fi\n'
             f"head -n 1 >> {commands}\nexit 3"
@@ -199,7 +195,6 @@ class TestDetectorSupervisor(unittest.TestCase):
         self.assertEqual(
             received[0], {"command": "camera", "name": "front", "config": {}}
         )
-        # the restarted detector gets both cameras, with the latest grid
         self.assertEqual(sorted(c["name"] for c in received[1:3]), ["back", "front"])
         back = next(c for c in received[1:3] if c["name"] == "back")
         self.assertEqual(back["region_grid"], [[{"sizes": [0.5]}]])
@@ -249,7 +244,6 @@ class TestInferenceServer(unittest.TestCase):
             server.stop()
 
     def _script(self, body: str) -> str:
-        """A stand-in unified detector recording its startup JSON and starts."""
         path = os.path.join(self.tmp.name, "detector")
 
         with open(path, "w") as f:
@@ -360,7 +354,6 @@ class TestInferenceServer(unittest.TestCase):
         self.assertEqual(startup["camera_stats_path"], server.camera_stats_path)
         self.assertEqual(startup["enrichment_socket"], server.enrichment_socket)
 
-        # Each runner reads its own stats mmap independently
         struct.pack_into("<dd", handles["onnx:0"]._stats, 0, 10.0, 0.005)
         struct.pack_into("<dd", handles["onnx:1"]._stats, 0, 20.0, 0.012)
         self.assertEqual(handles["onnx:0"].detection_start, 10.0)
@@ -370,7 +363,6 @@ class TestInferenceServer(unittest.TestCase):
 
     def test_cameras_route_by_runner_and_replay_across_restarts(self):
         commands = os.path.join(self.tmp.name, "commands")
-        # exits after first command, then stays alive and logs all replayed commands
         server, handles = self._server(
             f'if [ "$(wc -l < {self.starts})" -gt 1 ]; then exec cat >> {commands}; fi\n'
             f"head -n 1 >> {commands}\nexit 3"
@@ -393,7 +385,6 @@ class TestInferenceServer(unittest.TestCase):
         self.assertEqual(replayed["back"]["runner"], "onnx:1")
         self.assertEqual(replayed["back"]["region_grid"], [[{"sizes": [0.4]}]])
 
-        # Untracking removes the camera only from its runner
         handles["onnx:0"].untrack_camera("back")
         self.assertEqual(handles["onnx:1"].cameras, ["back"])
         handles["onnx:1"].untrack_camera("back")
@@ -405,7 +396,6 @@ class TestInferenceServer(unittest.TestCase):
         first = server.process
         gen = server.generation
 
-        # Mark both runners stuck on the same server generation
         stuck_ts = time.monotonic() - 20
         struct.pack_into("<dd", handles["onnx:0"]._stats, 0, stuck_ts, 0.01)
         struct.pack_into("<dd", handles["onnx:1"]._stats, 0, stuck_ts, 0.02)
@@ -427,7 +417,6 @@ class TestInferenceServer(unittest.TestCase):
                 thread.join(timeout=10)
 
         self.assertTrue(_wait_for(lambda: server.generation == gen + 1))
-        # Give a short window to ensure no second restart occurs
         time.sleep(0.15)
         self.assertEqual(self._starts(), 2)
         self.assertIsNotNone(first.poll())
@@ -447,7 +436,6 @@ class TestInferenceServer(unittest.TestCase):
         self.assertFalse(server.restart_if_generation(gen))
         self.assertEqual(self._starts(), 2)
 
-        # Stopping via each handle is idempotent and cleans up shared files
         handles["onnx:0"].stop()
         handles["onnx:1"].stop()
         self.assertFalse(server.is_alive())

@@ -1,11 +1,3 @@
-"""Unit tests for `deny_response_for_restream`.
-
-Covers the camera-level authorization enforced in the `/auth` subrequest for
-the proxied live-stream paths (MSE/WebRTC WebSockets and the
-WebRTC signaling endpoint). These paths name the stream via the `src` query
-param, which the static-media auth in `media_auth` does not inspect.
-"""
-
 import types
 import unittest
 from unittest.mock import MagicMock, patch
@@ -35,7 +27,6 @@ _CONFIG = {
                 "inputs": [{"path": "rtsp://10.0.0.1:554/video", "roles": ["detect"]}]
             },
             "detect": {"height": 1080, "width": 1920, "fps": 5},
-            # restream name differs from the camera name (substream)
             "live": {"streams": {"Main Stream": "front_door_sub"}},
         },
         "back_door": {
@@ -65,7 +56,6 @@ class TestDenyResponseForRestreamStream(unittest.TestCase):
         self.config = FrigateConfig(**_CONFIG)
         self.request = _request(self.config)
 
-        # go2rtc is not running in tests; individual tests override this
         get_patch = patch(
             "frigate.api.auth.httpx.get",
             side_effect=httpx.ConnectError("go2rtc unavailable"),
@@ -82,8 +72,6 @@ class TestDenyResponseForRestreamStream(unittest.TestCase):
     def _deny(self, url: str, role: str):
         return deny_response_for_restream(url, role, self.request)
 
-    # --- non-stream paths pass through ---
-
     def test_non_stream_path_passes_through(self):
         self.assertIsNone(
             self._deny("http://host/clips/back_door-1.jpg", "limited_user")
@@ -93,12 +81,9 @@ class TestDenyResponseForRestreamStream(unittest.TestCase):
         self.assertIsNone(self._deny("", "limited_user"))
 
     def test_jsmpeg_path_not_handled_here(self):
-        # jsmpeg is authorized per-frame in the output pipeline, not here
         self.assertIsNone(
             self._deny("http://host/live/jsmpeg/back_door", "limited_user")
         )
-
-    # --- restricted role: allowed vs forbidden cameras ---
 
     def test_mse_allowed_camera(self):
         self.assertIsNone(
@@ -132,8 +117,6 @@ class TestDenyResponseForRestreamStream(unittest.TestCase):
     def test_missing_src_denied(self):
         self.assertEqual(self._deny("http://host/live/mse/api/ws", "limited_user"), 403)
 
-    # --- multi-camera role: each assigned camera allowed, others denied ---
-
     def test_multi_camera_role_allows_first_assigned(self):
         self.assertIsNone(
             self._deny("http://host/live/mse/api/ws?src=front_door", "dual_user")
@@ -145,21 +128,15 @@ class TestDenyResponseForRestreamStream(unittest.TestCase):
         )
 
     def test_multi_camera_role_denies_unassigned(self):
-        # garage is configured but not in dual_user's allow-list
         self.assertEqual(
             self._deny("http://host/live/mse/api/ws?src=garage", "dual_user"),
             403,
         )
 
-    # --- substream names resolve to their owning camera ---
-
     def test_allowed_substream_resolves_to_owning_camera(self):
-        # front_door_sub is owned by front_door, which limited_user may access
         self.assertIsNone(
             self._deny("http://host/live/mse/api/ws?src=front_door_sub", "limited_user")
         )
-
-    # --- multiple src values: deny if any is forbidden ---
 
     def test_multiple_src_one_forbidden_denied(self):
         self.assertEqual(
@@ -178,24 +155,18 @@ class TestDenyResponseForRestreamStream(unittest.TestCase):
             )
         )
 
-    # --- privileged roles bypass the check ---
-
     def test_admin_bypasses(self):
         self.assertIsNone(
             self._deny("http://host/live/mse/api/ws?src=back_door", "admin")
         )
 
     def test_builtin_viewer_role_bypasses(self):
-        # the built-in viewer role is not in the config allow-list map, so it
-        # is treated as full access
         self.assertIsNone(
             self._deny("http://host/live/mse/api/ws?src=back_door", "viewer")
         )
 
     def test_missing_role_bypasses(self):
         self.assertIsNone(self._deny("http://host/live/mse/api/ws?src=back_door", None))
-
-    # --- ad hoc sources are denied for every role ---
 
     def test_ad_hoc_ffmpeg_source_denied_for_all_roles(self):
         # shape of the source in GHSA-93xj-hg88-ffg7
@@ -246,7 +217,6 @@ class TestDenyResponseForRestreamStream(unittest.TestCase):
         self.mock_get.assert_not_called()
 
     def test_runtime_restream_stream_allowed(self):
-        # streams added through PUT /restream/streams only exist in go2rtc
         self._restreams("front_door", "wizard_test")
         self.assertIsNone(
             self._deny("http://host/live/mse/api/ws?src=wizard_test", "admin")
@@ -265,8 +235,6 @@ class TestDenyResponseForRestreamStream(unittest.TestCase):
         self.assertEqual(
             self._deny("http://host/live/mse/api/ws?src=wizard_test", "admin"), 403
         )
-
-    # --- path spellings the HTTP server normalizes before matching its location ---
 
     def test_path_variants_are_checked(self):
         for path in (

@@ -31,12 +31,10 @@ const MAX_QUEUED: usize = 2;
 /// How early a frame may come and still count as due, for jittery timestamps.
 const SLACK: f64 = 0.01;
 
-/// The socket the tracker of `camera` connects to.
 pub fn socket_path(cache_dir: &Path, camera: &str) -> PathBuf {
     cache_dir.join(format!("frames_{camera}.sock"))
 }
 
-/// The camera's frame slots and their time ledger, created by Frigate.
 struct Slots {
     frames: Vec<MmapMut>,
     times: MmapMut,
@@ -81,7 +79,6 @@ impl Slots {
     }
 }
 
-/// The tracker's end of the frame socket.
 struct Tracker {
     listener: UnixListener,
     stream: Option<UnixStream>,
@@ -151,8 +148,6 @@ impl Tracker {
     }
 }
 
-/// Picks frames at the detect rate from the decoded stream by their
-/// timestamps, so a camera sending more frames is thinned evenly.
 struct Pacer {
     interval: f64,
     next: Option<f64>,
@@ -191,7 +186,6 @@ pub struct Detector {
 }
 
 impl Detector {
-    /// Decodes for detection until `stop` is set or the stream is removed.
     pub fn run(&self, stream: Arc<Stream>, stats: &CameraStats, stop: &AtomicBool) {
         let mut tracker = match Tracker::bind(&self.socket) {
             Ok(tracker) => tracker,
@@ -362,7 +356,6 @@ impl Detector {
             // readers must not match the slot while it's being overwritten
             slots.set_time(slot, 0.0);
             scaler.scale(&picture, &mut slots.frames[slot])?;
-            // the time the frame arrived, as the capture thread stamped it
             let time = frame.wall;
             slots.set_time(slot, time);
             tracker.announce(slot, time);

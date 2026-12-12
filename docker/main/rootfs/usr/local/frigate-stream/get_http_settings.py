@@ -1,10 +1,3 @@
-"""Prints frigate-stream's HTTP settings as JSON to stdout.
-
-The settings name the listen addresses, whether the external listener uses
-TLS, the base path and the trusted proxy headers. The run script adds the
-certificate folder.
-"""
-
 import json
 import os
 import sys
@@ -36,7 +29,6 @@ try:
 except FileNotFoundError:
     config: dict[str, Any] = {}
 
-# an empty file loads as None
 config = config or {}
 
 tls_config: dict[str, Any] = config.get("tls", {})
@@ -76,8 +68,6 @@ if listen_config["internal_port"] == listen_config["external_port"]:
 
 
 def bind_addresses(key: str) -> list[str]:
-    """The addresses a listener binds: a bare port or "*" means every IPv4
-    address, and the IPv6 wildcard is added when IPv6 is on."""
     value = listen_config[key]
     port = listen_config[f"{key}_port"]
 
@@ -92,7 +82,6 @@ def bind_addresses(key: str) -> list[str]:
     return addresses
 
 
-# header names of proxy.header_map, so /auth can read them
 header_map: dict[str, Any] = (config.get("proxy") or {}).get("header_map") or {}
 trusted_headers = [
     header_map[field]

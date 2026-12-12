@@ -23,32 +23,25 @@ pub struct Config {
     pub rtsp: RtspConfig,
     #[serde(default)]
     pub webrtc: WebrtcConfig,
-    /// ffmpeg for the sources the server can't read itself.
     #[serde(default = "default_ffmpeg_path")]
     pub ffmpeg_path: String,
     /// Hardware the `#hardware` option of ffmpeg sources encodes with.
     #[serde(default)]
     pub ffmpeg_hardware: Hwaccel,
-    /// Directory holding the shared memory segments, /dev/shm on Linux.
     #[serde(default = "default_shm_dir")]
     pub shm_dir: PathBuf,
-    /// Where recording segments and the frame sockets go.
     #[serde(default = "default_cache_dir")]
     pub cache_dir: PathBuf,
-    /// File the server rewrites with its stats every second.
     #[serde(default)]
     pub stats_path: Option<PathBuf>,
     /// Names this run in the stats, so Frigate can tell them from the
     /// stats of a run that has since ended.
     #[serde(default)]
     pub session: Option<String>,
-    /// Log debug lines.
     #[serde(default)]
     pub debug: bool,
-    /// Seconds to wait before reconnecting a source.
     #[serde(default = "default_retry_interval")]
     pub retry_interval: f64,
-    /// Restreams by name, each with its sources in order of preference.
     #[serde(default)]
     pub streams: BTreeMap<String, Vec<String>>,
     #[serde(default)]
@@ -57,7 +50,6 @@ pub struct Config {
     pub ipc: IpcConfig,
     #[serde(default)]
     pub audio: AudioModelConfig,
-    /// Live transcription, null when no camera transcribes.
     #[serde(default)]
     pub transcription: Option<TranscriptionConfig>,
 }
@@ -85,14 +77,11 @@ impl Default for IpcConfig {
     }
 }
 
-/// The audio classifier, shared by every camera.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AudioModelConfig {
-    /// The YAMNet ONNX model.
     #[serde(default = "default_audio_model")]
     pub model: PathBuf,
-    /// The model's class names, one per line.
     #[serde(default = "default_audio_labelmap")]
     pub labelmap: PathBuf,
     /// The ONNX Runtime library, loaded once a camera detects audio.
@@ -196,8 +185,6 @@ pub struct CameraConfig {
 }
 
 impl CameraConfig {
-    /// Whether two configs run the camera the same way, audio detection and
-    /// live transcription aside.
     pub fn same_except_audio(&self, other: &Self) -> bool {
         self.enabled == other.enabled
             && self.inputs == other.inputs
@@ -205,7 +192,6 @@ impl CameraConfig {
             && self.record == other.record
     }
 
-    /// The stream that serves a role, if any input has it.
     pub fn stream_for(&self, role: Role) -> Option<&str> {
         self.inputs
             .iter()
@@ -217,7 +203,6 @@ impl CameraConfig {
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct CameraInput {
-    /// Name of the stream in the server that carries this input.
     pub stream: String,
     pub roles: Vec<Role>,
 }
@@ -228,7 +213,6 @@ pub struct DetectConfig {
     pub width: u32,
     pub height: u32,
     pub fps: f64,
-    /// Number of frame slots Frigate created in shared memory.
     pub slots: usize,
     #[serde(default)]
     pub hwaccel: Hwaccel,
@@ -237,25 +221,19 @@ pub struct DetectConfig {
     pub device: Option<String>,
 }
 
-/// A camera's audio detection settings, from Frigate's audio config.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct AudioConfig {
     #[serde(default)]
     pub enabled: bool,
-    /// The RMS volume a chunk needs before it is classified.
     #[serde(default = "default_min_volume")]
     pub min_volume: f64,
-    /// Labels that count as detections.
     #[serde(default)]
     pub listen: Vec<String>,
-    /// Minimum score per label, 0.8 for labels without one.
     #[serde(default)]
     pub thresholds: BTreeMap<String, f64>,
-    /// Class index to label overrides, merged over the model's labelmap.
     #[serde(default, deserialize_with = "index_keys")]
     pub labelmap: BTreeMap<usize, String>,
-    /// Threads the classifier uses.
     #[serde(default = "default_audio_threads")]
     pub threads: usize,
 }
@@ -263,12 +241,9 @@ pub struct AudioConfig {
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum RecordAudio {
-    /// Video only.
     #[default]
     None,
-    /// Audio as the camera sends it, when MP4 can carry it.
     Copy,
-    /// Audio as AAC, encoded here unless the camera sends AAC already.
     Aac,
 }
 
@@ -297,7 +272,6 @@ pub struct RecordConfig {
     pub enabled: bool,
     #[serde(default)]
     pub main: RecordOutput,
-    /// Set when the sub stream is recorded too.
     #[serde(default)]
     pub sub: Option<RecordOutput>,
 }
@@ -306,33 +280,13 @@ pub struct RecordConfig {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(tag = "command", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Command {
-    /// Adds a camera or replaces its config.
-    Camera {
-        name: String,
-        config: CameraConfig,
-    },
-    RemoveCamera {
-        name: String,
-    },
-    /// Adds a restream or replaces its sources.
-    Stream {
-        name: String,
-        sources: Vec<String>,
-    },
-    RemoveStream {
-        name: String,
-    },
-    /// Connects a stream's source again.
-    Reconnect {
-        name: String,
-    },
-    SetDebug {
-        enabled: bool,
-    },
-    /// Replaces the live transcription settings.
-    Transcription {
-        config: Option<TranscriptionConfig>,
-    },
+    Camera { name: String, config: CameraConfig },
+    RemoveCamera { name: String },
+    Stream { name: String, sources: Vec<String> },
+    RemoveStream { name: String },
+    Reconnect { name: String },
+    SetDebug { enabled: bool },
+    Transcription { config: Option<TranscriptionConfig> },
 }
 
 impl Config {
@@ -345,7 +299,6 @@ impl Config {
     }
 }
 
-/// The port of a listen address such as ":8554" or "0.0.0.0:8554".
 pub fn listen_port(listen: &str) -> Option<u16> {
     listen.rsplit_once(':')?.1.parse().ok()
 }
@@ -367,7 +320,6 @@ pub fn bind_address(listen: &str) -> String {
 /// megabits over a 100 ms round trip.
 const VIEWER_SEND_BUFFER: u32 = 256 << 10;
 
-/// Listens on a listen address such as ":8554", with the viewer send buffer.
 pub async fn listen(listen: &str) -> std::io::Result<tokio::net::TcpListener> {
     let address = tokio::net::lookup_host(bind_address(listen))
         .await?

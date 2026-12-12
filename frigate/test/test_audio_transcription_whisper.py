@@ -1,5 +1,3 @@
-"""Tests for local Whisper post-event audio transcription over enrichment RPC."""
-
 import ast
 import builtins
 import unittest
@@ -293,11 +291,9 @@ class TestAudioTranscriptionWhisper(unittest.TestCase):
                 _tracked_object_payload(), PostProcessDataEnum.tracked_object
             )
 
-        # EnrichmentError must not trigger a retry
         self.assertEqual(client.whisper_transcribe_wav.call_count, 1)
         requestor.send_data.assert_not_called()
 
-        # Repeated OSError/EOFError exhausts the single retry and returns cleanly
         client.whisper_transcribe_wav.reset_mock()
         client.whisper_transcribe_wav.side_effect = [
             EOFError("closed"),

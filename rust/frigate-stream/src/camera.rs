@@ -1,6 +1,3 @@
-//! Each camera's consumers: detection, recording (main and sub) and audio,
-//! one thread each, all fed from the camera's streams in the hub.
-
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -20,14 +17,11 @@ struct Running {
     stop: Arc<AtomicBool>,
     threads: Vec<JoinHandle<()>>,
     stats: Arc<CameraStats>,
-    /// Audio detection settings, read by the audio thread as it runs.
     audio: Arc<Mutex<Option<AudioConfig>>>,
-    /// The live transcription flag, read by the audio thread as it runs.
     transcribe: Arc<AtomicBool>,
 }
 
 impl Running {
-    /// Whether the camera is running with audio detection on.
     fn detects_audio(&self) -> bool {
         self.config.enabled && self.config.audio.as_ref().is_some_and(|a| a.enabled)
     }

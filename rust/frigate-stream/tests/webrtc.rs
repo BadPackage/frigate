@@ -1,6 +1,3 @@
-//! A WebRTC viewer, played by a second str0m peer, receives the camera's
-//! video and audio in real time. Needs ffmpeg with libx264 on the PATH.
-
 mod webrtc_peer;
 
 use std::time::{Duration, Instant};
@@ -81,7 +78,6 @@ async fn view(source: &str, port: u16, audio_codec: Codec) {
 
     let mut video = (0, false, None);
     let mut audio = (0, None);
-    // when the first audio arrived, and the media time of the first and last
     let mut audio_span: Option<(Instant, f64, f64)> = None;
     let started = Instant::now();
 
@@ -101,7 +97,6 @@ async fn view(source: &str, port: u16, audio_codec: Codec) {
                 Output::Event(Event::MediaData(data)) => match data.params.spec().codec {
                     Codec::H264 => {
                         video.0 += 1;
-                        // a key frame comes first, with its parameter sets
                         if video.0 == 1 {
                             video.1 = has_sps(&data.data);
                         }
@@ -121,8 +116,6 @@ async fn view(source: &str, port: u16, audio_codec: Codec) {
         receive(&mut rtc, &socket, deadline).await;
     }
 
-    // media arrives as fast as the camera makes it: a viewer that got a
-    // seventh of it once still passed a count of 10 frames
     let (_, first, last) = audio_span.expect("no audio arrived");
     let played = PLAYED.as_secs_f64();
     assert!(
@@ -140,5 +133,4 @@ async fn view(source: &str, port: u16, audio_codec: Codec) {
     assert_eq!(audio.1, Some(audio_codec));
 }
 
-/// How long the viewer plays once audio arrives.
 const PLAYED: Duration = Duration::from_secs(4);

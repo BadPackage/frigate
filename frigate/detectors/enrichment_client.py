@@ -71,8 +71,6 @@ class EnrichmentError(RuntimeError):
 
 @dataclass(frozen=True)
 class TensorSpec:
-    """Metadata for one ONNX model input or output tensor."""
-
     name: str
     dtype: str
     shape: tuple[int | None, ...]
@@ -80,8 +78,6 @@ class TensorSpec:
 
 @dataclass(frozen=True)
 class LoadedModel:
-    """Metadata returned by the server when an enrichment model is loaded."""
-
     model_id: int
     device: str
     inputs: tuple[TensorSpec, ...]
@@ -90,16 +86,12 @@ class LoadedModel:
 
 @dataclass(frozen=True)
 class SemanticModel:
-    """Metadata returned by the server when a semantic search model is loaded."""
-
     model_id: int
     device: str
 
 
 @dataclass(frozen=True)
 class FaceConfigResult:
-    """Metadata returned by the server when face recognition models are configured."""
-
     detector_model_id: int
     detector_device: str
     embedder_model_id: int
@@ -108,8 +100,6 @@ class FaceConfigResult:
 
 @dataclass(frozen=True)
 class WhisperResult:
-    """Transcription result returned by the server for a WAV audio clip."""
-
     text: str
     language: str
     device: str
@@ -117,24 +107,20 @@ class WhisperResult:
 
 
 def enrichment_socket_path() -> str:
-    """Return the configured enrichment RPC Unix domain socket path."""
     return os.environ.get("FRIGATE_ENRICHMENT_SOCKET") or DEFAULT_ENRICHMENT_SOCKET
 
 
 def is_unknown_model_error(err: EnrichmentError) -> bool:
-    """Whether an EnrichmentError indicates a missing or expired model_id."""
     message = str(err).lower()
     return "model_id" in message
 
 
 def is_face_unconfigured_error(err: EnrichmentError) -> bool:
-    """Whether an EnrichmentError indicates the face engine must be reconfigured."""
     message = str(err).lower()
     return "not configured" in message or "model_id" in message
 
 
 def _recv_exact(sock: socket.socket, size: int) -> bytearray:
-    """Read exactly `size` bytes from `sock` or raise EOFError."""
     buf = bytearray(size)
     view = memoryview(buf)
     received = 0
@@ -155,7 +141,6 @@ def _send_frame(
     header: dict[str, Any],
     payloads: list[memoryview] | None = None,
 ) -> None:
-    """Write one length-prefixed JSON header and optional raw tensor payloads."""
     header_bytes = json.dumps(header, separators=(",", ":")).encode("utf-8")
     sock.sendall(struct.pack("<I", len(header_bytes)) + header_bytes)
 
@@ -168,7 +153,6 @@ def _send_frame(
 def _recv_frame(
     sock: socket.socket, *, expect_payload: bool = False
 ) -> tuple[dict[str, Any], bytearray]:
-    """Read one length-prefixed JSON header and optional raw tensor payload."""
     length_bytes = _recv_exact(sock, 4)
     (header_len,) = struct.unpack("<I", length_bytes)
 
@@ -205,7 +189,6 @@ def _recv_frame(
 def _encode_inputs(
     inputs: dict[str, Any],
 ) -> tuple[list[dict[str, Any]], list[memoryview]]:
-    """Convert numpy input tensors into wire metadata and zero-copy views."""
     specs: list[dict[str, Any]] = []
     views: list[memoryview] = []
 
@@ -242,7 +225,6 @@ def _encode_inputs(
 def _decode_outputs(
     specs: list[dict[str, Any]], payload: bytearray
 ) -> list[np.ndarray]:
-    """Slice concatenated little-endian output bytes into numpy arrays."""
     results: list[np.ndarray] = []
     offset = 0
 
@@ -282,7 +264,6 @@ def _decode_outputs(
 
 
 def _parse_tensor_specs(raw_specs: list[dict[str, Any]]) -> tuple[TensorSpec, ...]:
-    """Parse input or output tensor specs from a load_model response."""
     return tuple(
         TensorSpec(
             name=str(spec["name"]),
@@ -348,7 +329,6 @@ class EnrichmentClient:
         self._connections_lock = threading.Lock()
 
     def _connect(self, wait_timeout: float) -> socket.socket:
-        """Connect to the Unix socket, retrying briefly while the server starts."""
         deadline = time.monotonic() + max(0.0, wait_timeout)
         delay = 0.05
 
@@ -405,7 +385,6 @@ class EnrichmentClient:
         conn.close()
 
     def close(self) -> None:
-        """Close all open thread-local connections held by this client."""
         with self._connections_lock:
             connections = list(self._connections)
             self._connections.clear()
@@ -446,12 +425,10 @@ class EnrichmentClient:
             raise
 
     def ping(self) -> bool:
-        """Verify the enrichment server is reachable and responsive."""
         self._rpc({"op": "ping"}, retry_on_stale=True)
         return True
 
     def load_model(self, path: str, device: str, model_type: str) -> LoadedModel:
-        """Load an ONNX enrichment model in frigate-detector and return its handle."""
         header, _ = self._rpc(
             {
                 "op": "load_model",
@@ -485,14 +462,12 @@ class EnrichmentClient:
         return _decode_outputs(header.get("outputs", []), payload)
 
     def unload_model(self, model_id: int) -> None:
-        """Unload a previously loaded enrichment model."""
         self._rpc(
             {"op": "unload_model", "model_id": model_id},
             retry_on_stale=False,
         )
 
     def loaded_devices(self) -> list[dict[str, Any]]:
-        """Return the enrichment models currently loaded on the server."""
         header, _ = self._rpc({"op": "loaded_devices"}, retry_on_stale=True)
         models = header.get("models", [])
         return list(models)
@@ -506,7 +481,6 @@ class EnrichmentClient:
         tokenizer_path: str | None = None,
         preprocessor_config_path: str | None = None,
     ) -> SemanticModel:
-        """Load a native Rust semantic search model (Jina v1 or v2)."""
         header, _ = self._rpc(
             {
                 "op": "semantic_load",
@@ -525,7 +499,6 @@ class EnrichmentClient:
         )
 
     def semantic_embed_text(self, model_id: int, texts: list[str]) -> np.ndarray:
-        """Tokenize and embed a batch of text strings in Rust."""
         header, payload = self._rpc(
             {
                 "op": "semantic_embed_text",
@@ -538,7 +511,6 @@ class EnrichmentClient:
         return _decode_outputs(header.get("outputs", []), payload)[0]
 
     def semantic_embed_images(self, model_id: int, images: list[bytes]) -> np.ndarray:
-        """Decode, preprocess, and embed a batch of encoded images in Rust."""
         views = [memoryview(img).cast("B") for img in images]
         header, payload = self._rpc(
             {
@@ -564,7 +536,6 @@ class EnrichmentClient:
         unknown_score: float = 0.8,
         blur_confidence_filter: bool = True,
     ) -> FaceConfigResult:
-        """Configure native Rust face detection, recognition, and gallery settings."""
         header, _ = self._rpc(
             {
                 "op": "face_configure",
@@ -604,7 +575,6 @@ class EnrichmentClient:
         crop_width: int = 0,
         crop_height: int = 0,
     ) -> tuple[dict[str, Any], bytearray]:
-        """Run end-to-end face detection, alignment, quality check, and recognition."""
         payloads: list[memoryview] | None = None
         raw_rgb_bytes = 0
         if raw_rgb is not None:
@@ -638,7 +608,6 @@ class EnrichmentClient:
     def face_recognize(
         self, image_bytes: bytes | bytearray | memoryview, threshold: float = 0.5
     ) -> dict[str, Any]:
-        """Detect the largest face in an encoded image and classify it in Rust."""
         view = memoryview(image_bytes).cast("B")
         header, _ = self._rpc(
             {
@@ -654,7 +623,6 @@ class EnrichmentClient:
     def face_detect_crop(
         self, image_bytes: bytes | bytearray | memoryview, threshold: float = 0.5
     ) -> dict[str, Any]:
-        """Detect the largest face bounding box in an encoded image in Rust."""
         view = memoryview(image_bytes).cast("B")
         header, _ = self._rpc(
             {
@@ -668,7 +636,6 @@ class EnrichmentClient:
         return header
 
     def face_reprocess(self, image_path: str, threshold: float = 0.5) -> dict[str, Any]:
-        """Reprocess a saved tight face crop file on disk in Rust."""
         header, _ = self._rpc(
             {
                 "op": "face_reprocess",
@@ -680,7 +647,6 @@ class EnrichmentClient:
         return header
 
     def face_clear_gallery(self) -> None:
-        """Clear cached face gallery centroids so the next query triggers a rebuild."""
         self._rpc({"op": "face_clear_gallery"}, retry_on_stale=True)
 
     def whisper_transcribe_wav(
@@ -692,7 +658,6 @@ class EnrichmentClient:
         model_size: str = "small",
         model_dir: str | None = None,
     ) -> WhisperResult:
-        """Transcribe a WAV audio clip using Whisper in frigate-detector."""
         view = memoryview(wav_bytes).cast("B")
         header: dict[str, Any] = {
             "op": "whisper_transcribe_wav",
@@ -724,7 +689,6 @@ _default_client_lock = threading.Lock()
 
 
 def get_enrichment_client(socket_path: str | None = None) -> EnrichmentClient:
-    """Return a shared EnrichmentClient for the given or configured socket."""
     global _default_client
     path = socket_path or enrichment_socket_path()
 

@@ -6,7 +6,6 @@ use super::histogram::correlation;
 use super::ptz::Transform;
 use super::regions::Detection as Found;
 
-/// What a detection carried through the tracker, as Frigate's `data`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DetectionData {
     pub found: Found,
@@ -14,7 +13,6 @@ pub struct DetectionData {
     pub centroid: [i64; 2],
 }
 
-/// A norfair `Detection` of two points: the box corners.
 #[derive(Clone, Debug)]
 pub struct Detection {
     pub points: [f64; 4],
@@ -52,7 +50,6 @@ pub struct KalmanFilter {
     r: f64,
 }
 
-/// The settings of a filter, as `OptimizedKalmanFilterFactory` took them.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FilterSettings {
     pub r: f64,
@@ -103,7 +100,6 @@ impl KalmanFilter {
     }
 }
 
-/// A norfair `TrackedObject`.
 #[derive(Clone, Debug)]
 pub struct TrackedObject {
     hit_counter: i64,
@@ -210,8 +206,6 @@ impl TrackedObject {
     }
 }
 
-/// Hands out the ids of objects that finish initializing. norfair counted
-/// them per process, which was one camera.
 #[derive(Debug, Default)]
 pub struct IdSource {
     count: u64,
@@ -325,7 +319,6 @@ fn match_greedy(mut matrix: Vec<f32>, cols: usize, threshold: f64) -> Vec<(usize
     pairs
 }
 
-/// The settings of one norfair `Tracker`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TrackerSettings {
     pub filter: FilterSettings,
@@ -337,7 +330,6 @@ pub struct TrackerSettings {
     pub reid: Option<(f64, i64)>,
 }
 
-/// A norfair `Tracker` with a scalar distance.
 #[derive(Debug)]
 pub struct Tracker {
     pub settings: TrackerSettings,
@@ -415,7 +407,6 @@ impl Tracker {
         (unmatched_dets, matched, unmatched_objs)
     }
 
-    /// Merge initializing objects that look like lost ones into them.
     fn reidentify(&mut self, objects: &[usize], candidates: &[usize]) {
         let Some((threshold, _)) = self.settings.reid else {
             return;
@@ -453,8 +444,6 @@ impl Tracker {
         }
     }
 
-    /// norfair's `Tracker.update`: step every object, match the detections,
-    /// and start objects for the rest. Returns the active objects.
     pub fn update(
         &mut self,
         mut detections: Vec<Detection>,
@@ -550,7 +539,6 @@ impl Tracker {
             .collect()
     }
 
-    /// Stop tracking an object, as Frigate did for expired ones.
     pub fn remove(&mut self, global_id: u64) {
         self.objects.retain(|o| o.global_id != Some(global_id));
     }

@@ -1,31 +1,19 @@
-//! ArcFace/MobileFaceNet input preprocessing, embedding math, robust
-//! trimmed-mean class centroids and gallery classification.
-
 use std::collections::HashMap;
 
 use crate::track::image::Image;
 
 use super::log_debug;
 
-/// Side length of the ArcFace / MobileFaceNet input tensor.
 pub const ARCFACE_INPUT_SIZE: usize = 112;
 
 /// Minimum cosine similarity gap between top two people before clamping to unknown.
 pub const MIN_MARGIN: f32 = 0.08;
 
-/// Default per-dimension trim fraction for `build_class_mean`.
 pub const DEFAULT_TRIM: f64 = 0.15;
-
-/// Default vector-wise cosine outlier threshold for `build_class_mean`.
 pub const DEFAULT_OUTLIER_THRESHOLD: f32 = 0.30;
-
-/// Default minimum retained sample fraction for `build_class_mean`.
 pub const DEFAULT_MIN_KEEP_FRAC: f64 = 0.7;
-
-/// Default maximum outlier filtering iterations for `build_class_mean`.
 pub const DEFAULT_MAX_ITERS: usize = 3;
 
-/// Convert an aligned 112x112 RGB face into ArcFace's NCHW float32 tensor.
 pub fn preprocess_arcface(aligned_rgb: &Image) -> Result<Vec<f32>, String> {
     if aligned_rgb.width != ARCFACE_INPUT_SIZE
         || aligned_rgb.height != ARCFACE_INPUT_SIZE
@@ -50,7 +38,6 @@ pub fn preprocess_arcface(aligned_rgb: &Image) -> Result<Vec<f32>, String> {
     Ok(out)
 }
 
-/// L2-normalize an embedding vector using `norm + 1e-9`.
 pub fn l2_normalize(emb: &[f32]) -> Vec<f32> {
     let norm = emb.iter().map(|&v| v * v).sum::<f32>().sqrt();
     let denom = norm + 1e-9;
@@ -163,7 +150,6 @@ pub fn build_class_mean(
     l2_normalize(&final_mean)
 }
 
-/// Map cosine similarity to recognition confidence via Frigate's sigmoid.
 pub fn similarity_to_confidence(cosine_similarity: f64) -> f64 {
     1.0 / (1.0 + (-20.0 * (cosine_similarity - 0.3)).exp())
 }

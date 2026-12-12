@@ -1,6 +1,3 @@
-//! Numeric helpers that reproduce NumPy's and Python's results.
-
-/// NumPy's virtual index of a quantile for the linear method.
 fn virtual_index(n: usize, q: f64) -> f64 {
     (n as f64 - 1.0) * (q / 100.0)
 }
@@ -21,7 +18,6 @@ pub fn percentile(values: &[i64], q: f64) -> f64 {
     percentile_sorted(&sorted, q)
 }
 
-/// [`percentile`] of values already sorted ascending.
 pub fn percentile_sorted(sorted: &[i64], q: f64) -> f64 {
     let n = sorted.len();
     let virtual_index = virtual_index(n, q);
@@ -40,7 +36,6 @@ pub fn percentile_sorted(sorted: &[i64], q: f64) -> f64 {
     lerp(a as f64, (b - a) as f64, b as f64, gamma)
 }
 
-/// [`percentile`] of 8 bit values, by counting them.
 pub fn percentile_u8(histogram: &[u32; 256], count: usize, q: f64) -> f64 {
     let kth = |k: usize| -> i64 {
         let mut seen = 0usize;

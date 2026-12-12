@@ -39,10 +39,8 @@ use crate::media::{Codec, Frame, Kind, to_annex_b, unix_now};
 use crate::timeline::Timeline;
 use crate::{debug, info, warning};
 
-/// A peer that hasn't connected by now is given up.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// How long an offer waits for the viewer's host name to resolve.
 const HOST_LOOKUP_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Video frames that waited longer than this, in seconds, since they arrived
@@ -101,16 +99,12 @@ struct Routes {
 pub struct WebRtc {
     socket: Arc<UdpSocket>,
     local: SocketAddr,
-    /// Addresses advertised as host candidates.
     candidates: Vec<SocketAddr>,
-    /// Whether to also offer the address the viewer reached Frigate at, which
-    /// configured candidates turn off.
     offer_viewer_host: bool,
     routes: Mutex<Routes>,
 }
 
 impl WebRtc {
-    /// Binds the shared UDP socket and works out the candidates to offer.
     pub async fn start(
         listen: &str,
         extra: &[String],
@@ -142,7 +136,6 @@ impl WebRtc {
             } else if let Ok(addr) = candidate.parse::<SocketAddr>() {
                 candidates.push(addr);
             } else if let Some((host, p)) = candidate.rsplit_once(':') {
-                // a host name, resolved now
                 let p: u16 = p.parse().unwrap_or(port);
                 match tokio::net::lookup_host((host, p)).await {
                     Ok(addrs) => candidates.extend(addrs.filter(|a| a.is_ipv4())),
@@ -224,9 +217,6 @@ impl WebRtc {
         }
     }
 
-    /// Answers an offer and starts the peer, which runs until the viewer
-    /// leaves. The returned channel takes the viewer's trickled candidates.
-    ///
     /// `viewer_host` is the host name the viewer reached Frigate at. Behind a
     /// reverse proxy or Docker's port publishing the server's own addresses
     /// aren't reachable, but that host usually forwards the WebRTC port too.
@@ -239,7 +229,6 @@ impl WebRtc {
         let mids = offer_mids(offer);
         let offer = SdpOffer::from_sdp_string(offer).map_err(|e| format!("invalid offer: {e}"))?;
 
-        // the stream must be connected to pick the codecs
         let mut sub = stream.subscribe("webrtc").live(VIEWER_MAX_DELAY);
         let tracks = sub
             .wait_tracks(Duration::from_secs(15))
@@ -283,8 +272,6 @@ impl WebRtc {
             .accept_offer(offer)
             .map_err(|e| format!("can't answer the offer: {e}"))?;
 
-        // the video and audio the browser receives on, with the payload
-        // types it accepted for this stream's codecs
         let mut video = None;
         let mut audio = None;
 
@@ -412,7 +399,6 @@ impl WebRtc {
             .await
             .map_err(|e| e.to_string())?;
 
-        // the answer lists every candidate, so only the viewer's trickle
         while let Some(Ok(message)) = socket.recv().await {
             let Message::Text(text) = message else {
                 continue;
@@ -433,7 +419,6 @@ impl WebRtc {
     }
 }
 
-/// The media sections of an offer, by their mids, in order.
 fn offer_mids(offer: &str) -> Vec<Mid> {
     offer
         .lines()
@@ -510,7 +495,6 @@ impl Peer {
                                 "WebRTC viewer of {} asked for a key frame",
                                 self.stream.name
                             );
-                            // a recent replay's key frame is already on its way
                             if !self.replayed_recently() {
                                 self.replay();
                             }
@@ -567,8 +551,6 @@ impl Peer {
                 },
                 frame = self.sub.recv(), if connected => match frame {
                     Ok(frame) => self.write(&frame)?,
-                    // frames were dropped, so what follows can't decode
-                    // until a key frame
                     Err(RecvError::Lagged(_)) if self.replayed_recently() => self.need_key = true,
                     Err(RecvError::Lagged(_)) => self.replay(),
                     Err(RecvError::Closed) => return Ok(()),
@@ -582,7 +564,6 @@ impl Peer {
         }
     }
 
-    /// Starts over from the stream's latest key frame and the frames since.
     fn replay(&mut self) {
         self.sub = self.stream.subscribe("webrtc").live(VIEWER_MAX_DELAY);
         self.need_key = true;
@@ -712,8 +693,6 @@ impl Peer {
     }
 }
 
-/// Transcodes one AAC frame to 48 kHz Opus packets anchored to `pts` on the
-/// source AAC track's clock.
 fn transcode_aac_to_opus(
     transcoder: &mut AudioConversion,
     pts: i64,
@@ -766,7 +745,6 @@ fn stun_username(data: &[u8]) -> Option<String> {
     None
 }
 
-/// IPv4 addresses of this host's interfaces, except loopback.
 /// The host name a request reached Frigate at, without its port: an outer
 /// proxy's X-Forwarded-Host (nginx passes the browser's Host there when no
 /// proxy set one), else Host.
@@ -776,11 +754,9 @@ pub fn viewer_host(headers: &axum::http::HeaderMap) -> Option<String> {
         .or_else(|| headers.get(axum::http::header::HOST))?
         .to_str()
         .ok()?;
-    // a proxy chain lists hosts from the first one on
     let host = value.split(',').next()?.trim();
 
     let host = if let Some(rest) = host.strip_prefix('[') {
-        // [v6] or [v6]:port
         rest.split(']').next()?
     } else if host.matches(':').count() == 1 {
         host.split(':').next()?
@@ -791,8 +767,6 @@ pub fn viewer_host(headers: &axum::http::HeaderMap) -> Option<String> {
     (!host.is_empty()).then(|| host.to_string())
 }
 
-/// The viewer's host name as a candidate on the WebRTC port, unless it's a
-/// loopback address no remote viewer could use.
 async fn resolve_viewer_host(host: &str, port: u16) -> Option<SocketAddr> {
     let ip = match host.parse::<IpAddr>() {
         Ok(ip) => ip,
@@ -809,7 +783,6 @@ async fn resolve_viewer_host(host: &str, port: u16) -> Option<SocketAddr> {
                     return None;
                 }
             };
-            // the shared socket answers IPv4 viewers for sure
             addrs.iter().find(|a| a.is_ipv4()).or(addrs.first())?.ip()
         }
     };
@@ -852,7 +825,6 @@ fn interface_addresses() -> Vec<IpAddr> {
     out
 }
 
-/// This host's public IPv4 address, asked of a STUN server.
 async fn public_address(server: &str) -> Result<IpAddr, String> {
     let socket = UdpSocket::bind("0.0.0.0:0")
         .await
@@ -941,7 +913,6 @@ mod tests {
             resolve_viewer_host("192.168.1.10", 8555).await,
             Some("192.168.1.10:8555".parse().unwrap())
         );
-        // nobody else can reach the server there
         assert_eq!(resolve_viewer_host("127.0.0.1", 8555).await, None);
         assert_eq!(resolve_viewer_host("localhost", 8555).await, None);
         assert_eq!(
@@ -953,17 +924,14 @@ mod tests {
     #[test]
     fn a_key_frame_backlog_is_placed_at_the_live_edge() {
         let mut clock = LiveClock::default();
-        // two seconds of 25 fps frames that arrived before the viewer joined
         let backlog: Vec<i64> = (0..50)
             .map(|i| clock.place(i * 3600, 2.0 - f64::from(i as u32) * 0.04, 90_000))
             .collect();
 
-        // they land together, just behind where a frame taken now would be
         assert_eq!(backlog[0], 171_000);
         assert!(backlog.windows(2).all(|w| w[1] > w[0]));
         assert!(backlog[47] - backlog[0] == 47 * CATCH_UP_STEP);
 
-        // the next frames are on time and keep their own spacing
         let live: Vec<i64> = (50..60)
             .map(|i| clock.place(i * 3600, 0.01, 90_000))
             .collect();
@@ -994,7 +962,6 @@ mod tests {
 
     #[test]
     fn aac_to_opus_transcoding_stays_anchored_across_gaps_and_skew() {
-        // Synthesize valid 8 kHz AAC packets via AudioConversion
         let depacketizer =
             Depacketizer::new("audio", "pcma", 8000, NonZeroU16::new(1), None).unwrap();
         let Some(ParametersRef::Audio(params)) = depacketizer.parameters() else {
@@ -1015,11 +982,9 @@ mod tests {
         assert!(aac_packets.len() >= 20);
 
         let Ok(mut transcoder) = AudioConversion::new(&aac_maker.track, Codec::Opus) else {
-            // FFmpeg without libopus
             return;
         };
 
-        // Feed packets with a 1 s gap mid-stream plus +1% clock skew
         let mut emitted = Vec::new();
         let mut last_in_48k = 0i64;
         for (idx, (_, data)) in aac_packets.iter().enumerate() {
@@ -1037,7 +1002,6 @@ mod tests {
             "Opus MediaTime was not strictly monotonic"
         );
         let final_pts = *emitted.last().unwrap();
-        // Output 48 kHz timestamp tracks incoming 1 s gap + skew closely
         let drift_48k = (last_in_48k - final_pts).abs();
         assert!(
             drift_48k < 48_000 / 2,

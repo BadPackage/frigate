@@ -31,10 +31,8 @@ MEDIA = os.path.join(OUT, "media")
 MAPPINGS = os.path.join(OUT, "mappings")
 GOLDEN = os.path.join(OUT, "golden")
 
-# where the container sees the fixtures; mapping paths use it
 CONTAINER_ROOT = "/fixtures"
 
-# the vod directives of docker/main/rootfs/usr/local/nginx/conf/nginx.conf
 NGINX_CONF = """
 daemon off;
 master_process off;
@@ -97,7 +95,6 @@ def ffmpeg(name: str, *args: str) -> None:
 
 
 def make_media() -> None:
-    """Recordings shaped like Frigate's: short files, low resolution, test patterns."""
     os.makedirs(MEDIA, exist_ok=True)
     video = "testsrc2=size=96x64:rate={rate}"
     tone = "sine=frequency=440:sample_rate={rate}"
@@ -107,7 +104,6 @@ def make_media() -> None:
     ]
     aac = ["-c:a", "aac", "-b:a", "16k", "-ac", "1"]
 
-    # four consecutive 10 s segments of one camera, as the recorder writes them
     for i in range(4):
         ffmpeg(
             f"a{i}.mp4",
@@ -116,7 +112,6 @@ def make_media() -> None:
             "-t", "10", *h264, "-g", "30", *aac,
         )
 
-    # video only, with keyframes at uneven times
     ffmpeg(
         "b.mp4",
         "-f", "lavfi", "-i", video.format(rate=20),
@@ -124,7 +119,6 @@ def make_media() -> None:
         "-force_key_frames", "0,1.3,2.1,5.0,8.7,9.2",
     )
 
-    # H.265 with 8 kHz audio
     ffmpeg(
         "c.mp4",
         "-f", "lavfi", "-i", video.format(rate=15),
@@ -135,7 +129,6 @@ def make_media() -> None:
         *aac,
     )
 
-    # ffmpeg's own defaults: B-frames, edit lists, stereo 44.1 kHz
     ffmpeg(
         "d.mp4",
         "-f", "lavfi", "-i", video.format(rate=25),
@@ -145,7 +138,6 @@ def make_media() -> None:
         "-c:a", "aac", "-b:a", "24k", "-ac", "2",
     )
 
-    # audio that stops 6 s before the video does
     ffmpeg(
         "e.mp4",
         "-f", "lavfi", "-i", video.format(rate=15),
@@ -153,7 +145,6 @@ def make_media() -> None:
         *h264, "-g", "30", *aac, "-t", "10",
     )
 
-    # a sub stream at a smaller size
     ffmpeg(
         "s0.mp4",
         "-f", "lavfi", "-i", "testsrc2=size=64x48:rate=5",
@@ -163,7 +154,6 @@ def make_media() -> None:
 
 
 def probe(name: str) -> dict:
-    """Duration, keyframe offsets and audio length, as Frigate stores them."""
     path = os.path.join(MEDIA, name)
     duration = float(
         run("ffprobe", "-v", "error", "-show_entries", "format=duration",
@@ -174,7 +164,6 @@ def probe(name: str) -> dict:
         "packet=codec_type,stream_index,pts_time,duration_time,flags",
         "-of", "csv=p=0", path,
     )
-    # frigate.util.media.parse_playback_index
     keyframes: list[int] = []
     audio = 0.0
     for line in packets.strip().splitlines():
@@ -188,12 +177,10 @@ def probe(name: str) -> dict:
 
 def clip(name: str, info: dict, start_ms: int = 0, end_ms: int | None = None,
          index: bool = True) -> tuple[dict, int]:
-    """One mapping clip for [start_ms, end_ms) of a file, like plan_clip."""
     duration = int(info["duration"] * 1000)
     clip_from = None
 
     if start_ms > 0:
-        # snapped back to the keyframe before, as plan_clip does
         clip_from = max(k for k in info["keyframes"] if k <= start_ms)
         duration -= clip_from
 
@@ -357,7 +344,6 @@ def record(image: str, cases: list[str]) -> None:
                         if line and not line.startswith("#")
                     ]
 
-            # requests past the end and malformed names
             for name in ("seg-999-v1-a1-x3.m4s", "init-c99-v1-x3.mp4", "nothing.txt"):
                 status, content_type, _ = fetch(port, f"{base}/{name}")
                 responses[f"{case}/{name}"] = {

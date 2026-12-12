@@ -21,21 +21,17 @@ use crate::{debug, source};
 /// viewer switching pages doesn't make it reconnect.
 const LINGER: Duration = Duration::from_secs(5);
 
-/// Frames a consumer can fall behind before it loses some.
 const CHANNEL_FRAMES: usize = 1024;
 
 /// A GOP longer than this is not kept for new consumers, who wait for the
 /// next key frame instead.
 const MAX_GOP_BYTES: usize = 32 << 20;
 
-/// Settings the sources of every stream share.
 pub struct Context {
     pub runtime: Handle,
     pub ffmpeg_path: String,
     pub ffmpeg_hardware: Hwaccel,
-    /// Port of this server's RTSP listener, which ffmpeg sources publish to.
     pub rtsp_port: Option<u16>,
-    /// Credentials of the RTSP server, for ffmpeg reading other streams.
     pub rtsp_auth: Option<(String, String)>,
     pub retry_interval: Duration,
     /// Sources waiting for their ffmpeg child to publish, by path.
@@ -92,7 +88,6 @@ impl Hub {
         lock(&self.streams).values().cloned().collect()
     }
 
-    /// A stream viewers may watch: not one of Frigate's internal streams.
     pub fn get_public(&self, name: &str) -> Option<Arc<Stream>> {
         if is_internal(name) {
             return None;
@@ -122,7 +117,6 @@ impl Hub {
         stream
     }
 
-    /// Removes a stream. Its consumers are told it closed.
     pub fn remove(&self, name: &str) -> bool {
         let removed = lock(&self.streams).remove(name);
 
@@ -136,17 +130,12 @@ impl Hub {
     }
 }
 
-/// What the stream's consumers and the API see of its source.
 #[derive(Default)]
 pub struct SourceStatus {
     pub online: bool,
-    /// The source the stream is connected to or trying.
     pub url: String,
-    /// When the source connected again after its first connection, over
-    /// the last hour.
     pub reconnects: VecDeque<Instant>,
     connected_before: bool,
-    /// Times a source connected, ever.
     connections: u64,
     pub last_error: Option<String>,
 }
@@ -162,7 +151,6 @@ impl SourceStatus {
         }
     }
 
-    /// Reconnects over the last hour.
     pub fn reconnects_last_hour(&mut self) -> usize {
         self.prune_reconnects();
         self.reconnects.len()
@@ -172,7 +160,6 @@ impl SourceStatus {
 struct State {
     sources: Vec<String>,
     tracks: Option<Arc<Tracks>>,
-    /// Frames since the last video key frame, for consumers that join.
     gop: Vec<Arc<Frame>>,
     gop_bytes: usize,
     consumers: BTreeMap<u64, String>,
@@ -187,7 +174,6 @@ pub struct Stream {
     state: Mutex<State>,
     tx: broadcast::Sender<Arc<Frame>>,
     closed: watch::Sender<bool>,
-    /// Bytes of media received, for bitrate.
     pub bytes: AtomicU64,
 }
 
@@ -241,7 +227,6 @@ impl Stream {
 
         state.sources = sources;
 
-        // reconnect to the new source
         if let Some(producer) = state.producer.take() {
             producer.abort();
             Self::reset(&mut state);
@@ -249,8 +234,6 @@ impl Stream {
         }
     }
 
-    /// Drops the source connection and makes a new one, for a source that
-    /// sends something its consumers can't use.
     pub fn reconnect(self: &Arc<Self>) {
         let mut state = lock(&self.state);
 
@@ -346,7 +329,6 @@ impl Stream {
         lock(&self.state).status.connections
     }
 
-    /// Called by the source when it connected and knows its tracks.
     pub fn connected(&self, url: &str, tracks: Arc<Tracks>) {
         let mut state = lock(&self.state);
         state.tracks = Some(tracks);
@@ -364,7 +346,6 @@ impl Stream {
         state.status.prune_reconnects();
     }
 
-    /// Called by the source when its connection failed or ended.
     pub fn disconnected(&self, url: &str, error: Option<String>) {
         let mut state = lock(&self.state);
         state.status.online = false;
@@ -374,7 +355,6 @@ impl Stream {
         state.gop_bytes = 0;
     }
 
-    /// Hands a frame from the source to every consumer.
     pub fn publish(&self, frame: Frame) {
         self.bytes
             .fetch_add(frame.data.len() as u64, Ordering::Relaxed);
@@ -408,7 +388,6 @@ impl Stream {
             }
         }
 
-        // only fails when nobody listens
         let _ = self.tx.send(frame);
     }
 }
@@ -417,7 +396,6 @@ pub enum RecvError {
     /// The consumer fell behind and frames were dropped. A video consumer
     /// should wait for the next key frame.
     Lagged(u64),
-    /// The stream was removed.
     Closed,
 }
 
@@ -426,9 +404,6 @@ pub struct Subscription {
     rx: broadcast::Receiver<Arc<Frame>>,
     closed: watch::Receiver<bool>,
     guard: ConsumerGuard,
-    /// For viewers: how long a frame may wait for them before they are told
-    /// they lag, so a slow link drops to the next key frame instead of
-    /// building up delay.
     max_delay: Option<f64>,
 }
 
@@ -490,7 +465,6 @@ impl Subscription {
         }
     }
 
-    /// Waits up to `timeout` for a frame, from a thread outside the runtime.
     pub fn recv_blocking(&mut self, timeout: Duration) -> Option<Result<Arc<Frame>, RecvError>> {
         let runtime = self.guard.stream.ctx.runtime.clone();
         // the timer is made inside the runtime: these are plain threads
@@ -511,7 +485,6 @@ impl Drop for ConsumerGuard {
     }
 }
 
-/// How far a live viewer may fall behind the camera before it skips ahead.
 pub const VIEWER_MAX_DELAY: Duration = Duration::from_secs(2);
 
 /// Streams Frigate makes for camera inputs that aren't restreams. Their

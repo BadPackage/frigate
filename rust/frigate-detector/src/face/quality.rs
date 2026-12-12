@@ -1,14 +1,8 @@
-//! Quality filters for aligned faces: head yaw from the landmarks and
-//! directional blur from edge balance.
-
 use crate::track::image::Image;
 
 use super::align::FACE_TEMPLATE_SIZE;
 
-/// Minimum directional edge-strength ratio to accept a face as unblurred.
 pub const MIN_EDGE_BALANCE: f32 = 0.45;
-
-/// Maximum nose offset in eye distances before rejecting a turned face.
 pub const MAX_YAW: f32 = 0.45;
 
 /// Signed horizontal offset of the nose from the midpoint of the eyes, in eye distances.
@@ -132,7 +126,6 @@ pub fn edge_balance(aligned_rgb: &Image) -> f32 {
     }
 }
 
-/// Evaluate face quality from landmarks and an aligned 112x112 RGB face crop.
 pub fn quality_issue_for_aligned(
     landmarks: &[[f32; 2]; 5],
     aligned_rgb: Option<&Image>,

@@ -8,8 +8,6 @@
 
 use super::ptz::Transform;
 
-/// Most corners the estimator follows, and how far apart they are
-/// (the AUTOTRACKING_MOTION_MAX_POINTS and _MIN_DISTANCE Python used).
 const MAX_POINTS: usize = 500;
 const MIN_DISTANCE: f64 = 20.0;
 const QUALITY_LEVEL: f32 = 0.01;
@@ -17,7 +15,6 @@ const QUALITY_LEVEL: f32 = 0.01;
 /// frame.
 const PROPORTION_USED: f64 = 0.9;
 
-/// A float image.
 struct Plane {
     w: usize,
     h: usize,
@@ -41,7 +38,6 @@ impl Plane {
         self.data[reflect(y, self.h) * self.w + reflect(x, self.w)]
     }
 
-    /// A bilinear sample, clamped at the edges.
     fn sample(&self, x: f32, y: f32) -> f32 {
         let x = x.clamp(0.0, (self.w - 1) as f32);
         let y = y.clamp(0.0, (self.h - 1) as f32);
@@ -174,7 +170,6 @@ fn good_features(gray: &Plane, mask: Option<&[bool]>) -> Vec<[f32; 2]> {
 
     corners.sort_by(|a, b| b.0.total_cmp(&a.0));
 
-    // a grid of cells the size of the distance keeps the checks local
     let cell = MIN_DISTANCE as usize;
     let (gw, gh) = (w.div_ceil(cell), h.div_ceil(cell));
     let mut grid: Vec<Vec<[f32; 2]>> = vec![Vec::new(); gw * gh];
@@ -350,7 +345,6 @@ fn optical_flow(prev: &[Level], next: &[Level], points: &[[f32; 2]]) -> Vec<Opti
         .collect()
 }
 
-/// A small deterministic random source for RANSAC.
 struct Lcg(u64);
 
 impl Lcg {
@@ -363,7 +357,6 @@ impl Lcg {
     }
 }
 
-/// Solve a square linear system by Gaussian elimination with pivoting.
 fn solve<const N: usize>(mut a: [[f64; N]; N], mut b: [f64; N]) -> Option<[f64; N]> {
     for col in 0..N {
         let pivot = (col..N).max_by(|&i, &j| a[i][col].abs().total_cmp(&a[j][col].abs()))?;
@@ -524,7 +517,6 @@ fn find_homography(src: &[[f64; 2]], dst: &[[f64; 2]]) -> Option<([[f64; 3]; 3],
 
     let (m, inliers, _) = best?;
 
-    // refine on every inlier
     let pick = |points: &[[f64; 2]]| -> Vec<[f64; 2]> {
         points
             .iter()
@@ -555,8 +547,6 @@ fn multiply(a: &[[f64; 3]; 3], b: &[[f64; 3]; 3]) -> [[f64; 3]; 3] {
     out
 }
 
-/// Turns point moves into a transform, keeping the transform to the
-/// reference frame.
 #[derive(Clone, Debug)]
 enum Getter {
     Translation(Option<[f64; 2]>),
@@ -670,12 +660,10 @@ impl MotionEstimator {
         }
     }
 
-    /// The last transform.
     pub fn last(&self) -> Option<Transform> {
         self.last.clone()
     }
 
-    /// Whether a bad transform asked the autotracker for a reset.
     pub fn take_reset_request(&mut self) -> bool {
         std::mem::take(&mut self.reset_requested)
     }
@@ -773,7 +761,6 @@ impl MotionEstimator {
 mod tests {
     use super::*;
 
-    /// A textured picture moved by (dx, dy), as an I420 frame.
     fn shifted(width: usize, height: usize, dx: f64, dy: f64, zoom: f64) -> Vec<u8> {
         let mut frame = vec![128u8; width * height * 3 / 2];
         let (cx, cy) = (width as f64 / 2.0, height as f64 / 2.0);
@@ -809,7 +796,6 @@ mod tests {
             "{v:?}"
         );
 
-        // the reference frame stays, so the moves add up
         let t = estimator.update(
             &shifted(w, h, 9.0, -4.0, 1.0),
             w,
@@ -835,7 +821,6 @@ mod tests {
             .update(&shifted(w, h, 5.0, 3.0, 1.05), w, h, &[], None)
             .expect("a transform");
 
-        // where a point of the first frame is in the second
         let (cx, cy) = (w as f64 / 2.0, h as f64 / 2.0);
         let moved = t.abs_to_rel([100.0, 100.0, 200.0, 150.0]);
 

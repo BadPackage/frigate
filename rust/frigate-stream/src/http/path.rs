@@ -1,6 +1,3 @@
-//! Request paths: normalized the way nginx did before matching locations,
-//! and encoded again for upstream requests.
-
 /// Percent-decodes a path, merges repeated slashes and resolves dot
 /// segments. None for a path that climbs above the root, isn't UTF-8 or
 /// holds a NUL. Frigate's `/auth` (media_auth.py) normalizes the same way,
@@ -60,7 +57,6 @@ pub fn normalize(raw: &str) -> Option<String> {
     Some(out)
 }
 
-/// Percent-encodes what a decoded path can't carry as is.
 pub fn encode(path: &str) -> String {
     let mut out = String::with_capacity(path.len());
 

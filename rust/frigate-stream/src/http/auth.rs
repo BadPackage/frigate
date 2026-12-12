@@ -35,7 +35,6 @@ pub const TRUSTED_HEADERS: &[&str] = &[
     "x-authentik-uid",
 ];
 
-/// The identity headers `/auth` answers with, passed on to the backends.
 pub const IDENTITY_HEADERS: [&str; 5] = [
     "remote-user",
     "remote-role",
@@ -44,7 +43,6 @@ pub const IDENTITY_HEADERS: [&str; 5] = [
     "remote-name",
 ];
 
-/// Who `/auth` says the request comes from.
 #[derive(Debug, Default, Clone)]
 pub struct Identity {
     /// Remote-* headers for the backend
@@ -54,7 +52,6 @@ pub struct Identity {
 }
 
 impl Identity {
-    /// What a cached API response is keyed by besides its URL.
     pub fn cache_key(&self) -> String {
         let get = |name: &str| {
             self.headers
@@ -168,7 +165,6 @@ pub async fn check<B>(
     Outcome::Allowed(identity)
 }
 
-/// The response for a denied request.
 pub fn denied(code: StatusCode) -> http::Response<body::Body> {
     body::status(code)
 }

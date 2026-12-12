@@ -47,13 +47,9 @@ struct ClipJson {
 #[derive(Debug, Clone)]
 pub struct Clip {
     pub path: String,
-    /// Where in the file the clip starts (ms); the first keyframe at or
-    /// after it starts the clip
     pub clip_from: u64,
-    /// Timeline position and length (ms)
     pub start: u64,
     pub duration: u64,
-    /// Clip-relative keyframe times (ms), first one included
     pub keyframes: Vec<u64>,
 }
 
@@ -65,12 +61,9 @@ impl Clip {
 
 #[derive(Debug, Clone)]
 pub struct Segment {
-    /// Timeline range (ms)
     pub start: u64,
     pub end: u64,
-    /// Starts a new clip in a discontinuity playlist
     pub discontinuity: bool,
-    /// The clip whose init segment applies
     pub init_clip: usize,
 }
 
@@ -79,7 +72,6 @@ pub struct Plan {
     pub clips: Vec<Clip>,
     pub discontinuity: bool,
     pub video_only: bool,
-    /// Whether the mapping may be reused (it covers finished recordings)
     pub cacheable: bool,
     pub segments: Vec<Segment>,
 }
@@ -171,7 +163,6 @@ fn nominal(index: usize) -> u64 {
     LADDER_MS.get(index).copied().unwrap_or(SEGMENT_MS)
 }
 
-/// Cuts at the first cut point at or after each nominal length.
 fn cut(cuts: &[u64], from: u64, end: u64, first_index: usize, out: &mut Vec<(u64, u64)>) {
     let mut start = from;
 
@@ -187,8 +178,6 @@ fn cut(cuts: &[u64], from: u64, end: u64, first_index: usize, out: &mut Vec<(u64
     }
 }
 
-/// One timeline: segments may span clips, and every clip start is a cut
-/// point since clips start on a keyframe.
 fn continuous_segments(clips: &[Clip]) -> Vec<Segment> {
     let cuts: Vec<u64> = clips
         .iter()
@@ -208,7 +197,6 @@ fn continuous_segments(clips: &[Clip]) -> Vec<Segment> {
         .collect()
 }
 
-/// Every clip on its own, behind a discontinuity and its own init segment.
 fn discontinuous_segments(clips: &[Clip]) -> Vec<Segment> {
     let mut out = Vec::new();
 
@@ -252,7 +240,6 @@ pub fn init_name(plan: &Plan, clip: usize) -> String {
     }
 }
 
-/// The media playlist.
 pub fn index_playlist(plan: &Plan, query: &str) -> String {
     let longest = plan
         .segments
@@ -289,7 +276,6 @@ pub fn index_playlist(plan: &Plan, query: &str) -> String {
     out
 }
 
-/// What the master playlist says about the stream.
 pub struct StreamInfo {
     pub bandwidth: u64,
     pub dimensions: Option<(u16, u16)>,

@@ -1,7 +1,3 @@
-//! The Gemini provider: `GeminiClient.transcribe` from
-//! frigate/genai/plugins/gemini.py, sending what google-genai's
-//! `models.generate_content` sends for a prompt and an inline audio part.
-
 use std::thread;
 use std::time::Duration;
 
@@ -20,11 +16,8 @@ pub const GEMINI_MAX_INLINE_BYTES: usize = 15 * 1024 * 1024;
 const PROMPT: &str = "Transcribe the speech in this audio verbatim. Respond with the transcript only, and with nothing at all if there is no speech.";
 
 const DEFAULT_BASE_URL: &str = "https://generativelanguage.googleapis.com/";
-/// google-genai's GOOGLE_AI_API_DEFAULT_VERSION.
 const DEFAULT_API_VERSION: &str = "v1";
 
-/// google-genai's own retry defaults, for fields a configured retry_options
-/// leaves out.
 const SDK_RETRY_ATTEMPTS: u32 = 5;
 const SDK_RETRY_INITIAL_DELAY: f64 = 1.0;
 const SDK_RETRY_MAX_DELAY: f64 = 60.0;
@@ -32,8 +25,6 @@ const SDK_RETRY_EXP_BASE: f64 = 2.0;
 const SDK_RETRY_JITTER: f64 = 1.0;
 const SDK_RETRY_CODES: [u16; 6] = [408, 429, 500, 502, 503, 504];
 
-/// tenacity's `wait_exponential_jitter` and `stop_after_attempt`, as
-/// google-genai configures them.
 #[derive(Clone, Debug, PartialEq)]
 struct RetryOptions {
     attempts: u32,
@@ -45,7 +36,6 @@ struct RetryOptions {
 }
 
 impl RetryOptions {
-    /// What Frigate's GeminiClient passes as http_options.retry_options.
     fn frigate() -> Self {
         RetryOptions {
             attempts: 3,
@@ -57,13 +47,10 @@ impl RetryOptions {
         }
     }
 
-    /// A provider_options retry_options object, which replaces Frigate's
-    /// wholesale; fields it leaves out take the SDK defaults.
     fn from_value(value: &Value) -> Self {
         let number =
             |key: &str, default: f64| value.get(key).and_then(Value::as_f64).unwrap_or(default);
         let attempts = match value.get("attempts").and_then(Value::as_u64) {
-            // zero attempts means one
             Some(0) => 1,
             Some(n) => n.min(u64::from(u32::MAX)) as u32,
             None => SDK_RETRY_ATTEMPTS,
@@ -91,7 +78,6 @@ impl RetryOptions {
         }
     }
 
-    /// The wait after attempt `attempt` (counted from 1) failed.
     fn wait(&self, attempt: u32, random: f64) -> f64 {
         let jitter = random * self.jitter;
         let result = self.initial_delay * self.exp_base.powi(attempt as i32 - 1) + jitter;
@@ -107,7 +93,6 @@ impl RetryOptions {
 
 pub struct Gemini {
     http: Http,
-    /// The generateContent URL, or why the model name was refused.
     url: Result<String, String>,
     headers: Vec<(String, String)>,
     retry: RetryOptions,
@@ -152,7 +137,6 @@ impl Gemini {
         if let Some(Value::Object(extra)) = options.get("headers") {
             for (name, value) in extra {
                 if let Some(value) = value.as_str() {
-                    // a dict merge: same-cased keys replace, others add
                     headers.retain(|(existing, _)| existing != name);
                     headers.push((name.clone(), value.to_string()));
                 }
@@ -229,8 +213,6 @@ impl Gemini {
         ])
     }
 
-    /// One request with google-genai's tenacity retry: the configured status
-    /// codes and transport timeouts or connect errors are retried.
     fn send(&self, url: &str, body: &[u8]) -> Result<Reply, Error> {
         let mut attempt = 1;
 
@@ -260,15 +242,11 @@ impl Gemini {
     }
 }
 
-/// How the request failed, which picks Python's log line.
 enum Error {
-    /// `errors.APIError`
     Api(String),
-    /// anything else
     Unexpected(String),
 }
 
-/// The text of google-genai's APIError: "{code} {status}. {details}".
 fn api_error(reply: &Reply) -> String {
     let status = reply
         .json()
@@ -331,8 +309,6 @@ impl Provider for Gemini {
     }
 }
 
-/// `GenerateContentResponse.text`: the first candidate's text parts joined,
-/// skipping thoughts, or None when it has no text part.
 fn response_text(response: &Value) -> Option<String> {
     let parts = response
         .get("candidates")?
@@ -361,7 +337,6 @@ fn response_text(response: &Value) -> Option<String> {
     any_text.then_some(text)
 }
 
-/// `t_model` for the Gemini API: bare names live under `models/`.
 fn model_path(model: &str) -> Result<String, String> {
     if model.is_empty() {
         return Err("model is required.".to_string());
@@ -378,8 +353,6 @@ fn model_path(model: &str) -> Result<String, String> {
     }
 }
 
-/// google-genai's `join_url_path`: the base URL's path without its trailing
-/// slash, a slash, then `path`, keeping the base's query.
 fn join_url_path(base_url: &str, path: &str) -> String {
     let path = path.strip_prefix('/').unwrap_or(path);
     let (before_query, query) = match base_url.split_once('?') {

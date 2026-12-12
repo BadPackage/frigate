@@ -1,6 +1,3 @@
-//! What the tracker tests share: the scenario fixtures and the synthetic
-//! frames and stand in detector they were recorded with.
-
 #![allow(dead_code)]
 
 use std::path::Path;
@@ -46,7 +43,6 @@ fn hash_noise(x: u32, y: u32, t: u64) -> u32 {
     h ^ (h >> 15)
 }
 
-/// Frame t of a scenario, drawn as `synth_frame` draws it.
 pub fn synth_frame(spec: &Spec, t: usize) -> Vec<u8> {
     let (w, h) = (spec.width, spec.height);
     let amp = spec.noise as i64;
@@ -77,8 +73,6 @@ pub fn synth_frame(spec: &Spec, t: usize) -> Vec<u8> {
     frame
 }
 
-/// The objects whose centers lie in a region, clipped to it, as
-/// `fake_detect` reports them.
 pub struct FakeDetector {
     pub truth: Vec<GroundTruth>,
 }
@@ -114,7 +108,6 @@ impl RegionDetector for FakeDetector {
     }
 }
 
-/// A scenario fixture, `default`, `classifier_max_frames` or `skip_motion`.
 pub fn scenario(name: &str) -> Scenario {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/tracker")
@@ -122,7 +115,6 @@ pub fn scenario(name: &str) -> Scenario {
     serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap()
 }
 
-/// The time of frame t of a scenario.
 pub fn frame_time(t: usize) -> f64 {
     1700000000.0 + t as f64 * 0.2
 }

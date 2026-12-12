@@ -73,7 +73,6 @@ def rle(mask: np.ndarray) -> list[int]:
 
 
 def hash_noise(width: int, height: int, t: int) -> np.ndarray:
-    """A per pixel hash, the same as the Rust tests compute."""
     x = np.arange(width, dtype=np.uint32)[None, :]
     y = np.arange(height, dtype=np.uint32)[:, None]
     h = (
@@ -88,7 +87,6 @@ def hash_noise(width: int, height: int, t: int) -> np.ndarray:
 
 
 def synth_frame(spec: dict[str, Any], t: int) -> np.ndarray:
-    """Draw frame t of a scenario as an I420 frame."""
     width = spec["width"]
     height = spec["height"]
     x = np.arange(width, dtype=np.int64)[None, :]
@@ -116,8 +114,6 @@ def synth_frame(spec: dict[str, Any], t: int) -> np.ndarray:
 
 
 def fake_detect(gt: list, region: tuple[int, int, int, int]) -> list:
-    """What the stand in detector reports for a region: the objects whose
-    centers lie in it, clipped to it, as a detector reports them."""
     size = region[2] - region[0]
     found = []
 
@@ -219,20 +215,16 @@ def region_grid(width_cells: dict[tuple[int, int], list[float]]) -> list:
 
 
 def scenario_frames(count: int, width: int, height: int) -> tuple[list, list]:
-    """Objects per frame: a walking person, a car that parks with a plate, a
-    dog nobody tracks, a person who stops, and a lightning flash."""
     frames = []
     brightness = []
 
     for t in range(count):
         objects = []
 
-        # a person walks across
         if 15 <= t < 75:
             x = 20 + (t - 15) * 9
             objects.append(["person", x, 150, x + 30, 230, 0.82 + (t % 5) * 0.02, 215])
 
-        # a car drives in and parks with its plate, then leaves
         if 25 <= t:
             k = min(t - 25, 20)
             x = 600 - k * 10 - max(0, t - 105) * 14
@@ -242,11 +234,9 @@ def scenario_frames(count: int, width: int, height: int) -> tuple[list, list]:
                     ["license_plate", x - 70, 270, x - 46, 280, 0.71, 250]
                 )
 
-        # a dog nobody tracks
         if 30 <= t < 60:
             objects.append(["dog", 450, 80, 474, 100, 0.77, 220])
 
-        # a person walks in and stops
         if 50 <= t:
             k = min(t - 50, 12)
             x = 520 - k * 8
@@ -284,7 +274,6 @@ def camera_config(spec: dict[str, Any]) -> Any:
 
 
 def tracker_config(config: Any, camera: Any) -> dict[str, Any]:
-    """The camera settings the Rust tracker is given, as Frigate sends them."""
     model = config.model_for_camera("cam")
     motion = camera.motion
     height = camera.frame_shape[0]
@@ -485,12 +474,10 @@ def scenarios() -> dict[str, Any]:
 
 
 def noise(width: int, height: int, seed: int) -> np.ndarray:
-    """Pseudo random bytes, the same as the Rust tests compute."""
     return (hash_noise(width, height, seed) & np.uint32(0xFF)).astype(np.uint8)
 
 
 def fnv(array: np.ndarray) -> str:
-    """64 bit FNV-1a of an array's bytes."""
     value = 0xCBF29CE484222325
 
     for byte in np.ascontiguousarray(array).tobytes():
@@ -501,7 +488,6 @@ def fnv(array: np.ndarray) -> str:
 
 
 def smooth(width: int, height: int, seed: int) -> np.ndarray:
-    """A smooth picture with some texture, for the stationary classifier."""
     x = np.arange(width, dtype=np.int64)[None, :]
     y = np.arange(height, dtype=np.int64)[:, None]
     luma = (x * x // 53 + y * y // 71 + x * y // 97 + seed * 31) % 200 + 20

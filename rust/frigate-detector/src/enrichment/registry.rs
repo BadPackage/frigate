@@ -1,5 +1,3 @@
-//! The set of enrichment engines one RPC server dispatches to.
-
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -19,9 +17,6 @@ fn default_shm_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("/dev/shm"))
 }
 
-/// Enrichment sessions sharing the detector process's ONNX Runtime
-/// [`Environment`], plus the native semantic search, face recognition and
-/// Whisper engines built on them.
 pub struct EnrichmentRegistry {
     pub(super) store: Arc<dyn ModelStore>,
     pub(super) semantic: SemanticEngine,
@@ -42,7 +37,6 @@ impl EnrichmentRegistry {
         Self::from_backend(OrtBackend { env, options }, shm_dir, whisper)
     }
 
-    /// Build a registry over any session backend (a mock one in tests).
     pub(super) fn from_backend<S, B>(
         backend: B,
         shm_dir: PathBuf,
@@ -62,7 +56,6 @@ impl EnrichmentRegistry {
         }
     }
 
-    /// Unload a model and forget any semantic tokenizer state kept for it.
     pub(super) fn unload_model(&self, model_id: u64) {
         self.semantic.remove(model_id);
         self.store.unload_model(model_id);

@@ -9,9 +9,7 @@ use crate::asr::Segment;
 pub type Word = (f64, f64, String);
 
 const SAMPLE_RATE: f64 = 16000.0;
-/// Segments are trimmed off the buffer once it is longer than this.
 const TRIM_SECONDS: f64 = 15.0;
-/// How much committed text goes into the prompt.
 const PROMPT_CHARS: usize = 200;
 /// Without speech the buffer is kept to this much audio, so a quiet camera
 /// isn't transcribed over an ever longer buffer. Python kept it all.
@@ -101,13 +99,11 @@ pub struct OnlineProcessor {
     commited: Vec<Word>,
 }
 
-/// What the transcriber needs from a model: the segments of a buffer.
 pub trait Transcribe {
     fn transcribe(&self, audio: &[f32], prompt: &str) -> Result<Vec<Segment>, String>;
 }
 
 impl OnlineProcessor {
-    /// `init()`: start over at the beginning.
     pub fn init(&mut self) {
         *self = Self::default();
     }
@@ -116,7 +112,6 @@ impl OnlineProcessor {
         self.audio.extend_from_slice(audio);
     }
 
-    /// Up to 200 characters of committed text from before the buffer.
     fn prompt(&self) -> String {
         let mut k = self.commited.len().saturating_sub(1);
 
@@ -145,7 +140,6 @@ impl OnlineProcessor {
         let prompt = self.prompt();
         let segments = asr.transcribe(&self.audio, &prompt)?;
 
-        // FasterWhisperASR.ts_words
         let words: Vec<Word> = segments
             .iter()
             .filter(|s| s.no_speech_prob <= 0.9)
@@ -220,7 +214,6 @@ mod tests {
     use super::*;
     use std::cell::RefCell;
 
-    /// Gives queued word lists as one segment each.
     struct Script(RefCell<Vec<Vec<Word>>>);
 
     impl Transcribe for Script {
@@ -258,7 +251,6 @@ mod tests {
 
         assert_eq!(online.process_iter(&asr).unwrap(), "");
         assert_eq!(online.process_iter(&asr).unwrap(), " After early");
-        // " night" became " nightfall,": not agreed yet
         assert_eq!(online.process_iter(&asr).unwrap(), "");
         assert_eq!(online.finish(), " nightfall,");
     }

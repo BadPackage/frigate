@@ -1,11 +1,8 @@
-"""Metrics shared between a camera's tracker and the rest of Frigate."""
-
 import mmap
 import os
 import struct
 from multiprocessing.managers import SyncManager, ValueProxy
 
-# where a camera's PTZ metrics are shared with its tracker in frigate-detector
 PTZ_METRICS_DIR = "/dev/shm"
 
 # start, stop and frame times and the zoom levels as little endian f64s, then
@@ -49,9 +46,7 @@ class CameraMetrics:
         self.process_fps = manager.Value("d", 0)
         self.skipped_fps = manager.Value("d", 0)
         self.dropped_fps = manager.Value("d", 0)
-        # cpu use of the camera's tracker thread in its detector, in percent
         self.detect_cpu = manager.Value("d", 0)
-        # cpu use of the camera's threads in the stream server, in percent
         self.stream_cpu = manager.Value("d", 0)
         self.read_start = manager.Value("d", 0)
         self.audio_rms = manager.Value("d", 0)
@@ -65,8 +60,6 @@ class CameraMetrics:
 
 
 class _SharedValue:
-    """A float in the shared block, with the `.value` of a `mp.Value`."""
-
     def __init__(self, block: mmap.mmap, offset: int) -> None:
         self._block = block
         self._offset = offset
@@ -81,8 +74,6 @@ class _SharedValue:
 
 
 class _SharedFlag:
-    """A flag in the shared block, with the methods of a `mp.Event`."""
-
     def __init__(self, block: mmap.mmap, offset: int) -> None:
         self._block = block
         self._offset = offset
@@ -134,7 +125,6 @@ class PTZMetrics:
         self.motor_stopped.set()
 
     def close(self) -> None:
-        """Remove the shared file of a camera that is gone."""
         if self.path is not None:
             try:
                 os.unlink(self.path)

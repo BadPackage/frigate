@@ -21,7 +21,6 @@ pub enum Codec {
 }
 
 impl Codec {
-    /// The codec of an RTP stream, from its SDP media type and encoding name.
     pub fn from_encoding(media: &str, encoding: &str) -> Option<Self> {
         match (media, encoding.to_ascii_lowercase().as_str()) {
             ("video", "h264") => Some(Codec::H264),
@@ -57,9 +56,7 @@ pub struct Track {
     pub codec: Codec,
     pub clock_rate: u32,
     pub channels: u16,
-    /// Set for video, once the source sent its parameter sets.
     pub video: Option<VideoParameters>,
-    /// Set for audio.
     pub audio: Option<AudioParameters>,
 }
 
@@ -90,12 +87,10 @@ impl Track {
         }
     }
 
-    /// The video's display size.
     pub fn dimensions(&self) -> Option<(u32, u32)> {
         self.video.as_ref().map(|v| v.pixel_dimensions())
     }
 
-    /// The RFC 6381 codec string MSE needs, such as avc1.640029.
     pub fn rfc6381(&self) -> Option<String> {
         match self.codec {
             Codec::H264 | Codec::H265 => self.video.as_ref().map(|v| v.rfc6381_codec().to_string()),
@@ -165,13 +160,11 @@ pub struct Frame {
     /// A video frame decoding can start at. Always true for audio.
     pub key: bool,
     pub data: Bytes,
-    /// Unix time the frame arrived.
     pub wall: f64,
 }
 
 impl Frame {
     pub fn track(&self) -> &Track {
-        // a frame is only made for a track its Tracks has
         self.tracks
             .get(self.kind)
             .expect("frame of a missing track")
@@ -189,7 +182,6 @@ pub fn unix_now() -> f64 {
         .unwrap_or_default()
 }
 
-/// The NAL units of a length-prefixed frame.
 pub fn nal_units(data: &[u8]) -> impl Iterator<Item = &[u8]> {
     let mut rest = data;
     std::iter::from_fn(move || {
@@ -209,7 +201,6 @@ pub fn nal_units(data: &[u8]) -> impl Iterator<Item = &[u8]> {
     })
 }
 
-/// A length-prefixed frame in Annex B, with `prefix` NAL units first.
 pub fn to_annex_b(prefix: &[Bytes], data: &[u8]) -> Vec<u8> {
     let mut out =
         Vec::with_capacity(data.len() + prefix.iter().map(|p| p.len() + 4).sum::<usize>());

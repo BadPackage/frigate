@@ -37,13 +37,8 @@ DETECTOR_BINARY = os.environ.get("FRIGATE_DETECTOR", "/usr/local/bin/frigate-det
 # where Python's SharedMemory segments live, which the detector maps as files
 SHM_DIR = "/dev/shm"
 
-# where the cameras' trackers push their tracked objects
 TRACKED_OBJECTS_ENDPOINT = f"ipc://{CACHE_DIR}/tracked_objects"
-
-# shared camera stats written by the unified inference server
 CAMERA_STATS_PATH = os.path.join(SHM_DIR, "frigate_detector_cameras.json")
-
-# Unix domain socket for enrichment model RPC hosted by frigate-detector
 ENRICHMENT_SOCKET = os.path.join(CACHE_DIR, "enrichment.sock")
 
 # the detector's stats block: when the running detection started on the
@@ -56,13 +51,10 @@ STATS_SIZE = struct.calcsize(STATS_FORMAT)
 MAX_RESTARTS = 5
 RESTART_WINDOW_S = 60
 
-# how long a detection that looks stuck gets to finish before the detector is
-# killed and started again
 RECOVERY_TIMEOUT_S = 30
 
 
 def enrichment_socket_path() -> str:
-    """Return the path of the enrichment RPC Unix domain socket."""
     return os.environ.get("FRIGATE_ENRICHMENT_SOCKET") or ENRICHMENT_SOCKET
 
 
@@ -258,12 +250,10 @@ class InferenceServer:
 
     @property
     def cameras(self) -> list[str]:
-        """All cameras tracked across every runner."""
         with self._stdin_lock:
             return list(self._cameras)
 
     def cameras_for_runner(self, runner_name: str) -> list[str]:
-        """The cameras currently assigned to a specific runner."""
         with self._stdin_lock:
             return [
                 cam
@@ -331,7 +321,6 @@ class InferenceServer:
         }
 
     def _reset_detection_starts(self) -> None:
-        """Clear detection_start on every runner stats block."""
         for stats in self._runner_stats.values():
             struct.pack_into("<d", stats, 0, 0.0)
 
@@ -364,7 +353,6 @@ class InferenceServer:
         grid: list[list[dict[str, Any]]],
         runner_name: str | None = None,
     ) -> None:
-        """Replace the region grid of a tracked camera."""
         with self._stdin_lock:
             command = self._cameras.get(camera)
 
@@ -378,7 +366,6 @@ class InferenceServer:
             self._send({"command": "region_grid", "name": camera, "grid": grid})
 
     def untrack_camera(self, camera: str, runner_name: str | None = None) -> None:
-        """Stop tracking a camera."""
         with self._stdin_lock:
             command = self._cameras.get(camera)
 
@@ -392,7 +379,6 @@ class InferenceServer:
             self._send({"command": "remove_camera", "name": camera})
 
     def camera_stats(self) -> dict[str, Any]:
-        """The server's pid and the stats of every camera it tracks."""
         try:
             with open(self.camera_stats_path) as f:
                 stats: dict[str, Any] = json.load(f)
@@ -440,7 +426,6 @@ class InferenceServer:
         return process
 
     def _forward_logs(self, process: subprocess.Popen[str]) -> None:
-        """Forward the server's log lines until it exits."""
         stdout: IO[str] = process.stdout  # type: ignore[assignment]
 
         for line in stdout:
@@ -583,7 +568,6 @@ class InferenceServer:
             self.restart_if_generation(generation)
 
     def stop(self) -> None:
-        """Stop the shared inference server gracefully and clean up its files."""
         with self._lock:
             if self._stopping:
                 return
@@ -731,7 +715,6 @@ class ObjectDetectProcess:
 
     @property
     def cameras(self) -> list[str]:
-        """The cameras this detector tracks."""
         if self._server is not None:
             return self._server.cameras_for_runner(self.name)
 
@@ -770,7 +753,6 @@ class ObjectDetectProcess:
             self._send(command)
 
     def set_region_grid(self, camera: str, grid: list[list[dict[str, Any]]]) -> None:
-        """Replace the region grid of a camera this detector tracks."""
         if self._server is not None:
             self._server.set_region_grid(camera, grid, runner_name=self.name)
             return
@@ -785,7 +767,6 @@ class ObjectDetectProcess:
             self._send({"command": "region_grid", "name": camera, "grid": grid})
 
     def untrack_camera(self, camera: str) -> None:
-        """Stop tracking a camera."""
         if self._server is not None:
             self._server.untrack_camera(camera, runner_name=self.name)
             return
@@ -851,7 +832,6 @@ class ObjectDetectProcess:
         return process
 
     def _forward_logs(self, process: subprocess.Popen[str]) -> None:
-        """Log the detector's output until it exits."""
         stdout: IO[str] = process.stdout  # type: ignore[assignment]
 
         for line in stdout:
@@ -859,7 +839,6 @@ class ObjectDetectProcess:
             level = logging.getLevelNamesMapping().get(level_name)
 
             if level is None:
-                # output that doesn't come from the detector's own logging
                 self.detector_logger.info("%s", line.rstrip())
             else:
                 self.detector_logger.log(level, "%s", message)

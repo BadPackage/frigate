@@ -1,6 +1,3 @@
-//! Files from disk: media (clips, recordings, exports) with ranges and
-//! directory listings, and the web UI with its base path filled in.
-
 use std::collections::HashMap;
 use std::io::SeekFrom;
 use std::path::{Path, PathBuf};
@@ -19,7 +16,6 @@ use tokio_util::io::ReaderStream;
 use crate::http::body::{self, Body, Error};
 use crate::http::path::encode;
 
-/// Content type of a file name, from the extension.
 pub fn content_type(name: &str) -> &'static str {
     let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());
     match ext.as_deref() {
@@ -67,7 +63,6 @@ fn etag(modified: SystemTime, len: u64) -> String {
     format!("\"{secs:x}-{len:x}\"")
 }
 
-/// Whether the client's cached copy is still good.
 fn not_modified(request: &HeaderMap, tag: &str, modified: SystemTime) -> bool {
     if let Some(value) = request
         .get(header::IF_NONE_MATCH)
@@ -140,13 +135,10 @@ fn byte_range(request: &HeaderMap, len: u64) -> Result<Option<(u64, u64)>, ()> {
 
 pub struct FileOptions<'a> {
     pub content_type: &'a str,
-    /// Cache-Control for the client
     pub cache_control: &'a str,
-    /// Expires this many seconds from now, if any
     pub expires: Option<u64>,
 }
 
-/// Sends a regular file, with ranges and conditional requests.
 pub async fn send_file(
     method: &Method,
     request: &HeaderMap,
@@ -277,7 +269,6 @@ async fn entries(dir: &Path) -> Option<Vec<Entry>> {
             });
         }
 
-        // directories first, then by name
         out.sort_by(|a, b| b.dir.cmp(&a.dir).then_with(|| a.name.cmp(&b.name)));
         Some(out)
     })
@@ -293,7 +284,6 @@ fn escape_html(s: &str) -> String {
         .replace('"', "&quot;")
 }
 
-/// A directory listing: an HTML page or JSON (name, type, mtime, size).
 pub async fn listing(
     request: &HeaderMap,
     dir: &Path,
@@ -362,17 +352,13 @@ pub async fn listing(
     response
 }
 
-/// How media files are served.
 pub struct Media<'a> {
     pub listing: Listing,
-    /// Content type of a file name
     pub types: fn(&str) -> &'static str,
     pub cache_control: &'a str,
     pub expires: Option<u64>,
 }
 
-/// Media under a root (e.g. /media/frigate): files, and listings for
-/// directories. A directory asked for without its slash is redirected.
 pub async fn media(
     method: &Method,
     request: &HeaderMap,
@@ -423,11 +409,9 @@ pub fn recording_types(name: &str) -> &'static str {
 /// configured base path.
 pub struct WebUi {
     root: PathBuf,
-    /// Filled-in files: (path, ingress) -> (mtime, text)
     filled: Mutex<HashMap<(PathBuf, String), (SystemTime, Bytes)>>,
 }
 
-/// Text files the base path is filled into.
 fn fillable(content_type: &str) -> bool {
     matches!(
         content_type,
@@ -435,7 +419,6 @@ fn fillable(content_type: &str) -> bool {
     )
 }
 
-/// Fills the base path into a UI file's text.
 pub fn fill_base_path(text: &str, content_type: &str, ingress: &str) -> String {
     if content_type == "application/manifest+json" {
         return text
@@ -464,7 +447,6 @@ pub fn fill_base_path(text: &str, content_type: &str, ingress: &str) -> String {
     out
 }
 
-/// Cap on filled-in UI text kept in memory.
 const FILLED_CACHE_BYTES: usize = 128 << 20;
 
 impl WebUi {
@@ -475,7 +457,6 @@ impl WebUi {
         }
     }
 
-    /// try_files $uri $uri.html $uri/index.html /index.html
     async fn find(&self, url_path: &str) -> Option<PathBuf> {
         let relative = url_path.trim_start_matches('/');
         let base = self.root.join(relative);
@@ -576,7 +557,6 @@ impl WebUi {
     }
 }
 
-/// `<name>-<hash>.webmanifest`
 fn is_hashed_manifest(url_path: &str) -> bool {
     url_path
         .strip_suffix(".webmanifest")

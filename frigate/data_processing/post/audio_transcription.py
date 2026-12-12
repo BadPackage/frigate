@@ -60,7 +60,6 @@ class AudioTranscriptionPostProcessor(PostProcessorApi):
         )
 
     def _enrichment_client(self) -> EnrichmentClient:
-        """Lazily obtain the shared frigate-detector enrichment RPC client."""
         if self._client is None:
             self._client = get_enrichment_client()
         return self._client

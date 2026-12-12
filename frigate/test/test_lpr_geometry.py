@@ -1,5 +1,3 @@
-"""Unit tests for pure-Python/NumPy LPR polygon expansion and string metrics."""
-
 import ast
 import math
 import unittest
@@ -157,7 +155,6 @@ class TestExpandBox(unittest.TestCase):
                     edge_lengths[3], width + 2.0 * distance, places=3
                 )
 
-                # Adjacent edges remain perpendicular
                 e0 = expanded[1] - expanded[0]
                 e1 = expanded[2] - expanded[1]
                 self.assertAlmostEqual(float(np.dot(e0, e1)), 0.0, places=2)
@@ -211,7 +208,6 @@ class TestExpandBox(unittest.TestCase):
         self.assertLess(float(exp_pentagon[:, 0].min()), float(pentagon[:, 0].min()))
         self.assertGreater(float(exp_pentagon[:, 0].max()), float(pentagon[:, 0].max()))
 
-        # Concave L-shape
         l_shape = np.array(
             [[0, 0], [60, 0], [60, 20], [20, 20], [20, 50], [0, 50]], dtype=np.float32
         )
@@ -285,7 +281,6 @@ class TestJaroWinklerSimilarity(unittest.TestCase):
             ("ABCDE1", "ABCDE2", 14.0 / 15.0),
             # Odd raw transposition count uses floor division (transpositions // 2)
             ("3CBA12333", "B1CCBB", 0.5),
-            # Realistic license plate pairs
             ("ABC1234", "ABC1235", 0.9428571428571428),
             ("ABC123", "ABC321", 0.9611111111111111),
         ]

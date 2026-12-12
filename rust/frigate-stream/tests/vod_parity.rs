@@ -26,7 +26,6 @@ fn cases() -> Vec<String> {
     names
 }
 
-/// The mapping with its paths pointing at the fixture media.
 fn mapping(case: &str) -> Vec<u8> {
     let json = std::fs::read_to_string(fixtures().join("mappings").join(case)).unwrap();
     json.replace("\"/fixtures/", &format!("\"{}/", fixtures().display()))
@@ -60,7 +59,6 @@ struct Run {
     sync: Vec<bool>,
 }
 
-/// The samples of every track of a media segment, by track id.
 fn fragment(data: &[u8]) -> BTreeMap<u32, Run> {
     let mut out = BTreeMap::new();
 
@@ -132,7 +130,6 @@ fn fragment(data: &[u8]) -> BTreeMap<u32, Run> {
     out
 }
 
-/// Timescale and handler of each track of an init segment, by track id.
 fn init_tracks(data: &[u8]) -> Vec<(u32, [u8; 4])> {
     let moov = boxes(data)
         .into_iter()
@@ -185,7 +182,6 @@ fn extinf_total_ms(text: &str) -> u64 {
         .sum()
 }
 
-/// Video frames nginx-vod served for a case.
 fn golden_video_frames(case: &str) -> Option<usize> {
     let dir = fixtures().join("golden").join(case);
     let index = std::fs::read_dir(&dir)
@@ -225,7 +221,6 @@ fn playlists_tile_the_timeline_on_keyframes() {
         assert!(master.contains("CODECS=\""), "{case}: {master}");
         let index = String::from_utf8(get(Request::Index)).unwrap();
 
-        // every clip fills its declared duration
         let total: u64 = plan.clips.iter().map(|c| c.duration).sum();
         assert_eq!(extinf_total_ms(&index), total, "{case}");
         if let Some(golden) = golden_total_ms(&case) {
@@ -261,8 +256,6 @@ fn playlists_tile_the_timeline_on_keyframes() {
                         run.sync.first().copied().unwrap_or(true),
                         "{case} {name}: starts on a non-keyframe"
                     );
-                    // video starts where the segment does, give or take the
-                    // millisecond rounding of keyframe times
                     let start = segment.start as i64 * timescale as i64 / 1000;
                     assert!(
                         (run.base as i64 - start).abs() <= timescale as i64 * 3 / 1000,
@@ -272,7 +265,6 @@ fn playlists_tile_the_timeline_on_keyframes() {
                     video_frames += run.durations.len();
                 }
 
-                // each track continues where the previous segment left off
                 if let Some(expected) = next_dts.get(id)
                     && &handler == b"vide"
                 {
@@ -287,7 +279,6 @@ fn playlists_tile_the_timeline_on_keyframes() {
             stream.extend_from_slice(&data);
         }
 
-        // the video runs to the end of the timeline exactly
         if let Some((timescale, _)) = timescales.iter().find(|(_, h)| h == b"vide") {
             let end = next_dts[&1];
             assert_eq!(end, total * *timescale as u64 / 1000, "{case}: video end");
@@ -301,8 +292,6 @@ fn playlists_tile_the_timeline_on_keyframes() {
     }
 }
 
-/// The init segment and media segments of a single-init playlist decode
-/// without errors, when ffprobe is at hand.
 fn check_decodes(case: &str, plan: &Plan, stream: &[u8]) {
     if plan.discontinuity {
         return;
@@ -331,8 +320,6 @@ fn check_decodes(case: &str, plan: &Plan, stream: &[u8]) {
     );
 }
 
-/// Keyframes-only segments start and end where the full ones do, with
-/// every video sample a keyframe, and still decode.
 #[test]
 fn key_frame_segments_fill_the_same_time() {
     let vod = Vod::new();
@@ -354,7 +341,6 @@ fn key_frame_segments_fill_the_same_time() {
             let full = fragment(&vod.respond(&plan, request, "").unwrap());
             let data = vod.respond(&plan, request, "keyframes=1").unwrap();
             let keys = fragment(&data);
-            // track 1 is video in every case with video
             let (Some(full), Some(keys)) = (full.get(&1), keys.get(&1)) else {
                 continue;
             };

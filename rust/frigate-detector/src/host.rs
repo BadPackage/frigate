@@ -31,12 +31,9 @@ use crate::{error, info, warning};
 
 /// Detections under this score end the model's list, as in Frigate.
 const DETECTION_THRESHOLD: f32 = 0.4;
-/// Results a camera may have waiting for Frigate before frames are dropped.
 const OUTPUT_HIGH_WATER_MARK: i32 = 2;
-/// How long a camera thread waits for a frame before it checks its commands.
 const POLL_INTERVAL: Duration = Duration::from_millis(200);
 
-/// A camera to track, as Frigate sends it.
 #[derive(Clone, Debug, Deserialize)]
 pub struct CameraSetup {
     pub name: String,
@@ -45,17 +42,13 @@ pub struct CameraSetup {
     #[serde(default)]
     pub runner: String,
     pub config: CameraConfig,
-    /// Whether the camera is enabled now.
     #[serde(default = "enabled")]
     pub enabled: bool,
     #[serde(default)]
     pub region_grid: RegionGrid,
-    /// The stream server's socket that announces the camera's frames.
     pub frame_socket: PathBuf,
-    /// The camera's PTZ metrics file, shared with Frigate's autotracker.
     #[serde(default)]
     pub ptz_path: Option<PathBuf>,
-    /// The model's labels by class id.
     #[serde(default)]
     pub labelmap: HashMap<String, String>,
 }
@@ -64,7 +57,6 @@ fn enabled() -> bool {
     true
 }
 
-/// A command from Frigate.
 #[derive(Debug, Deserialize)]
 #[serde(tag = "command", rename_all = "snake_case")]
 pub enum Command {
@@ -127,7 +119,6 @@ impl Eps {
     }
 }
 
-/// What Frigate shows of a camera's tracker.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct CameraStats {
     pub process_fps: f64,
@@ -150,7 +141,6 @@ pub fn write_stats(path: &Path, stats: &HashMap<String, CameraStats>) -> std::io
     std::fs::rename(&tmp, path)
 }
 
-/// The CPU time this thread used.
 fn thread_cpu() -> Duration {
     // SAFETY: rusage is plain data for getrusage to fill
     let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
@@ -232,7 +222,6 @@ impl PtzMetrics {
     }
 }
 
-/// Runs the model on regions for one camera's tracker.
 pub struct EngineDetector {
     engine: Arc<Mutex<(Engine, Stats)>>,
     labels: HashMap<i64, String>,
@@ -334,7 +323,6 @@ impl RegionDetector for EngineDetector {
     }
 }
 
-/// Makes a camera's detector.
 pub type DetectorFactory =
     Arc<dyn Fn(&CameraSetup) -> Box<dyn RegionDetector + Send> + Send + Sync>;
 
@@ -361,7 +349,6 @@ impl FrameSocket {
         }
     }
 
-    /// The next frame, or None if none came in `POLL_INTERVAL`.
     fn next(&mut self) -> Option<(u32, f64)> {
         if self.stream.is_none() {
             match UnixStream::connect(&self.path) {
@@ -442,7 +429,6 @@ impl FrameSocket {
     }
 }
 
-/// One camera's tracker thread.
 struct Worker {
     setup: CameraSetup,
     runner_name: String,
@@ -493,7 +479,6 @@ impl Worker {
             self.ptz = Self::open_ptz(&setup);
         }
 
-        // a disabled camera forgets its objects
         if !setup.enabled && self.enabled {
             self.camera.clear();
             self.socket.drain();
@@ -536,7 +521,6 @@ impl Worker {
             .camera
             .process(frame, frame_time, &ptz, self.detector.as_mut());
 
-        // the model ran once per region
         for _ in &result.regions {
             self.detection_fps.update();
         }
@@ -629,7 +613,6 @@ impl Worker {
     }
 }
 
-/// The cameras this detector host tracks across its configured runners.
 pub struct Host {
     workers: HashMap<String, (Sender<Message>, JoinHandle<()>)>,
     factories: HashMap<String, DetectorFactory>,
@@ -655,7 +638,6 @@ impl Host {
         }
     }
 
-    /// Convenience constructor for a host backed by a single runner.
     pub fn single(factory: DetectorFactory, output_endpoint: &str, shm_dir: &Path) -> Self {
         Self::new(
             HashMap::from([("detector".to_string(), factory)]),
@@ -773,7 +755,6 @@ impl Host {
         }
     }
 
-    /// Stop every camera.
     pub fn shutdown(&mut self) {
         for name in self.cameras() {
             self.stop(&name);

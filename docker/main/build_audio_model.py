@@ -48,8 +48,6 @@ class Quantized:
 
 
 class Complex:
-    """A complex64 tensor, held as its real and imaginary parts."""
-
     def __init__(self, real: str, imag: str) -> None:
         self.real = real
         self.imag = imag
@@ -92,7 +90,6 @@ class Converter:
         return self.graph.Tensors(index)
 
     def buffer(self, index: int) -> np.ndarray:
-        """A constant tensor's data in its TFLite type and shape."""
         tensor = self.tensor(index)
         data = self.model.Buffers(tensor.Buffer()).DataAsNumpy()
         dtype = {
@@ -126,7 +123,6 @@ class Converter:
         activation: int,
         channel_axis: int | None,
     ) -> Quantized:
-        """Round an exact int32 accumulator to the output's int8 values."""
         out_scale, out_zero = self.quantization(output)
         out_scale = np.float32(out_scale[0])
         out_zero = int(out_zero[0])
@@ -207,8 +203,6 @@ class Converter:
         )
         onnx.checker.check_model(model, full_check=True)
         return model
-
-    # float operators of the spectrogram
 
     def op_strided_slice(self, op, inputs, outputs):
         options = self.options(op, tflite.StridedSliceOptions)
@@ -366,8 +360,6 @@ class Converter:
         return self.requantize(
             accumulator, scale, outputs[0], options.FusedActivationFunction(), None
         )
-
-    # int8 operators of the network
 
     def op_quantize(self, op, inputs, outputs):
         scale, zero = self.quantization(outputs[0])

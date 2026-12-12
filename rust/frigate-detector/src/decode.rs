@@ -11,8 +11,6 @@ use serde::Deserialize;
 
 pub const MAX_DETECTIONS: usize = 20;
 
-/// Score a candidate must beat to be kept, and the IoU above which NMS drops
-/// the lower scoring of two boxes.
 const THRESHOLD: f32 = 0.4;
 const NMS_THRESHOLD: f64 = 0.4;
 
@@ -34,7 +32,6 @@ pub enum ModelType {
     YoloGeneric,
 }
 
-/// One model output, converted to f32.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Output {
     pub shape: Vec<usize>,
@@ -42,7 +39,6 @@ pub struct Output {
 }
 
 impl Output {
-    /// The shape with the size one dimensions removed, like numpy's squeeze.
     fn squeezed(&self) -> Vec<usize> {
         self.shape.iter().copied().filter(|&d| d != 1).collect()
     }
@@ -153,7 +149,6 @@ fn overlap(a: &[f64; 4], b: &[f64; 4]) -> f64 {
     intersection / (area_a + area_b - intersection)
 }
 
-/// Index of the first largest value, like numpy's argmax.
 fn argmax(values: impl Iterator<Item = f32>) -> (usize, f32) {
     let mut best = (0, f32::NEG_INFINITY);
 
@@ -166,8 +161,6 @@ fn argmax(values: impl Iterator<Item = f32>) -> (usize, f32) {
     best
 }
 
-/// Write the NMS survivors, given as (class, score, x1, y1, x2, y2) with
-/// coordinates already relative, in Frigate's row order.
 fn rows(kept: impl Iterator<Item = [f32; 6]>) -> Detections {
     let mut detections = [[0.0; 6]; MAX_DETECTIONS];
 
@@ -535,7 +528,6 @@ mod tests {
 
     #[test]
     fn nms_matches_opencv_ordering_and_threshold() {
-        // OpenCV keeps ties in input order and needs a score above the threshold
         let boxes = [
             [0.0, 0.0, 10.0, 10.0],
             [50.0, 50.0, 60.0, 60.0],

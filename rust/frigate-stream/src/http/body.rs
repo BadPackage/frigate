@@ -1,5 +1,3 @@
-//! Response bodies and small response helpers.
-
 use std::io::Write;
 
 use bytes::Bytes;
@@ -21,7 +19,6 @@ pub fn empty() -> Body {
     Empty::new().map_err(|e| match e {}).boxed_unsync()
 }
 
-/// A short HTML error page, as nginx sends one.
 pub fn status(code: StatusCode) -> Response<Body> {
     let reason = code.canonical_reason().unwrap_or("");
     let page = format!(
@@ -48,7 +45,6 @@ pub fn redirect(code: StatusCode, location: &str) -> Response<Body> {
     response
 }
 
-/// Content types worth compressing.
 pub fn compressible(content_type: &str) -> bool {
     let base = content_type.split(';').next().unwrap_or("").trim();
     matches!(
@@ -86,12 +82,10 @@ pub fn gzip(data: &[u8]) -> Vec<u8> {
         Vec::with_capacity(data.len() / 3),
         flate2::Compression::new(6),
     );
-    // writing to a Vec can't fail
     let _ = encoder.write_all(data);
     encoder.finish().unwrap_or_default()
 }
 
-/// An in-memory response, gzipped when the client takes it and it pays.
 pub fn bytes_response(
     request_headers: &http::HeaderMap,
     content_type: &str,

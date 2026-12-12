@@ -20,7 +20,6 @@ use crate::mp4::{self, SampleInfo};
 use crate::stats::RecordStats;
 use crate::{debug, error, info, warning};
 
-/// How long without frames before the open segment is finished.
 const OUTAGE_CLOSE: Duration = Duration::from_secs(5);
 
 /// The cache file name of a segment starting at `wall`, in local time as
@@ -36,7 +35,6 @@ pub fn segment_name(camera: &str, tag: &str, wall: f64) -> String {
     format!("{camera}{tag}@{date}.mp4")
 }
 
-/// How a segment's audio is made.
 enum AudioPlan {
     None,
     Copy {
@@ -196,8 +194,6 @@ impl Segment {
         (pts - self.start_pts) as f64 / self.video_track.clock_rate as f64
     }
 
-    /// Writes the index and gives the file its real name. Returns the
-    /// segment's start time.
     fn finish(mut self, audio: Option<(&Track, &[u8], u32)>) -> Result<f64, String> {
         if self.video.len() < 2 {
             let _ = std::fs::remove_file(&self.temp);
@@ -242,7 +238,6 @@ pub struct Recorder {
 }
 
 impl Recorder {
-    /// Records until `stop` is set or the stream is removed.
     pub fn run(&self, stream: Arc<Stream>, stats: &RecordStats, stop: &AtomicBool) {
         let label = format!("record {}{}", self.camera, self.tag);
         self.remove_stale_parts();
@@ -465,7 +460,6 @@ mod tests {
 
         assert!(name.starts_with("front@sub@2023111"), "{name}");
         assert!(name.ends_with(".mp4"));
-        // %Y%m%d%H%M%S%z: 14 digits, then a sign and 4 digits
         let date = &name["front@sub@".len()..name.len() - 4];
         assert_eq!(date.len(), 19, "{date}");
         assert!(matches!(&date[14..15], "+" | "-"));

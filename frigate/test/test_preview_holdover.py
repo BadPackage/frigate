@@ -65,7 +65,6 @@ class TestPreviewHoldover(unittest.TestCase):
     def test_merges_into_an_existing_cache_and_drops_temp_leftovers(self):
         self.write(self.frames, "preview_front-3.0.webp")
         self.write(self.holdover, "preview_front-1.0.webp")
-        # left by a move killed mid-copy
         self.write(self.holdover, ".preview_front-2.0.webp.tmp", b"half")
 
         move_preview_frames("cache")

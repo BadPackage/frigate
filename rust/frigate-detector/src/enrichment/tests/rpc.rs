@@ -1,5 +1,3 @@
-//! Generic model RPC: lifecycle, deduplication, errors and concurrency.
-
 use std::io::Write;
 
 use serde_json::json;
@@ -20,16 +18,13 @@ fn unix_socket_rpc_lifecycle_dedup_and_error_handling() {
         EnrichmentServer::start(sock.clone(), mock_registry(backend, dir.clone())).unwrap();
     let mut client = UnixStream::connect(&sock).unwrap();
 
-    // ping
     let (resp, payload) = rpc_call(&mut client, &json!({"op": "ping"}), &[]);
     assert_eq!(resp, json!({"ok": true}));
     assert!(payload.is_empty());
 
-    // loaded_devices starts empty
     let (resp, _) = rpc_call(&mut client, &json!({"op": "loaded_devices"}), &[]);
     assert_eq!(resp, json!({"ok": true, "models": []}));
 
-    // load_model error returns ok: false without killing the server
     let (resp, _) = rpc_call(
         &mut client,
         &json!({
@@ -43,7 +38,6 @@ fn unix_socket_rpc_lifecycle_dedup_and_error_handling() {
     assert_eq!(resp["ok"], false);
     assert!(resp["error"].as_str().unwrap().contains("/missing.onnx"));
 
-    // load_model succeeds and reports inputs/outputs with null for dynamic dims
     let (resp, _) = rpc_call(
         &mut client,
         &json!({
@@ -63,7 +57,6 @@ fn unix_socket_rpc_lifecycle_dedup_and_error_handling() {
     );
     assert_eq!(load_count.load(Ordering::Relaxed), 1);
 
-    // Deduplication: loading with device="AUTO" reuses the same model_id
     let (resp2, _) = rpc_call(
         &mut client,
         &json!({
@@ -78,7 +71,6 @@ fn unix_socket_rpc_lifecycle_dedup_and_error_handling() {
     assert_eq!(resp2["model_id"].as_u64().unwrap(), model_id);
     assert_eq!(load_count.load(Ordering::Relaxed), 1);
 
-    // run round-trips binary little-endian tensor payload
     let input_vals = [1.5f32, -2.0, 3.25, 0.0];
     let mut input_bytes = Vec::new();
     for v in input_vals {
@@ -111,7 +103,6 @@ fn unix_socket_rpc_lifecycle_dedup_and_error_handling() {
         .collect();
     assert_eq!(out_vals, vec![3.0, -4.0, 6.5, 0.0]);
 
-    // loaded_devices lists the active model
     let (resp, _) = rpc_call(&mut client, &json!({"op": "loaded_devices"}), &[]);
     assert_eq!(
         resp,
@@ -126,7 +117,6 @@ fn unix_socket_rpc_lifecycle_dedup_and_error_handling() {
         })
     );
 
-    // unload_model removes the model and drops the session
     let dropped_flag = dropped_flags.lock().unwrap()[0].clone();
     assert!(!dropped_flag.load(Ordering::Acquire));
     let (resp, _) = rpc_call(
@@ -140,7 +130,6 @@ fn unix_socket_rpc_lifecycle_dedup_and_error_handling() {
     let (resp, _) = rpc_call(&mut client, &json!({"op": "loaded_devices"}), &[]);
     assert_eq!(resp, json!({"ok": true, "models": []}));
 
-    // run with unknown model_id returns error and keeps connection alive
     let (resp, _) = rpc_call(
         &mut client,
         &json!({
@@ -158,11 +147,9 @@ fn unix_socket_rpc_lifecycle_dedup_and_error_handling() {
     assert_eq!(resp["ok"], false);
     assert!(resp["error"].as_str().unwrap().contains("unknown model_id"));
 
-    // Connection is still synchronized and answers ping cleanly
     let (resp, _) = rpc_call(&mut client, &json!({"op": "ping"}), &[]);
     assert_eq!(resp, json!({"ok": true}));
 
-    // Malformed JSON and oversized headers return error frames without crashing server
     {
         let mut bad_client = UnixStream::connect(&sock).unwrap();
         write_frame(&mut bad_client, b"not valid json", &[]).unwrap();
@@ -191,7 +178,6 @@ fn unix_socket_rpc_lifecycle_dedup_and_error_handling() {
         );
     }
 
-    // Original healthy client still works
     let (resp, _) = rpc_call(&mut client, &json!({"op": "ping"}), &[]);
     assert_eq!(resp, json!({"ok": true}));
 
@@ -232,11 +218,8 @@ fn slow_model_load_does_not_block_inference_on_other_models() {
             .unwrap()
     });
 
-    // Wait until the slow model is actively inside backend.load().
     entered.wait();
 
-    // Running the already-loaded fast model must complete immediately
-    // without blocking on the slow load.
     let bytes = 4.0f32.to_le_bytes();
     let (outs, out_bytes) = store
         .run(
@@ -278,10 +261,6 @@ fn model_ids_from_a_previous_server_are_unknown_after_restart() {
         )
         .unwrap();
 
-    // A restarted server loads a different model first. It must not reuse
-    // the ID a client still holds for model A, or that client would silently
-    // get model B's output. (Generations are random, so this could only
-    // collide once in about two million restarts.)
     let after_restart = SessionStore::new(MockBackend::new());
     let b = after_restart
         .load_model(
