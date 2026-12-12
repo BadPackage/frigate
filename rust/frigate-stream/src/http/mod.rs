@@ -598,7 +598,7 @@ impl Server {
         };
         let key = format!("{mapping}|{}", identity.cache_key());
 
-        let plan = match self.vod.cached_plan(&key) {
+        let plan = match self.vod.cached_plan(&key, what) {
             Some(plan) => plan,
             None => {
                 let mut headers = http::HeaderMap::new();

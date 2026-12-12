@@ -24,21 +24,48 @@ const USE_NATIVE_HLS = false;
 const HLS_MIME_TYPE = "application/vnd.apple.mpegurl" as const;
 const DEFAULT_MAX_BUFFER_LENGTH_S = 10;
 const DEFAULT_MAX_BUFFER_SIZE_B = 20 * 1000 * 1000;
-const MAX_SCALED_BUFFER_SIZE_B = 100 * 1000 * 1000;
+// Media buffered ahead of and behind the playhead, in bytes, while playing
+// faster than 1x. Together they stay well under the browser's SourceBuffer
+// quota (about 150 MB for video in Chrome); past it every append fails and
+// hls.js flushes and refetches, stalling at the rates the buffer is for.
+const SCALED_FORWARD_BUFFER_B = 60 * 1000 * 1000;
+const SCALED_BACK_BUFFER_B = 30 * 1000 * 1000;
 
+/**
+ * Buffer targets for a playback rate. hls.js counts its forward buffer in
+ * media seconds, so at 16x the 1x buffer drains in a sixteenth of the wall
+ * time and is scaled with the rate. Media seconds cost bytes at the
+ * stream's bitrate, so the scaled targets are capped in bytes once the
+ * bitrate is known.
+ */
 function scaledBufferConfig(
   baseLength: number,
   playbackRate: number,
-): Pick<HlsConfig, "maxBufferLength" | "maxBufferSize"> {
+  bitrate: number | undefined,
+): Pick<
+  HlsConfig,
+  | "maxBufferLength"
+  | "maxBufferSize"
+  | "maxMaxBufferLength"
+  | "backBufferLength"
+> {
   const scale = Math.max(1, playbackRate);
+  const known = bitrate !== undefined && bitrate > 0;
+  const bytesToSeconds = (bytes: number) =>
+    known ? Math.max(baseLength, (8 * bytes) / bitrate) : Infinity;
+  const forwardCap = bytesToSeconds(SCALED_FORWARD_BUFFER_B);
+
   return {
-    maxBufferLength: baseLength * scale,
-    maxBufferSize: Math.min(
-      DEFAULT_MAX_BUFFER_SIZE_B * scale,
-      MAX_SCALED_BUFFER_SIZE_B,
-    ),
+    maxBufferLength: Math.min(baseLength * scale, forwardCap),
+    // hls.js buffers whichever of length and size reaches further, so the
+    // size stays at its 1x value and the length carries the scaling
+    maxBufferSize: DEFAULT_MAX_BUFFER_SIZE_B,
+    maxMaxBufferLength: Math.min(600, forwardCap),
+    backBufferLength:
+      scale > 1 ? bytesToSeconds(SCALED_BACK_BUFFER_B) : Infinity,
   };
 }
+
 const unsupportedErrorCodes: number[] = [
   MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED,
   MediaError.MEDIA_ERR_DECODE,
@@ -183,33 +210,27 @@ export default function HlsVideoPlayer({
   // it on the outgoing playlist
   const bufferLengthRef = useRef(bufferLength);
 
-  useEffect(() => {
-    bufferLengthRef.current = bufferLength;
-
-    if (hlsRef.current) {
-      Object.assign(
-        hlsRef.current.config,
-        scaledBufferConfig(
-          bufferLength ?? DEFAULT_MAX_BUFFER_LENGTH_S,
-          videoRef.current?.playbackRate ?? 1,
-        ),
-      );
-    }
-  }, [bufferLength, hlsRef, videoRef]);
-
-  const onRateChange = useCallback(() => {
-    if (!hlsRef.current || !videoRef.current) {
+  // re-derived on every rate change and once the stream's bitrate is known
+  const applyBufferConfig = useCallback(() => {
+    const hls = hlsRef.current;
+    if (!hls) {
       return;
     }
 
     Object.assign(
-      hlsRef.current.config,
+      hls.config,
       scaledBufferConfig(
         bufferLengthRef.current ?? DEFAULT_MAX_BUFFER_LENGTH_S,
-        videoRef.current.playbackRate,
+        videoRef.current?.playbackRate ?? 1,
+        hls.levels?.[0]?.bitrate,
       ),
     );
   }, [hlsRef, videoRef]);
+
+  useEffect(() => {
+    bufferLengthRef.current = bufferLength;
+    applyBufferConfig();
+  }, [bufferLength, applyBufferConfig]);
 
   const applyVideoDimensions = useCallback(
     (width: number, height: number) => {
@@ -302,6 +323,7 @@ export default function HlsVideoPlayer({
       ...scaledBufferConfig(
         bufferLengthRef.current ?? DEFAULT_MAX_BUFFER_LENGTH_S,
         currentPlaybackRate,
+        undefined,
       ),
       startPosition: currentSource.startPosition,
     };
@@ -362,6 +384,8 @@ export default function HlsVideoPlayer({
     hls.on(Hls.Events.STALL_RESOLVED, () => {
       qualitySignalsRef.current.onStallEnd?.();
     });
+    // the master playlist carries the bitrate the byte caps need
+    hls.on(Hls.Events.MANIFEST_PARSED, applyBufferConfig);
     hls.on(Hls.Events.FRAG_LOADED, () => {
       // manifests are single-variant, so the bitrate is always level 0
       qualitySignalsRef.current.onBandwidthSample?.(
@@ -381,7 +405,7 @@ export default function HlsVideoPlayer({
         hlsRef.current.destroy();
       }
     };
-  }, [videoRef, hlsRef, useHlsCompat, currentSource]);
+  }, [videoRef, hlsRef, useHlsCompat, currentSource, applyBufferConfig]);
 
   // state handling
 
@@ -638,7 +662,7 @@ export default function HlsVideoPlayer({
                 );
               }
             }}
-            onRateChange={onRateChange}
+            onRateChange={applyBufferConfig}
             onPlaying={() => {
               qualitySignalsRef.current.onStallEnd?.();
               onPlaying?.();
