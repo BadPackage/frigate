@@ -34,15 +34,31 @@ type MSEPlayerProps = {
 
 const RECONNECT_TIMEOUT = 10000;
 const BUFFERING_COOLDOWN_TIMEOUT = 5000;
-const MAX_BUFFER_ENTRIES = 10;
 const INITIAL_SEEK_WINDOW_MS = 2000;
-const LIVE_TARGET_BUFFER = 1.0;
-const LIVE_CATCHUP_THRESHOLD = 1.5;
-const MAX_ADAPTIVE_THRESHOLD = 2.0;
-const JUMP_TO_LIVE_THRESHOLD = 5.0;
-const SAFARI_JUMP_THRESHOLD = 2.5;
+// The buffer the player keeps ahead of what it shows, in seconds, is the
+// live delay it adds. It starts small and grows only when playback stalls,
+// so a steady network gets the lowest delay and a jittery one stays smooth.
+const LIVE_TARGET_MIN = 0.3;
+// Safari re-buffers when its playback rate changes, so it keeps more
+const SAFARI_LIVE_TARGET_MIN = 0.75;
+const LIVE_TARGET_MAX = 1.5;
+const LIVE_TARGET_STALL_STEP = 0.25;
+// after this long without a stall the target shrinks back a step
+const LIVE_TARGET_RELAX_MS = 30000;
+const LIVE_TARGET_RELAX_STEP = 0.1;
+// a stall right after a seek is the seek's, not the network's
+const STALL_AFTER_JUMP_GRACE_MS = 1000;
+// speed up once the buffer runs this far past the target
+const LIVE_CATCHUP_MARGIN = 0.25;
+// seek instead once it runs this far past
+const JUMP_TO_LIVE_EXCESS = 2.5;
+const SAFARI_JUMP_EXCESS = 1.0;
 const MAX_BUFFER_STALL_SECONDS = 10;
-const BUFFER_CHECK_INTERVAL_MS = 1000;
+const BUFFER_CHECK_INTERVAL_MS = 250;
+
+function minLiveTarget(): number {
+  return isSafari || isIOS ? SAFARI_LIVE_TARGET_MIN : LIVE_TARGET_MIN;
+}
 
 function getBufferedTime(video: HTMLVideoElement | null): number {
   if (!video || video.buffered.length === 0) return 0;
@@ -51,24 +67,20 @@ function getBufferedTime(video: HTMLVideoElement | null): number {
 
 function calculateAdaptivePlaybackRate(
   bufferTime: number,
-  bufferThreshold: number,
+  target: number,
   currentRate: number,
 ): number {
-  const effectiveThreshold = Math.min(
-    Math.max(LIVE_CATCHUP_THRESHOLD, bufferThreshold),
-    MAX_ADAPTIVE_THRESHOLD,
-  );
-  // Hysteresis: once catching up, ease back down near the live target before
+  // Hysteresis: once catching up, ease back down to the live target before
   // returning to 1.0x to avoid oscillating around the trigger point.
   const activeThreshold =
-    currentRate > 1 ? LIVE_TARGET_BUFFER : effectiveThreshold;
+    currentRate > 1 ? target : target + LIVE_CATCHUP_MARGIN;
 
   if (bufferTime <= activeThreshold) {
     return 1;
   }
 
-  const excess = bufferTime - LIVE_TARGET_BUFFER;
-  const rate = 1 + Math.min(0.5, Math.max(0.05, excess * 0.1));
+  const excess = bufferTime - target;
+  const rate = 1 + Math.min(0.5, Math.max(0.05, excess * 0.5));
   // Quantize to 0.05 steps so the audio resampler is not reconfigured every tick.
   return Math.round(rate * 20) / 20;
 }
@@ -105,8 +117,8 @@ function MSEPlayer({
   const initialSeekDoneRef = useRef(false);
   const connectTimeRef = useRef(0);
 
-  const bufferTimes = useRef<number[]>([]);
-  const bufferIndex = useRef(0);
+  const liveTargetRef = useRef(minLiveTarget());
+  const lastStallRef = useRef(0);
 
   const [wsState, setWsState] = useState<number>(WebSocket.CLOSED);
   const [connectTS, setConnectTS] = useState<number>(0);
@@ -245,8 +257,6 @@ function MSEPlayer({
 
     setIsPlaying(false);
     initialSeekDoneRef.current = false;
-    bufferTimes.current = [];
-    bufferIndex.current = 0;
 
     if (videoRef.current && videoRef.current.playbackRate !== 1) {
       videoRef.current.playbackRate = 1;
@@ -322,8 +332,6 @@ function MSEPlayer({
     mseResponseReceivedRef.current = false;
     initialSeekDoneRef.current = false;
     connectTimeRef.current = Date.now();
-    bufferTimes.current = [];
-    bufferIndex.current = 0;
 
     // Create a fresh MediaSource for this connection to avoid stale sourceopen events
     // from previous connections interfering with this one
@@ -458,15 +466,14 @@ function MSEPlayer({
     const video = videoRef.current;
     if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
 
+    // the stream starts on the camera's last key frame, so the first
+    // append can hold seconds of media that are already behind live
     const bufferTime = getBufferedTime(video);
-    const trigger = isSafari || isIOS ? 1.5 : 1.0;
-    const offset = isSafari || isIOS ? 0.75 : 0.5;
+    const target = liveTargetRef.current;
 
-    if (bufferTime > trigger) {
-      if (seekNearLive(video, offset)) {
+    if (bufferTime > target + LIVE_CATCHUP_MARGIN) {
+      if (seekNearLive(video, target)) {
         initialSeekDoneRef.current = true;
-        bufferTimes.current = [];
-        bufferIndex.current = 0;
       }
     } else if (Date.now() - connectTimeRef.current > INITIAL_SEEK_WINDOW_MS) {
       initialSeekDoneRef.current = true;
@@ -628,27 +635,39 @@ function MSEPlayer({
     };
   };
 
-  const calculateAdaptiveBufferThreshold = useCallback(() => {
-    const filledEntries = bufferTimes.current.length;
-    const sum = bufferTimes.current.reduce((a, b) => a + b, 0);
-    const averageBufferTime = filledEntries ? sum / filledEntries : 0;
-    return averageBufferTime * (isSafari || isIOS ? 3 : 1.5);
-  }, []);
+  // Playback ran out of media: the network delivers less evenly than the
+  // target allows for, so keep more buffered from now on.
+  const onWaiting = useCallback(() => {
+    if (!isPlaying || !playbackEnabled || !initialSeekDoneRef.current) return;
+
+    const now = Date.now();
+    if (now - lastJumpTimeRef.current < STALL_AFTER_JUMP_GRACE_MS) return;
+
+    liveTargetRef.current = Math.min(
+      LIVE_TARGET_MAX,
+      liveTargetRef.current + LIVE_TARGET_STALL_STEP,
+    );
+    lastStallRef.current = now;
+  }, [isPlaying, playbackEnabled]);
 
   const checkLiveBuffer = useCallback(() => {
     const video = videoRef.current;
     if (!video || video.buffered.length === 0) return;
 
     const bufferTime = getBufferedTime(video);
+    const now = Date.now();
 
-    if (video.playbackRate === 1 && bufferTime < MAX_ADAPTIVE_THRESHOLD) {
-      if (bufferTimes.current.length < MAX_BUFFER_ENTRIES) {
-        bufferTimes.current.push(bufferTime);
-      } else {
-        bufferTimes.current[bufferIndex.current] = bufferTime;
-        bufferIndex.current = (bufferIndex.current + 1) % MAX_BUFFER_ENTRIES;
-      }
+    // a long run without stalls lets the target creep back down
+    if (lastStallRef.current === 0) {
+      lastStallRef.current = now;
+    } else if (now - lastStallRef.current > LIVE_TARGET_RELAX_MS) {
+      liveTargetRef.current = Math.max(
+        minLiveTarget(),
+        liveTargetRef.current - LIVE_TARGET_RELAX_STEP,
+      );
+      lastStallRef.current = now;
     }
+    const target = liveTargetRef.current;
 
     // if we have > 3 seconds of buffered data and we're still not playing,
     // something might be wrong - maybe codec issue, no audio, etc
@@ -675,33 +694,30 @@ function MSEPlayer({
 
     if (isSafari || isIOS) {
       if (
-        bufferTime > SAFARI_JUMP_THRESHOLD &&
-        Date.now() - lastJumpTimeRef.current > BUFFERING_COOLDOWN_TIMEOUT
+        bufferTime > target + SAFARI_JUMP_EXCESS &&
+        now - lastJumpTimeRef.current > BUFFERING_COOLDOWN_TIMEOUT
       ) {
         // Jump to live on Safari/iOS due to a change of playback rate causing re-buffering
-        seekNearLive(video, 0.75);
+        seekNearLive(video, target);
       }
       return;
     }
 
     if (
-      bufferTime > JUMP_TO_LIVE_THRESHOLD &&
-      Date.now() - lastJumpTimeRef.current > BUFFERING_COOLDOWN_TIMEOUT
+      bufferTime > target + JUMP_TO_LIVE_EXCESS &&
+      now - lastJumpTimeRef.current > BUFFERING_COOLDOWN_TIMEOUT
     ) {
-      if (seekNearLive(video, 0.5)) {
+      if (seekNearLive(video, target)) {
         if (video.playbackRate !== 1) {
           video.playbackRate = 1;
         }
-        bufferTimes.current = [];
-        bufferIndex.current = 0;
         return;
       }
     }
 
-    const bufferThreshold = calculateAdaptiveBufferThreshold();
     const playbackRate = calculateAdaptivePlaybackRate(
       bufferTime,
-      bufferThreshold,
+      target,
       video.playbackRate,
     );
 
@@ -709,7 +725,6 @@ function MSEPlayer({
       video.playbackRate = playbackRate;
     }
   }, [
-    calculateAdaptiveBufferThreshold,
     handleError,
     isPlaying,
     onDisconnect,
@@ -903,6 +918,7 @@ function MSEPlayer({
           droppedFrames: droppedVideoFrames || undefined,
           decodedFrames: totalVideoFrames - droppedVideoFrames,
           droppedFrameRate,
+          bufferDelay: getBufferedTime(video) * 1000,
         });
       }
 
@@ -979,6 +995,7 @@ function MSEPlayer({
       }}
       muted={!audioEnabled}
       onPause={handlePause}
+      onWaiting={onWaiting}
       onProgress={onProgress}
       onError={(e) => {
         if (

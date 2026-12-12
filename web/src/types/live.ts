@@ -48,4 +48,6 @@ export type PlayerStatsType = {
   droppedFrames: number | undefined;
   decodedFrames: number | undefined;
   droppedFrameRate: number | undefined;
+  // how far behind the newest received media the player shows, in ms
+  bufferDelay?: number;
 };

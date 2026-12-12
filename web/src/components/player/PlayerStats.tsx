@@ -40,6 +40,16 @@ export function PlayerStats({
         <span className="text-white/70">{t("stats.bandwidth.title")}</span>{" "}
         <span className="text-white">{stats.bandwidth.toFixed(2)} kBps</span>
       </p>
+      {stats.bufferDelay != undefined && (
+        <p>
+          <span className="text-white/70">{t("stats.bufferDelay.title")}</span>{" "}
+          <span className="text-white">
+            {t("stats.bufferDelay.value", {
+              ms: Math.round(stats.bufferDelay),
+            })}
+          </span>
+        </p>
+      )}
       <p>
         <span className="text-white/70">{t("stats.totalFrames")}</span>{" "}
         <span className="text-white">{stats.totalFrames}</span>
@@ -79,6 +89,16 @@ export function PlayerStats({
         <span className="text-white/70">{t("stats.bandwidth.short")}</span>{" "}
         <span className="text-white">{stats.bandwidth.toFixed(2)} kBps</span>
       </div>
+      {stats.bufferDelay != undefined && (
+        <div className="flex flex-col items-center gap-1">
+          <span className="text-white/70">{t("stats.bufferDelay.short")}</span>
+          <span className="text-white">
+            {t("stats.bufferDelay.value", {
+              ms: Math.round(stats.bufferDelay),
+            })}
+          </span>
+        </div>
+      )}
       {stats.droppedFrames != undefined && (
         <div className="flex flex-col items-center justify-end gap-1">
           <span className="text-white/70">

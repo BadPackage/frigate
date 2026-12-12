@@ -13,6 +13,7 @@
   - `PtsSanitizer`, anchored audio transcode, bounded `-max_interleave_delta 100000` + `aresample=async=1`, MSE near-live catch-up
   - Lazy JSMpeg `ffmpeg` (spawns only while WS viewers connected)
   - WebRTC AAC playback + viewer host ICE candidate
+  - Live delay: WebRTC places the key frame backlog a viewer joins on at the live edge and drops stale audio (`LiveClock` in `webrtc.rs`), asks the browser for a 0 ms jitter buffer target; WebRTC is the default live technology once the connectivity probe connects (MSE otherwise, a saved per-camera choice wins); the MSE player's buffer target starts at 0.3 s (0.75 s Safari) and grows only on stalls; the stats overlay shows the player delay
 - **Unified `frigate-detector` + enrichment RPC**:
   - Single process for all detectors + enrichments (`rust/frigate-detector/src/enrichment/`, Unix socket binary framing, process-tagged model IDs)
   - Native Rust Jina v1/v2 semantic search (`semantic.rs`)
@@ -41,6 +42,7 @@ Nothing merged since 2026-12-07 has run against a real camera yet:
 - Rust trackers in `frigate-detector`: tracking quality, PTZ autotracking
 - Live transcription: zipformer, Whisper (CPU and CUDA) and GenAI backends
 - WebRTC: AAC streams and the viewer-host ICE candidate behind the proxy
+- Live delay: WebRTC (default) and MSE against the camera's own web view, using the stats overlay's player delay
 - RTX 4060 GPU run (detector, enrichments, Whisper on CUDA, VRAM per context); its results unblock step 1
 
 Build `make local-cuda`, boot check, publish, then test on the host.

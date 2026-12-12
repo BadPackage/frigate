@@ -19,8 +19,8 @@ The jsmpeg live view will use more browser and client GPU resources. Using a res
 | Source | Frame Rate                            | Resolution | Audio                        | Requires restream | Notes                                                                                                                                                                       |
 | ------ | ------------------------------------- | ---------- | ---------------------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | jsmpeg | same as `detect -> fps`, capped at 10 | 720p       | no                           | no                | Resolution is configurable, but a restream is recommended if you want higher resolutions and better frame rates. jsmpeg is Frigate's default without a restream configured. |
-| mse    | native                                | native     | yes (depends on audio codec) | yes               | iPhone requires iOS 17.1+, Firefox is h.264 only. This is Frigate's default when a restream is configured.                                                                  |
-| webrtc | native                                | native     | yes (depends on audio codec) | yes               | Requires extra configuration. Frigate attempts to use WebRTC when MSE fails or when using a camera's two-way talk feature.                                                  |
+| mse    | native                                | native     | yes (depends on audio codec) | yes               | iPhone requires iOS 17.1+, Firefox is h.264 only. Frigate's default when a restream is configured and WebRTC can't connect.                                                   |
+| webrtc | native                                | native     | yes (depends on audio codec) | yes               | Lowest delay. Frigate's default when a restream is configured and the WebRTC check connects (UDP port `8555`, see below).                                                    |
 
 :::info
 
@@ -30,7 +30,7 @@ Live streaming does not require internet access. WebRTC only contacts a STUN or 
 
 ### Selecting a streaming technology
 
-Frigate [defaults to MSE](#why-does-frigate-prefer-mse-over-webrtc-for-live-view) for restreamed cameras by design. To use WebRTC, select it explicitly from a camera's single-camera Live view settings (the settings menu in the camera's Live view header on desktop, or the settings drawer on mobile). Three related controls work together:
+For restreamed cameras, Frigate [defaults to WebRTC](#which-streaming-technology-does-frigate-use-by-default) when its connectivity check connects, and to MSE otherwise. To pick one yourself, use a camera's single-camera Live view settings (the settings menu in the camera's Live view header on desktop, or the settings drawer on mobile); a choice made there is kept for that camera. Three related controls work together:
 
 - **Stream**: _what_ to play. This lists the [streams you've configured](#setting-streams-for-live-ui) (for example `Main Stream` and `Sub Stream`).
 - **Force low-bandwidth mode**: a switch that always plays Frigate's built-in low-bandwidth feed (the stream assigned the `detect` role, using JSMpeg) instead of the selected stream. It works anywhere without a restream and is useful on slow or metered connections. While it is enabled, the stream and streaming technology selectors are disabled; your stream and technology choices are restored when you turn it off.
@@ -435,7 +435,7 @@ On the default Live dashboard ("All Cameras"), your camera images will update on
 
 Frigate intelligently selects the live streaming technology based on a number of factors (user-selected modes like two-way talk, camera settings, browser capabilities, available bandwidth) and prioritizes showing an actual up-to-date live view of your camera's stream as quickly as possible.
 
-When you have a restream configured, Live view initially attempts to load and play back your stream with a clearer, fluent stream technology (MSE). An initial timeout, a low bandwidth condition that would cause buffering of the stream, or decoding errors in the stream will cause Frigate to switch to the stream defined by the `detect` role, using the jsmpeg format. This is what the UI labels as "low bandwidth mode". On Live dashboards, the mode will automatically reset when smart streaming is configured and activity stops. Continuous streaming mode does not have an automatic reset mechanism, but you can use the _Reset_ option to force a reload of your stream.
+When you have a restream configured, Live view initially attempts to load and play back your stream with a clearer, fluent stream technology (WebRTC when it can connect, otherwise MSE). An initial timeout, a low bandwidth condition that would cause buffering of the stream, or decoding errors in the stream will cause Frigate to switch to the stream defined by the `detect` role, using the jsmpeg format. This is what the UI labels as "low bandwidth mode". On Live dashboards, the mode will automatically reset when smart streaming is configured and activity stops. Continuous streaming mode does not have an automatic reset mechanism, but you can use the _Reset_ option to force a reload of your stream.
 
 If you are using continuous streaming or you are loading more than a few high resolution streams at once on the dashboard, your browser may struggle to begin playback of your streams before the timeout. Frigate always prioritizes showing a live stream as quickly as possible, even if it is a lower quality jsmpeg stream. You can use the "Reset" link/button to try loading your high resolution stream again.
 
@@ -471,9 +471,13 @@ A stream that starts on time but falls further behind live is buffering, which i
 
 </FaqItem>
 
-<FaqItem id="why-does-frigate-prefer-mse-over-webrtc-for-live-view" question="Why does Frigate prefer MSE over WebRTC for live view?">
+<FaqItem id="which-streaming-technology-does-frigate-use-by-default" question="Which streaming technology does Frigate use by default?">
 
-Frigate prefers MSE because it delivers a better out-of-the-box experience than WebRTC on nearly every axis that matters for a security camera system. MSE is an open standard optimized and supported by all modern browsers, works without any extra configuration (WebRTC requires port forwarding and candidate setup, and lacks H.265 support in some browsers), and requires no internet access for NAT traversal. More importantly, MSE runs over TCP, so every frame arrives and is decoded in order, so nothing is ever silently skipped. WebRTC optimizes for latency over UDP by discarding late or incomplete frames, which works against you on cellular or spotty Wi-Fi: you can end up with frozen video, visual corruption, or gaps in the feed without ever knowing you missed something. Frigate's enhanced MSE player has adaptive speed playback and has been tuned for latency and connection robustness that meets or exceeds WebRTC, so you get near-real-time playback with a guarantee that when the video plays, every frame is actually there - which, for an NVR whose whole purpose is letting you see what happened, matters more than shaving fractions of a second off a latency number. That's why Frigate defaults to MSE and reserves WebRTC for cases that require it, like two-way talk.
+WebRTC, when it can connect, because it adds the least delay: the browser's jitter buffer usually holds well under 200 ms on a local network, so live view trails the camera by little more than the camera's own encoding time. When a viewer joins, the stream server places the frames since the camera's last key frame at the live edge, so playback starts live instead of up to a key frame interval behind.
+
+When the WebRTC check doesn't connect (UDP port `8555` unreachable, no candidates, or an unsupported codec), Frigate uses MSE. MSE runs over TCP, so every frame arrives and is decoded in order, and it needs no extra setup. Its player keeps a small buffer, 0.3 s to start with (0.75 s on Safari), and grows it only when playback stalls, then shrinks it again after a stall-free stretch, so a steady network gets the lowest delay and a jittery one stays smooth.
+
+On cellular or spotty Wi-Fi, WebRTC's UDP transport drops late or incomplete frames to keep the delay low, which can show as brief freezes or corruption. If you'd rather see every frame, select MSE for that camera. The stats overlay (_Show Stats_ in the camera's settings) shows the player's delay for either technology.
 
 </FaqItem>
 

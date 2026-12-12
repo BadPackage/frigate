@@ -186,8 +186,8 @@
         "debug": "Debug"
       },
       "tips": {
-        "mse": "Recommended default, broad compatibility and smooth playback",
-        "webrtc": "Needs extra setup and isn't supported on every device"
+        "mse": "Broad compatibility and smooth playback, with a little more delay",
+        "webrtc": "Lowest delay. Used by default once port 8555 is reachable"
       },
       "unavailable": {
         "browser": "Your browser does not support WebRTC.",
