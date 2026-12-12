@@ -1,0 +1,24 @@
+{
+ "cache": true,
+ "discontinuity": false,
+ "consistentSequenceMediaInfo": true,
+ "durations": [
+  8000
+ ],
+ "sequences": [
+  {
+   "clips": [
+    {
+     "type": "source",
+     "path": "/fixtures/media/c.mp4",
+     "clipFrom": 2000,
+     "keyFrameDurations": [
+      2000,
+      2000,
+      2000
+     ]
+    }
+   ]
+  }
+ ]
+}
