@@ -96,6 +96,10 @@ const DATA_REFRESH_TIME = 600000; // 10 minutes
 // While live, the timeline keeps re-aligning its handlebar near the top on
 // its own; only a jump further back than this is the user leaving live.
 const LIVE_EXIT_THRESHOLD = 120;
+// The live end of the timeline: a drag released this close to its newest end
+// goes live, and a drag that started live stays live until it moves further
+// back than this. Zoomed out, a timeline segment is the unit instead.
+const LIVE_ZONE = 15;
 
 type RecordingViewProps = {
   startCamera: string;
@@ -275,8 +279,13 @@ export function RecordingView({
     document.visibilityState === "visible",
   );
 
+  // the main live stream is playing; until then the paused recording stays
+  // on screen under it instead of a black frame
+  const [liveShowing, setLiveShowing] = useState(false);
+
   const enterLive = useCallback(() => {
     mainControllerRef.current?.pause();
+    setLiveShowing(false);
     setIsLive(true);
     // park the handlebar at the newest end of the timeline
     setCurrentTime(timeRange.before);
@@ -491,28 +500,25 @@ export function RecordingView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentTime, scrubbing, selectingRange, isLive]);
 
-  // the timeline leaves live when the user drags the handlebar or picks a
-  // point clearly back in time
+  // the timeline goes live when a drag ends at its newest end, and leaves
+  // live when the handlebar moves clearly back
 
-  const setTimelineScrubbing = useCallback(
-    (value: React.SetStateAction<boolean>) => {
-      const next = typeof value === "function" ? value(scrubbing) : value;
-
-      if (next) {
-        setIsLive(false);
-      }
-
-      setScrubbing(next);
-    },
-    [scrubbing],
-  );
+  const [timelineSegment, setTimelineSegment] = useState(30);
+  const liveZone = Math.max(LIVE_ZONE, timelineSegment);
 
   const setTimelineTime = useCallback(
     (value: React.SetStateAction<number>) => {
       const next = typeof value === "function" ? value(currentTime) : value;
 
+      // the handlebar echoes the time it was given after every render; as
+      // a write it could only undo a newer one, such as going live
+      if (next === currentTime) {
+        return;
+      }
+
       if (isLive) {
-        if (timeRange.before - next < LIVE_EXIT_THRESHOLD) {
+        const zone = scrubbing ? liveZone : LIVE_EXIT_THRESHOLD;
+        if (timeRange.before - next < zone) {
           return;
         }
 
@@ -521,8 +527,23 @@ export function RecordingView({
 
       setCurrentTime(next);
     },
-    [currentTime, isLive, timeRange.before],
+    [currentTime, isLive, scrubbing, liveZone, timeRange.before],
   );
+
+  // a release flushes the drag's last position after it ends the drag, so
+  // the decision waits for the render that has both
+  const wasScrubbingRef = useRef(false);
+
+  useEffect(() => {
+    const released = wasScrubbingRef.current && !scrubbing;
+    wasScrubbingRef.current = scrubbing;
+
+    if (released && !isLive && timeRange.before - currentTime < liveZone) {
+      enterLive();
+    }
+    // only the end of a drag decides
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scrubbing]);
 
   // the Live button toggles; leaving goes back to the newest recordings,
   // reloading the timeline first when it ends well before now
@@ -629,8 +650,10 @@ export function RecordingView({
 
   // live players
 
+  // resolved before going live, so the players start on the stream and
+  // technology they end on instead of switching once the WebRTC check is in
   const liveCameras = useMemo<CameraConfig[]>(() => {
-    if (!isLive || !config) {
+    if (!config) {
       return [];
     }
 
@@ -638,7 +661,7 @@ export function RecordingView({
       .filter((cam) => cam != "birdseye")
       .map((cam) => config.cameras[cam])
       .filter((cam): cam is CameraConfig => cam != undefined);
-  }, [isLive, config, effectiveCameras]);
+  }, [config, effectiveCameras]);
 
   const liveStreams = useMemo(() => {
     const streams: { [cameraName: string]: string } = {};
@@ -684,7 +707,7 @@ export function RecordingView({
     return (
       <LivePlayer
         key={cam}
-        className="size-full bg-black"
+        className={cn("size-full", (!main || liveShowing) && "bg-black")}
         cameraConfig={cameraConfig}
         streamName={liveStreams[cam] ?? ""}
         preferredLiveMode={preferredLiveModes[cam] ?? "mse"}
@@ -696,6 +719,7 @@ export function RecordingView({
         onClick={main ? undefined : () => onSelectCamera(cam)}
         onError={(e) => onLiveError(cam, e)}
         onResetLiveMode={() => resetPreferredLiveMode(cam)}
+        onLiveReadyChange={main ? setLiveShowing : undefined}
       />
     );
   };
@@ -1204,7 +1228,7 @@ export function RecordingView({
                 )}
 
                 <DynamicVideoPlayer
-                  className={cn(grow, isLive && "invisible")}
+                  className={cn(grow, isLive && liveShowing && "invisible")}
                   camera={mainCamera}
                   timeRange={currentTimeRange}
                   cameraPreviews={allPreviews ?? []}
@@ -1328,7 +1352,8 @@ export function RecordingView({
             }
             setCurrentTime={setTimelineTime}
             manuallySetCurrentTime={manuallySetCurrentTime}
-            setScrubbing={setTimelineScrubbing}
+            setScrubbing={setScrubbing}
+            onSegmentDurationChange={setTimelineSegment}
             setExportRange={
               debugReplayMode == "timeline"
                 ? setDebugReplayRange
@@ -1357,6 +1382,7 @@ type TimelineProps = {
   setCurrentTime: React.Dispatch<React.SetStateAction<number>>;
   manuallySetCurrentTime: (time: number, force: boolean) => void;
   setScrubbing: React.Dispatch<React.SetStateAction<boolean>>;
+  onSegmentDurationChange?: (seconds: number) => void;
   setExportRange: React.Dispatch<React.SetStateAction<TimeRange | undefined>>;
   onAnalysisOpen: (open: boolean) => void;
 };
@@ -1374,6 +1400,7 @@ function Timeline({
   setCurrentTime,
   manuallySetCurrentTime,
   setScrubbing,
+  onSegmentDurationChange,
   setExportRange,
   onAnalysisOpen,
 }: TimelineProps) {
@@ -1387,6 +1414,12 @@ function Timeline({
     segmentDuration: 30,
     timestampSpread: 15,
   });
+
+  // the top of the timeline reaches to within half a segment of its newest
+  // end, so how near counts as the end depends on the zoom
+  useEffect(() => {
+    onSegmentDurationChange?.(zoomSettings.segmentDuration);
+  }, [zoomSettings.segmentDuration, onSegmentDurationChange]);
 
   const possibleZoomLevels: ZoomLevel[] = useMemo(
     () => [
