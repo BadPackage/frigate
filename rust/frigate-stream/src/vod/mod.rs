@@ -4,7 +4,8 @@
 //! `/vod/<mapping path>` with a mapping (the recordings and the time each
 //! one covers), and `<file>` picks what to build from it: `master.m3u8`,
 //! `index.m3u8`, an init segment (`init.mp4`, or `init-c<N>.mp4` per clip
-//! in a discontinuity playlist) or a media segment (`seg-<N>.m4s`).
+//! in a discontinuity playlist) or a media segment (`seg-<N>.m4s`). A media
+//! segment asked for with `keyframes=1` carries only the video's keyframes.
 
 pub mod movie;
 pub mod package;
@@ -225,7 +226,19 @@ impl Vod {
             Request::Index => Ok(plan::index_playlist(plan, query).into_bytes()),
             Request::Master => {
                 let movie = self.movie(&plan.clips[0].path)?;
-                Ok(plan::master_playlist(&stream_info(plan, &movie), query).into_bytes())
+                let mut info = stream_info(plan, &movie);
+                // BANDWIDTH is a peak, which players size their buffers by,
+                // and a recording's bitrate varies from clip to clip: the
+                // middle and last clips are sampled too
+                let last = plan.clips.len() - 1;
+                for clip in [last / 2, last] {
+                    if clip > 0
+                        && let Ok(movie) = self.movie(&plan.clips[clip].path)
+                    {
+                        info.bandwidth = info.bandwidth.max(stream_info(plan, &movie).bandwidth);
+                    }
+                }
+                Ok(plan::master_playlist(&info, query).into_bytes())
             }
             Request::Init(clip) => {
                 let clip = match (clip, plan.discontinuity) {
@@ -237,11 +250,16 @@ impl Vod {
                 let movie = self.movie(&plan.clips[clip].path)?;
                 package::init_segment(plan, &movie).ok_or(VodError::NotFound)
             }
-            Request::Segment(index) => self.segment(plan, index),
+            Request::Segment(index) => self.segment(plan, index, key_frames_only(query)),
         }
     }
 
-    fn segment(&self, plan: &Plan, index: usize) -> Result<Vec<u8>, VodError> {
+    fn segment(
+        &self,
+        plan: &Plan,
+        index: usize,
+        key_frames_only: bool,
+    ) -> Result<Vec<u8>, VodError> {
         let segment = plan.segments.get(index).ok_or(VodError::NotFound)?;
         let init = self.movie(&plan.clips[segment.init_clip].path)?;
         let clips = package::segment_clips(plan, segment);
@@ -250,7 +268,8 @@ impl Vod {
             .map(|&c| self.movie(&plan.clips[c].path).map(|m| (c, m)))
             .collect::<Result<_, _>>()?;
         let refs: Vec<(usize, &Movie)> = movies.iter().map(|(c, m)| (*c, m.as_ref())).collect();
-        let fragment = package::fragment(plan, index, &init, &refs).ok_or(VodError::NotFound)?;
+        let fragment = package::fragment(plan, index, &init, &refs, key_frames_only)
+            .ok_or(VodError::NotFound)?;
 
         if fragment.is_empty() {
             return Err(VodError::NotFound);
@@ -259,6 +278,12 @@ impl Vod {
         let data = read_samples(plan, &fragment.reads())?;
         Ok(fragment.write(index as u32 + 1, &data))
     }
+}
+
+/// Whether a request's query asks for keyframes only (`keyframes=1`), which
+/// the player does at playback rates its decoder can't keep up with.
+fn key_frames_only(query: &str) -> bool {
+    query.split('&').any(|pair| pair == "keyframes=1")
 }
 
 fn io_error(path: &Path, e: io::Error) -> VodError {

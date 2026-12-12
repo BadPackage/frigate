@@ -255,11 +255,16 @@ pub struct Fragment {
 
 /// Plans media segment `index`. `movies` holds the movie of every clip the
 /// segment touches (see `segment_clips`) and `init` the init segment's.
+///
+/// With `key_frames_only` the video keeps just its keyframes, each shown
+/// until the next: fast playback, where a browser can't decode every frame
+/// of a high resolution stream in time and stalls.
 pub fn fragment(
     plan: &Plan,
     index: usize,
     init: &Movie,
     movies: &[(usize, &Movie)],
+    key_frames_only: bool,
 ) -> Option<Fragment> {
     let segment = plan.segments.get(index)?;
     let mut tracks: Vec<OutTrack> = served_kinds(plan, init)
@@ -310,12 +315,32 @@ pub fn fragment(
     }
 
     for out in &mut tracks {
+        if key_frames_only && out.kind == Kind::Video {
+            out.samples = key_frames(std::mem::take(&mut out.samples));
+        }
+
         if let Some((_, first)) = out.samples.first() {
             out.base = first.dts;
         }
     }
 
     Some(Fragment { tracks })
+}
+
+/// The keyframes of placed video samples, each lasting until the next, so
+/// the track still fills the same time.
+fn key_frames(samples: Vec<(usize, Placed)>) -> Vec<(usize, Placed)> {
+    let mut out: Vec<(usize, Placed)> = Vec::new();
+
+    for (clip, sample) in samples {
+        if sample.sync {
+            out.push((clip, sample));
+        } else if let Some((_, last)) = out.last_mut() {
+            last.duration = (sample.dts + sample.duration as u64 - last.dts) as u32;
+        }
+    }
+
+    out
 }
 
 impl Fragment {

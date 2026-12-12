@@ -331,6 +331,53 @@ fn check_decodes(case: &str, plan: &Plan, stream: &[u8]) {
     );
 }
 
+/// Keyframes-only segments start and end where the full ones do, with
+/// every video sample a keyframe, and still decode.
+#[test]
+fn key_frame_segments_fill_the_same_time() {
+    let vod = Vod::new();
+
+    for case in cases() {
+        let plan: Plan = Plan::from_json(&mapping(&case)).unwrap();
+        let index = String::from_utf8(vod.respond(&plan, Request::Index, "").unwrap()).unwrap();
+        let mut stream = Vec::new();
+        let mut thinned = false;
+
+        for name in playlist_files(&index) {
+            let request = Request::parse(&name).unwrap();
+
+            if let Request::Init(_) = request {
+                stream.extend_from_slice(&vod.respond(&plan, request, "").unwrap());
+                continue;
+            }
+
+            let full = fragment(&vod.respond(&plan, request, "").unwrap());
+            let data = vod.respond(&plan, request, "keyframes=1").unwrap();
+            let keys = fragment(&data);
+            // track 1 is video in every case with video
+            let (Some(full), Some(keys)) = (full.get(&1), keys.get(&1)) else {
+                continue;
+            };
+            if full.sync.iter().all(|s| !s) {
+                continue;
+            }
+
+            let span = |run: &Run| run.base + run.durations.iter().map(|d| *d as u64).sum::<u64>();
+            assert!(
+                keys.sync.iter().all(|s| *s),
+                "{case} {name}: a non-keyframe"
+            );
+            assert_eq!(keys.base, full.base, "{case} {name}: start");
+            assert_eq!(span(keys), span(full), "{case} {name}: end");
+            thinned |= keys.durations.len() < full.durations.len();
+            stream.extend_from_slice(&data);
+        }
+
+        assert!(thinned, "{case}: no segment lost a frame");
+        check_decodes(&case, &plan, &stream);
+    }
+}
+
 #[test]
 fn unknown_files_are_not_found() {
     let vod = Vod::new();
