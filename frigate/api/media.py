@@ -78,10 +78,6 @@ from frigate.util.time import get_normalized_tz_name
 logger = logging.getLogger(__name__)
 
 
-# must match the patched MAX_CLIPS in docker/main/build_nginx.sh; a
-# normal hour needs ~360, one clip per recording file
-NGINX_VOD_MAX_CLIPS = 1080
-
 # tail of ffmpeg's stderr kept for the clip download failure log
 CLIP_STDERR_LOG_BYTES = 8192
 
@@ -92,7 +88,7 @@ CLIP_FFMPEG_EXIT_TIMEOUT = 10
 class VodStreamPreference(str, Enum):
     """Stream pin for the path-segment VOD route.
 
-    nginx-vod derives its mapping fetch URI from the playlist URL path
+    The VOD server derives its mapping fetch URI from the playlist URL path
     (query params are dropped), so the preference must be a path segment.
     """
 
@@ -582,7 +578,7 @@ async def recording_clip(
 def _build_vod_clip(
     row: Any, start: float, end: float, needs_audio: bool
 ) -> tuple[dict[str, Any], int] | None:
-    """Build one nginx-vod clip dict + duration (ms) for a recording row trimmed to [start, end).
+    """Build one VOD clip dict + duration (ms) for a recording row trimmed to [start, end).
 
     Realization comes entirely from the shared plan_clip, so the coverage
     endpoint's realized timelines match this manifest by construction.
@@ -620,7 +616,7 @@ async def _vod_response(
     force_discontinuity: bool = False,
     stream_preference: str | None = None,
 ) -> JSONResponse:
-    """Build an nginx-vod mapping JSON for a camera over a timestamp range.
+    """Build a VOD mapping JSON for a camera over a timestamp range.
 
     Always a single-sequence mapping; quality selection happens in the
     frontend by choosing between this route and the stream-pinned routes.
@@ -682,7 +678,7 @@ async def _vod_response(
         ):
             audio_params.add((row.audio_codec, row.audio_rate))
 
-    # nginx-vod requires a uniform track count per sequence, and adding or
+    # the VOD server requires a uniform track count per sequence, and adding or
     # removing an audio track across an MSE discontinuity is unproven
     if len(audio_presence) > 1:
         logger.debug(
@@ -728,22 +724,8 @@ async def _vod_response(
             status_code=404,
         )
 
-    if len(clips) > NGINX_VOD_MAX_CLIPS:
-        logger.warning(
-            "VOD: %s needs %d clips between %s and %s, exceeding nginx's "
-            "limit of %d; playback of this range will fail. This usually "
-            "means the camera produced abnormally short recording segments "
-            "(check the stream's timestamps)",
-            camera_name,
-            len(clips),
-            start_ts,
-            end_ts,
-            NGINX_VOD_MAX_CLIPS,
-        )
-
-    # segmentation comes from the vod_* nginx directives plus per-clip
-    # keyFrameDurations; a segment_duration field here was always ignored
-    # (nginx-vod parses only camelCase segmentDuration)
+    # frigate-stream cuts the segments itself, on the keyframes it reads
+    # from the recordings
     hour_ago = datetime.now() - timedelta(hours=1)
     content = {
         "cache": hour_ago.timestamp() > start_ts,
@@ -753,8 +735,6 @@ async def _vod_response(
         "sequences": [{"clips": clips}],
     }
     if use_discontinuity:
-        # clip-indexed naming is what makes nginx-vod emit per-clip
-        # EXT-X-MAP outside of its live mode
         content["initialClipIndex"] = 1
     return JSONResponse(content=content)
 
@@ -1803,8 +1783,6 @@ async def preview_mp4(
         "Cache-Control": f"private, max-age={_resolve_cache_age(max_cache_age)}",
         "Content-Type": "video/mp4",
         "Content-Length": str(os.path.getsize(path)),
-        # nginx: https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_ignore_headers
-        "X-Accel-Redirect": f"/cache/{file_name}",
     }
 
     return FileResponse(

@@ -222,12 +222,25 @@ def frame_percent(fps: float, camera_fps: float, enabled: bool) -> float:
 
 
 def get_stream_server_pid(cpu_usages: dict[str, dict[str, Any]]) -> int | None:
-    """Find the pid of the stream server in the cpu usages."""
+    """Find the pid of the stream server in the cpu usages.
+
+    The camera session does the work, so it is preferred to the HTTP server
+    that runs it (`frigate-stream serve`).
+    """
+    found: int | None = None
+
     for pid, usage in cpu_usages.items():
-        if usage.get("cmdline", "").split(" ")[0].endswith("/frigate-stream"):
+        args = usage.get("cmdline", "").split(" ")
+
+        if not args[0].endswith("/frigate-stream"):
+            continue
+
+        if args[1:2] == ["session"]:
             return int(pid)
 
-    return None
+        found = found or int(pid)
+
+    return found
 
 
 def stats_snapshot(

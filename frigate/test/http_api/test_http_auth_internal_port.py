@@ -22,7 +22,7 @@ from frigate.test.http_api.base_http_test import AuthTestClient, BaseTestHttp
 class TestAuthInternalPort(BaseTestHttp):
     """/auth grants anonymous admin by port, so that port must stay put.
 
-    nginx binds its listeners once at container start and never reloads them,
+    the HTTP server binds its listeners once at container start and never reloads them,
     but /api/config/set can swap the live config object mid-process. If /auth
     read the port off the live config, saving networking.listen.internal would
     hand unauthenticated admin to whoever can reach the external port.
@@ -195,7 +195,7 @@ class TestAuthInternalPort(BaseTestHttp):
             resp = client.get("/auth", headers={"x-server-port": "8971"})
             self.assertEqual(resp.status_code, 401)
 
-            # nginx is still listening where it was told to at boot
+            # the HTTP server is still listening where it was told to at boot
             resp = client.get("/auth", headers={"x-server-port": "5000"})
             self.assertEqual(resp.status_code, 202)
             self.assertEqual(resp.headers["remote-role"], "admin")

@@ -1342,14 +1342,14 @@ def nvinfo():
 )
 async def logs(
     service: str = Path(
-        json_schema_extra={"enum": ["frigate", "nginx", "stream", "go2rtc"]}
+        json_schema_extra={"enum": ["frigate", "http", "stream", "go2rtc"]}
     ),
     download: str | None = None,
     stream: bool | None = False,
     start: int | None = 0,
     end: int | None = None,
 ):
-    """Get logs for the requested service (frigate/nginx/stream).
+    """Get logs for the requested service (frigate/http/stream).
 
     go2rtc is the stream server's log under its old name.
     """
@@ -1404,7 +1404,7 @@ async def logs(
         # the stream server logs through frigate's log
         "stream": "/dev/shm/logs/frigate/current",
         "go2rtc": "/dev/shm/logs/frigate/current",
-        "nginx": "/dev/shm/logs/nginx/current",
+        "http": "/dev/shm/logs/http/current",
     }
     service_location = log_locations.get(service)
 

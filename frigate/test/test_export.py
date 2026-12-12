@@ -356,7 +356,7 @@ class TestStreamRuns(unittest.TestCase):
         self.assertEqual(runs[0].sample_path, "/m1.mp4")
 
     def test_long_runs_are_split_to_playlist_size(self) -> None:
-        """One pinned playlist per run still has to fit nginx-vod's clip cap."""
+        """One pinned playlist per run stays playlist sized."""
         exporter = _make_exporter([], {"h264"})
         runs = exporter._split_long_run(
             StreamRun("main", 0, MAX_PLAYLIST_SECONDS * 2.5, "/m1.mp4")

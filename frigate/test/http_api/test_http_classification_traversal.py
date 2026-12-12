@@ -8,8 +8,8 @@ from unittest.mock import patch
 from frigate.models import Event
 from frigate.test.http_api.base_http_test import AuthTestClient, BaseTestHttp
 
-# Percent encodings that survive nginx normalization. nginx collapses a bare
-# ".." segment, but "..:" and friends are not relative segments to nginx while
+# Percent encodings that survive the HTTP server's normalization. the HTTP server collapses a bare
+# ".." segment, but "..:" and friends are not relative segments to the HTTP server while
 # pathvalidate still reduces them to exactly "..".
 TRAVERSAL_NAMES = ["..%3A", "..%2A", "..%3C", "..%7C", "..%20", ".."]
 

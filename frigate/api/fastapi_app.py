@@ -102,7 +102,7 @@ def create_fastapi_app(
         else [],
     )
 
-    # update the request_address with the x-forwarded-for header from nginx
+    # update the request_address with the x-forwarded-for header from the HTTP server
     # https://starlette-context.readthedocs.io/en/latest/plugins.html#forwarded-for
     app.add_middleware(
         middleware.ContextMiddleware,
@@ -161,7 +161,7 @@ def create_fastapi_app(
     app.include_router(debug_replay.router)
     # App Properties
     app.frigate_config = frigate_config
-    # snapshot the port nginx bound at startup, the live config can be swapped
+    # snapshot the port the HTTP server bound at startup, the live config can be swapped
     app.auth_internal_port = frigate_config.networking.listen.internal_port
     app.genai_manager = GenAIClientManager(frigate_config)
     app.embeddings = embeddings

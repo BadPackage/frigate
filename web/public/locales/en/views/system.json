@@ -7,7 +7,7 @@
     "logs": {
       "frigate": "Frigate Logs - Frigate",
       "stream": "Stream Server Logs - Frigate",
-      "nginx": "Nginx Logs - Frigate",
+      "http": "HTTP Server Logs - Frigate",
       "websocket": "Messages Logs - Frigate"
     },
     "health": "Health - Frigate"

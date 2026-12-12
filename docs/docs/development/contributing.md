@@ -242,13 +242,9 @@ make push
 
 ## Other
 
-### Nginx
+### HTTP server
 
-When testing nginx config changes from within the dev container, the following command can be used to copy and reload the config for testing without rebuilding the container:
-
-```console
-sudo cp docker/main/rootfs/usr/local/nginx/conf/* /usr/local/nginx/conf/ && sudo /usr/local/nginx/sbin/nginx -s reload
-```
+The HTTP server (web UI, API proxy, auth check, media files and recording playback) is part of `frigate-stream` in `rust/frigate-stream/src/http/`. `cargo test -p frigate-stream --test http_server` runs it against a stand-in API, and `--test vod_parity` checks recording playback against recordings made with ffmpeg.
 
 ## Contributing translations of the Web UI
 

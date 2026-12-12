@@ -354,7 +354,7 @@ class TestVodManifestPolicy(CoverageDbTestCase):
 
 
 class TestClipKeyFrames(unittest.TestCase):
-    """Keyframe data emitted for nginx-vod segmentation."""
+    """Keyframe data emitted for VOD segmentation."""
 
     def _row(self, keyframes):
         return SimpleNamespace(
@@ -425,7 +425,7 @@ class TestVodManifestKeyFrames(CoverageDbTestCase):
 
 
 class TestVodAudioCutShort(CoverageDbTestCase):
-    """A clip whose audio ends before its clipFrom has no audio track to nginx-vod."""
+    """A clip whose audio ends before its clipFrom has no audio track to the VOD server."""
 
     KEYFRAMES = [0, 1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000]
 
@@ -461,7 +461,7 @@ class TestVodAudioCutShort(CoverageDbTestCase):
         assert [t["duration"] for t in timeline] == [0, 10000]
 
     def test_clip_with_audio_left_is_kept(self):
-        # nginx-vod keeps the track while any sample lies past clipFrom
+        # the VOD server keeps the track while any sample lies past clipFrom
         self._insert_pair(5.001)
         clips = self._clips(1005.0, 1020.0)
         assert clips[0]["clipFrom"] == 5000
@@ -479,7 +479,7 @@ class TestVodAudioCutShort(CoverageDbTestCase):
 
     def test_video_only_range_keeps_clip(self):
         # a video-only sub row serves the whole range without audio, so
-        # nginx-vod never compares audio tracks
+        # the VOD server never compares audio tracks
         self._insert(
             "m1",
             1000.0,

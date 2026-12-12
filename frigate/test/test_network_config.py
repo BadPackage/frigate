@@ -26,7 +26,7 @@ class TestListenConfig(unittest.TestCase):
             ListenConfig(internal=8971, external=8971)
 
     def test_same_port_on_different_addresses_rejected(self):
-        # nginx would accept these as distinct listeners, but /auth decides on
+        # the HTTP server would accept these as distinct listeners, but /auth decides on
         # the port alone, so the external one would inherit anonymous admin
         with self.assertRaises(ValidationError):
             ListenConfig(internal="127.0.0.1:8971", external="0.0.0.0:8971")
@@ -97,8 +97,8 @@ class TestListenConfig(unittest.TestCase):
                     ListenConfig(internal=value)
 
     def test_bool_listen_value_rejected(self):
-        # get_nginx_settings.py sees the raw bool and falls back to the default,
-        # so accepting it as port 1 would split nginx and the auth port check
+        # get_http_settings.py sees the raw bool and falls back to the default,
+        # so accepting it as port 1 would split the HTTP server and the auth port check
         for value in (True, False):
             with self.subTest(value=value):
                 with self.assertRaises(ValidationError):

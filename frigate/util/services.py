@@ -1267,7 +1267,7 @@ def calculate_shm_requirements(config) -> dict:
     used_mb = round(storage_stats.used / pow(2, 20), 1)
     free_mb = round(storage_stats.free / pow(2, 20), 1)
 
-    # required for log files + nginx cache
+    # required for log files
     min_req_shm = 40 + 10
 
     if config.birdseye.restream:

@@ -59,7 +59,7 @@ DEFAULT_TIME_LAPSE_FFMPEG_INPUT_ARGS = "-an"
 DEFAULT_TIME_LAPSE_FFMPEG_ARGS = "-vf setpts=0.04*PTS -r 30"
 TIMELAPSE_DATA_INPUT_ARGS = "-skip_frame nokey"
 
-# nginx-vod repackages each stream into fMP4 with a timescale derived from
+# the VOD server repackages each stream into fMP4 with a timescale derived from
 # that stream's frame rate, and the concat demuxer rescales every input to
 # whatever timebase the first one happens to use. Staging each run with one
 # explicit timescale is what keeps a 5fps sub run from being replayed at the
@@ -403,7 +403,7 @@ class RecordingExporter(threading.Thread):
         """Resolve the export range into the spans the VOD manifest will serve.
 
         Delegates to the same coverage resolution and glitch nulling the
-        manifest builder uses, so what we plan around and what nginx-vod
+        manifest builder uses, so what we plan around and what the VOD server
         emits agree by construction. Returns the spans (each [row, start,
         end, is_main]), the known video codecs, and whether audio survives
         the range.
@@ -535,8 +535,8 @@ class RecordingExporter(threading.Thread):
     def _split_long_run(self, run: StreamRun) -> list[StreamRun]:
         """Break a run into playlist-sized pieces.
 
-        Each run is fetched as one pinned VOD playlist, and nginx-vod caps
-        how many clips a single mapping may hold. This is the same bound
+        Each run is fetched as one pinned VOD playlist, kept to a size
+        that one ffmpeg fetch handles comfortably. This is the same bound
         the unstaged path respects by paging its playlist lines. Splitting
         is free here: both halves are the same stream, so they share the
         parameter sets and the timebase.
@@ -672,7 +672,7 @@ class RecordingExporter(threading.Thread):
 
         This is what makes a mixed-resolution export work. Handing the
         merged playlist straight to ffmpeg looks like it should work,
-        since nginx-vod marks the stream change with a discontinuity and a
+        since the VOD server marks the stream change with a discontinuity and a
         fresh EXT-X-MAP, but ffmpeg's HLS demuxer binds the track's
         parameter sets from the *first* init segment only. Every sample
         after the hand-off is then decoded against the wrong SPS, which is

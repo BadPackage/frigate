@@ -18,6 +18,14 @@ class TestRestreamPid(unittest.TestCase):
 
         self.assertEqual(get_stream_server_pid(cpu_usages), 200)
 
+    def test_prefers_the_camera_session_to_the_http_server(self):
+        cpu_usages = {
+            "200": {"cmdline": "/usr/local/bin/frigate-stream serve /tmp/x.sock"},
+            "300": {"cmdline": "/usr/local/bin/frigate-stream session"},
+        }
+
+        self.assertEqual(get_stream_server_pid(cpu_usages), 300)
+
     def test_ignores_restream_itself(self):
         self.assertIsNone(get_stream_server_pid({"42": {"cmdline": "/config/go2rtc"}}))
 

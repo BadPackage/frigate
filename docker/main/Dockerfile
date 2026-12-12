@@ -34,14 +34,6 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /rootfs
 
-FROM base AS nginx
-ARG DEBIAN_FRONTEND
-ENV CCACHE_DIR /root/.ccache
-ENV CCACHE_MAXSIZE 2G
-
-RUN --mount=type=bind,source=docker/main/build_nginx.sh,target=/deps/build_nginx.sh \
-    /deps/build_nginx.sh
-
 FROM wget AS sqlite-vec
 ARG DEBIAN_FRONTEND
 
@@ -51,11 +43,6 @@ RUN --mount=type=tmpfs,target=/tmp --mount=type=tmpfs,target=/var/cache/apt \
     --mount=type=bind,source=docker/main/build_sqlite_vec.sh,target=/deps/build_sqlite_vec.sh \
     --mount=type=cache,target=/root/.ccache \
     /deps/build_sqlite_vec.sh
-
-FROM wget AS tempio
-ARG TARGETARCH
-RUN --mount=type=bind,source=docker/main/install_tempio.sh,target=/deps/install_tempio.sh \
-    /deps/install_tempio.sh
 
 ####
 #
@@ -220,9 +207,7 @@ RUN pip3 wheel --wheel-dir=/wheels -r /requirements-wheels.txt && \
 
 # Collect deps in a single layer
 FROM scratch AS deps-rootfs
-COPY --from=nginx /usr/local/nginx/ /usr/local/nginx/
 COPY --from=sqlite-vec /usr/local/lib/ /usr/local/lib/
-COPY --from=tempio /rootfs/ /
 COPY --from=s6-overlay /rootfs/ /
 COPY --from=models /rootfs/ /
 COPY --from=audio-model /rootfs/ /
@@ -230,7 +215,7 @@ COPY --from=rust /rootfs/ /
 COPY docker/main/rootfs/ /
 
 
-# Frigate deps (ffmpeg, python, nginx, s6-overlay, etc)
+# Frigate deps (ffmpeg, python, s6-overlay, etc)
 FROM slim-base AS deps
 LABEL org.opencontainers.image.source="https://github.com/BadPackage/frigate" \
       org.opencontainers.image.url="https://github.com/BadPackage/frigate" \
@@ -272,7 +257,7 @@ ENV GLOG_minloglevel=3
 ENV GLOG_logtostderr=0
 
 # Console scripts of pip installed packages land in the Python install's bin
-ENV PATH="/usr/local/python/current/bin:/usr/local/tempio/bin:/usr/local/nginx/sbin:${PATH}"
+ENV PATH="/usr/local/python/current/bin:${PATH}"
 
 # Install dependencies
 RUN --mount=type=bind,source=docker/main/install_deps.sh,target=/deps/install_deps.sh \

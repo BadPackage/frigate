@@ -28,13 +28,19 @@ if [[ -n "${FRIGATE_ROOT_SERVICES:-}" ]]; then
             continue
         fi
         case "$entry" in
-            frigate|nginx) ;;
+            frigate|http) ;;
             go2rtc)
-                # frigate-stream replaced go2rtc and runs with the frigate service
-                echo "[WARN] FRIGATE_ROOT_SERVICES names go2rtc, which no longer exists; the stream server runs as part of frigate" >&2
+                # frigate-stream replaced go2rtc
+                echo "[WARN] FRIGATE_ROOT_SERVICES names go2rtc, which no longer exists; the stream server runs in the http service" >&2
+                ;;
+            nginx)
+                # nginx was replaced by frigate-stream's HTTP server; listing
+                # nginx means the HTTP server wasn't meant to drop root
+                echo "[ERROR] FRIGATE_ROOT_SERVICES names nginx, which was replaced by the http service; name http instead" >&2
+                exit 1
                 ;;
             *)
-                echo "[ERROR] FRIGATE_ROOT_SERVICES contains unknown service '${entry}'; valid names are frigate, nginx" >&2
+                echo "[ERROR] FRIGATE_ROOT_SERVICES contains unknown service '${entry}'; valid names are frigate, http" >&2
                 exit 1
                 ;;
         esac

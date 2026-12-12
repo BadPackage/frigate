@@ -93,23 +93,20 @@ jobs:
           echo "$headers"
           echo "$headers" | grep -qi "x-content-type-options: nosniff"
           echo "$headers" | grep -qi "referrer-policy: strict-origin-when-cross-origin"
-          # server_tokens off: Server header must not include a version.
-          # written as an if rather than "! grep", because bash exempts a
-          # negated command from set -e and the assertion would never fail
-          if echo "$headers" | grep -qiE "^server: nginx/[0-9]"; then
-            echo "Server header leaks the nginx version; server_tokens is not off"
+          # no Server header naming the software. Written as an if rather than
+          # "! grep", because bash exempts a negated command from set -e and
+          # the assertion would never fail
+          if echo "$headers" | grep -qi "^server:"; then
+            echo "the response names its server"
             exit 1
           fi
+          echo "$headers" | grep -qi "strict-transport-security: max-age=63072000"
           # Frigate never ships frame-ancestors: HA's Webpage card and iframe
           # panels frame it cross-origin and it would break them silently
           if echo "$headers" | grep -qi "frame-ancestors"; then
             echo "response carries frame-ancestors, which breaks cross-origin iframe embedding"
             exit 1
           fi
-          # -t as root would chown the live cache and temp dirs to the `user`
-          # directive user; stdout discarded because -t reopens the config's
-          # /dev/stdout logs and the docker exec pipe is root-owned
-          docker exec frigate /command/s6-setuidgid frigate bash -c '/usr/local/nginx/sbin/nginx -e stderr -t -c /tmp/nginx/conf/nginx.conf >/dev/null'
           docker exec frigate stat -c %a /config/tls/privkey.pem | grep -qx 600
       - name: Assert services run as non-root
         run: |
@@ -124,19 +121,17 @@ jobs:
           }
           assert_nonroot python3
           assert_nonroot frigate-stream
-          assert_nonroot nginx
           # root-era jwt secret must have been captured by the sweep and the
           # auth stack must be functional: wrong creds => clean 401, not 500
           docker exec frigate stat -c %u /config/.jwt_secret | grep -qx "$(docker exec frigate id -u frigate)"
           code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:5000/api/login \
             -H 'content-type: application/json' -d '{"user":"admin","password":"definitely-wrong"}')
           [ "$code" = "401" ] || { echo "login endpoint returned $code"; exit 1; }
-          # a root nginx -t above would have chowned the runtime dirs to root
-          owners=$(docker exec frigate stat -c %U /tmp/nginx /dev/shm/nginx_cache)
+          # the control socket is private to the runtime user
+          owners=$(docker exec frigate stat -c '%U %a' /tmp/frigate-stream /tmp/frigate-stream/control.sock)
           echo "$owners"
-          if echo "$owners" | grep -qvx frigate; then
-            echo "nginx runtime dirs are not owned by frigate"; exit 1
-          fi
+          echo "$owners" | head -1 | grep -qx "frigate 700"
+          echo "$owners" | tail -1 | grep -qx "frigate 600"
           # runtime user can write recordings storage
           docker exec frigate /command/s6-setuidgid frigate touch /media/frigate/.write-probe
           docker exec frigate rm /media/frigate/.write-probe
@@ -190,7 +185,6 @@ jobs:
           echo "$ps_out"
           echo "$ps_out" | grep -w python3 | grep -q '^root'
           echo "$ps_out" | grep -w frigate-stream | grep -q '^root'
-          echo "$ps_out" | grep -w nginx   | grep -q '^root'
           # an if, not ! test: bash exempts negated commands from set -e
           if docker exec frigate-root test -f /config/.permissions_version; then
             echo "escape hatch did not delete the sweep sentinel"; exit 1
@@ -213,13 +207,10 @@ jobs:
           if [ "$up" -ne 1 ]; then echo "granular container never became healthy"; docker logs frigate-granular; exit 1; fi
           ps_out=$(docker exec frigate-granular ps -eo user=,comm=)
           echo "$ps_out"
-          # the listed service runs as root, and the stream server with it
+          # the listed service runs as root, and the http service with it,
+          # since that runs the camera sessions
           echo "$ps_out" | grep -w python3 | grep -q '^root'
           echo "$ps_out" | grep -w frigate-stream | grep -q '^root'
-          # unlisted services still drop; ifs because set -e exempts negated commands
-          if echo "$ps_out" | grep -w nginx | grep -q '^root'; then
-            echo "nginx is unexpectedly running as root"; exit 1
-          fi
           # the sweep still ran and the sentinel records the mode
           docker exec frigate-granular cat /config/.permissions_version | grep -qx "2:1000:1000:frigate"
           # the root frigate process chowns the db it creates (first-boot immediacy)
@@ -327,7 +318,7 @@ jobs:
           fi
           # the self-signed cert has to land in /config, the only writable path
           docker exec frigate-ro test -f /config/tls/privkey.pem
-          # and nginx must serve it, which is what proves the templated cert path
+          # and the HTTP server must serve it, which proves the cert path
           docker exec frigate-ro curl -ksSI https://127.0.0.1:8971/ >/dev/null
           # logging must work via the s6-log fallback (no logutil-service as non-root)
           docker exec frigate-ro test -s /dev/shm/logs/frigate/current
@@ -390,7 +381,7 @@ jobs:
           # the point of this mode over docker's user:: the drop still happens
           ps_out=$(docker exec frigate-rod ps -eo user=,comm=)
           echo "$ps_out"
-          for svc in python3 frigate-stream nginx; do
+          for svc in python3 frigate-stream; do
             if echo "$ps_out" | grep -w "$svc" | grep -q '^root'; then
               echo "$svc is running as root"; exit 1
             fi

@@ -23,6 +23,11 @@
   - Native `libonnxruntime.so*` (+ OpenVINO / CUDA / MIGraphX EP) unpacked in Dockerfiles
   - Dropped Python wheels: `onnxruntime`, `onnxruntime-gpu`, `onnxruntime-ep-migraphx`, `faster-whisper` (+ `ctranslate2`, `huggingface-hub`, `av`), `scipy`, `tokenizers`, `pyclipper`, `shapely`, `rapidfuzz`, `gfortran`/`openblas`/`lapack`
 - **Live at the end of the recording timeline**: the recording view goes live in place (main player + camera tiles) when playback passes the newest recording or Live is pressed; timeline gestures return to recordings
+- **nginx replaced by `frigate-stream serve`** (`rust/frigate-stream/src/http/`, `src/vod/`):
+  - HTTP server started by s6 (`http` service): web UI with base path filling, `/auth` gate, API/WS/JSMpeg/stream proxying, 5 s per-user JSON cache, media files with ranges and listings, TLS 1.3 with certificate reload (certsync gone), nginx-format access log (logs page "HTTP")
+  - Own HLS VOD packager from the API mapping JSON: native timescales, keyframe cuts on a 1/2/4/10 s ladder, per-clip init in discontinuity mappings, no clip cap
+  - Camera sessions: Frigate connects to `/tmp/frigate-stream/control.sock`; each connection runs a `frigate-stream session` child (crash isolation, ports and children released when it ends)
+  - Removed: `build_nginx.sh`, the nginx Dockerfile stage, nginx confs/templates, tempio, certsync
 - **Code health**:
   - `av.rs` range-checks FFmpeg pixel/sample format values before converting them to Rust enums (no UB on formats newer than the bindings)
   - `face.rs` split into `face/` modules (`detect`, `align`, `quality`, `embedding`, `crop`, `params`, `engine`, `tests/`)
@@ -31,6 +36,7 @@
 
 ### 0. Real-camera verification (gates everything below)
 Nothing merged since 2026-12-07 has run against a real camera yet:
+- HTTP server and VOD: recording playback (scrubbing, discontinuities, HA ingress), exports, login and proxy auth, TLS with a mounted certificate
 - Audio detection: MQTT topics and audio events from `frigate-stream`
 - Rust trackers in `frigate-detector`: tracking quality, PTZ autotracking
 - Live transcription: zipformer, Whisper (CPU and CUDA) and GenAI backends
@@ -56,23 +62,20 @@ Waits on the RTX 4060 results from step 0.
 - `output/preview.py:221,232`: preview clip encodes; check whether `frigate-stream` can produce them from frames it already decodes
 - On-demand spawns in `api/media.py`, `record/export.py`, `jobs/` are fine as they are (user-triggered)
 
-### 4. nginx -> Rust server
-After the camera path has been proven on real cameras (step 0). Must cover HLS recording packaging (`vod_mode mapped` with the `/api` mapping JSON), the `auth_request` gate, the reverse proxy to the API and the stream server, realip and TLS. Drops the source-built nginx (`docker/main/build_nginx.sh`) and about 100 s of cold build time.
-
-### 5. Process & footprint polish
+### 4. Process & footprint polish
 - Evaluate folding the remaining lightweight `EmbeddingMaintainer` DB/GenAI glue into the main Python process once all local ML lives in `frigate-detector` (one fewer Python process + RSS); same question for `ReviewProcess`
 - Measure real container image size, idle RSS, active RSS, and GPU VRAM vs stock Frigate (`standard`, `cuda`, `rocm`)
 
-### 6. Media stack hardening (ongoing)
+### 5. Media stack hardening (ongoing)
 The fork owns its RTSP, WebRTC, MP4 and FFmpeg FFI code now, so camera quirks are its bug tail:
 - Long soak: 24h+ latency stability, VRAM stability, camera restarts and network drops
 - Collect camera samples (RTSP SDPs, odd timestamps, H.265, audio codecs) as regression fixtures for `rtsp.rs`, `mp4.rs` and the depacketizers
 - `retina` is pinned to `=0.4.22` for its hidden `Depacketizer`/`testutil::DepacketizeBuf`; check each retina release and re-test before bumping. `ort` stays on the newest RC (no stable 2.0 exists)
 
-### 7. Upstream sync
+### 6. Upstream sync
 `rust-stream` is 734 files away from `dev` (merge base 2026-12-05). Fetch and merge upstream `dev` on a regular cadence (for example weekly) so conflicts stay small, especially in `frigate/record/`, `frigate/video/`, `frigate/api/` and `web/`.
 
-### 8. Container verification
+### 7. Container verification
 - Build and test Docker images (`standard`, `cuda`, `rocm`)
 - Run full container `python3 -u -m frigate.test` and full-repo `mypy`
 
