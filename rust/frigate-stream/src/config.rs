@@ -14,8 +14,9 @@ use crate::transcribe::TranscriptionConfig;
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
-    /// go2rtc compatible HTTP API, proxied by nginx. Only Frigate and nginx
-    /// talk to it, so it listens on loopback by default.
+    /// go2rtc compatible HTTP API, proxied by the HTTP server. Only
+    /// Frigate and the HTTP server talk to it, so it listens on loopback by
+    /// default.
     #[serde(default = "default_api_listen")]
     pub api_listen: String,
     #[serde(default)]
@@ -37,6 +38,10 @@ pub struct Config {
     /// File the server rewrites with its stats every second.
     #[serde(default)]
     pub stats_path: Option<PathBuf>,
+    /// Names this run in the stats, so Frigate can tell them from the
+    /// stats of a run that has since ended.
+    #[serde(default)]
+    pub session: Option<String>,
     /// Log debug lines.
     #[serde(default)]
     pub debug: bool,
