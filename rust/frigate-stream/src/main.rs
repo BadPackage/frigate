@@ -305,12 +305,19 @@ fn session() -> Result<(), String> {
     if let Some(path) = config.stats_path.clone() {
         let (hub, cameras) = (hub.clone(), cameras.clone());
         let session = config.session.clone();
-        runtime.spawn(async move {
-            loop {
-                write_stats(&path, session.as_deref(), &hub, &cameras);
-                tokio::time::sleep(Duration::from_secs(1)).await;
-            }
-        });
+        // a plain thread: the stats wait on the cameras' lock, which is held
+        // while a camera's threads are joined, and those threads need the
+        // runtime's timers. A worker blocked here could be the one driving
+        // them, and the join would never end
+        std::thread::Builder::new()
+            .name("stats".into())
+            .spawn(move || {
+                loop {
+                    write_stats(&path, session.as_deref(), &hub, &cameras);
+                    std::thread::sleep(Duration::from_secs(1));
+                }
+            })
+            .map_err(|e| format!("can't start the stats: {e}"))?;
     }
 
     info!(
