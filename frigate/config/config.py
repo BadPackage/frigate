@@ -1190,14 +1190,15 @@ class FrigateConfig(FrigateBaseModel):
                         stream_info = {"width": 0, "height": 0, "fourcc": None}
 
                 if need_detect_dimensions:
+                    # rounded down to even, as I420 frames need
                     camera_config.detect.width = (
-                        stream_info["width"]
-                        if stream_info.get("width")
+                        stream_info["width"] // 2 * 2
+                        if (stream_info.get("width") or 0) >= 2
                         else DEFAULT_DETECT_DIMENSIONS["width"]
                     )
                     camera_config.detect.height = (
-                        stream_info["height"]
-                        if stream_info.get("height")
+                        stream_info["height"] // 2 * 2
+                        if (stream_info.get("height") or 0) >= 2
                         else DEFAULT_DETECT_DIMENSIONS["height"]
                     )
                     camera_config._detect_resolution_source = (

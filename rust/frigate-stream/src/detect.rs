@@ -5,16 +5,16 @@
 //! The socket replaces ffmpeg's pipe, the capture thread and the frame
 //! queue. Each announcement is 12 bytes: the slot index (u32) and the frame
 //! time (f64), little endian. The tracker answers each with one byte once it
-//! took the frame, and at most `MAX_QUEUED` frames wait unanswered, as the
-//! frame queue held two. A frame that arrives while the tracker is that far
-//! behind is skipped without touching its slot.
+//! tracked the frame, and at most `MAX_QUEUED` (never more than the slots)
+//! are unanswered. A frame that arrives while the tracker is that far behind
+//! is skipped without touching its slot.
 
 use std::fs::OpenOptions;
 use std::io::{ErrorKind, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering, fence};
 use std::time::Duration;
 
 use memmap2::MmapMut;
@@ -26,7 +26,7 @@ use crate::media::{Frame, Kind};
 use crate::stats::CameraStats;
 use crate::{debug, info, warning};
 
-const MAX_QUEUED: usize = 2;
+const MAX_QUEUED: usize = 3;
 
 /// How early a frame may come and still count as due, for jittery timestamps.
 const SLACK: f64 = 0.01;
@@ -74,8 +74,20 @@ impl Slots {
         })
     }
 
-    fn set_time(&mut self, slot: usize, time: f64) {
-        self.times[slot * 8..slot * 8 + 8].copy_from_slice(&time.to_ne_bytes());
+    fn time(&self, slot: usize) -> &AtomicU64 {
+        assert!(slot * 8 + 8 <= self.times.len());
+        // SAFETY: in bounds and 8 byte aligned in a page aligned map
+        unsafe { &*self.times.as_ptr().add(slot * 8).cast::<AtomicU64>() }
+    }
+
+    /// Seqlock: zero the time before the pixels, set it after.
+    fn begin_write(&self, slot: usize) {
+        self.time(slot).store(0f64.to_bits(), Ordering::Relaxed);
+        fence(Ordering::Release);
+    }
+
+    fn finish_write(&self, slot: usize, time: f64) {
+        self.time(slot).store(time.to_bits(), Ordering::Release);
     }
 }
 
@@ -129,8 +141,8 @@ impl Tracker {
         }
     }
 
-    fn ready(&self) -> bool {
-        self.stream.is_some() && self.queued < MAX_QUEUED
+    fn ready(&self, slots: usize) -> bool {
+        self.stream.is_some() && self.queued < MAX_QUEUED.min(slots)
     }
 
     fn announce(&mut self, slot: usize, time: f64) {
@@ -194,7 +206,15 @@ impl Detector {
                 return;
             }
         };
-        let size = (self.config.width * self.config.height * 3 / 2) as usize;
+        let Some(size) = crate::av::i420_size(self.config.width, self.config.height) else {
+            warning!(
+                "{}: can't detect at {}x{}: both sides must be even",
+                self.camera,
+                self.config.width,
+                self.config.height
+            );
+            return;
+        };
         let mut slots: Option<Slots> = None;
         let mut sub = stream.subscribe(&format!("detect {}", self.camera));
         let mut decoder: Option<(Decoder, u64, Vec<u8>)> = None;
@@ -342,7 +362,7 @@ impl Detector {
             stats.camera_fps.tick();
             tracker.poll();
 
-            if !tracker.ready() {
+            if !tracker.ready(slots.frames.len()) {
                 // only a busy tracker skips frames; with none connected yet
                 // there is nobody to skip them for
                 if tracker.stream.is_some() {
@@ -354,10 +374,10 @@ impl Detector {
             let picture = decoded.download()?;
             let slot = slots.next;
             // readers must not match the slot while it's being overwritten
-            slots.set_time(slot, 0.0);
+            slots.begin_write(slot);
             scaler.scale(&picture, &mut slots.frames[slot])?;
             let time = frame.wall;
-            slots.set_time(slot, time);
+            slots.finish_write(slot, time);
             tracker.announce(slot, time);
             stats.last_frame.set(time);
             slots.next = (slot + 1) % slots.frames.len();

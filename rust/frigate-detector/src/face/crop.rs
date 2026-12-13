@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering, fence};
 
 use memmap2::Mmap;
 
@@ -167,28 +168,32 @@ impl ShmCropReader {
         self.ledgers.get(&ledger_name).map(|(_, m)| &m[..])
     }
 
+    /// Seqlock read side of the stream server's ledger (detect.rs Slots).
+    fn ledger_time(bytes: &[u8], slot: usize, order: Ordering) -> Option<f64> {
+        let offset = slot.checked_mul(8)?;
+        bytes.get(offset..offset.checked_add(8)?)?;
+        // SAFETY: in bounds and 8 byte aligned in a page aligned map
+        let time = unsafe { &*bytes.as_ptr().add(offset).cast::<AtomicU64>() };
+        Some(f64::from_bits(time.load(order)))
+    }
+
     fn ledger_slot_matches(&mut self, camera: &str, slot: usize, expected_time: f64) -> bool {
-        let Some(bytes) = self.map_ledger(camera) else {
-            return false;
-        };
-        let offset = slot.saturating_mul(8);
-        let Some(chunk) = bytes.get(offset..offset + 8) else {
-            return false;
-        };
-        let actual = f64::from_ne_bytes(chunk.try_into().unwrap());
-        actual == expected_time
+        self.map_ledger(camera)
+            .and_then(|bytes| Self::ledger_time(bytes, slot, Ordering::Acquire))
+            .is_some_and(|time| time == expected_time)
+    }
+
+    fn ledger_slot_still_matches(&mut self, camera: &str, slot: usize, expected_time: f64) -> bool {
+        fence(Ordering::Acquire);
+        self.map_ledger(camera)
+            .and_then(|bytes| Self::ledger_time(bytes, slot, Ordering::Relaxed))
+            .is_some_and(|time| time == expected_time)
     }
 
     fn find_slot_by_time(&mut self, camera: &str, expected_time: f64) -> Option<usize> {
         let bytes = self.map_ledger(camera)?;
-        let count = bytes.len() / 8;
-        for i in 0..count {
-            let actual = f64::from_ne_bytes(bytes[i * 8..i * 8 + 8].try_into().unwrap());
-            if actual == expected_time {
-                return Some(i);
-            }
-        }
-        None
+        (0..bytes.len() / 8)
+            .find(|i| Self::ledger_time(bytes, *i, Ordering::Acquire) == Some(expected_time))
     }
 
     pub(crate) fn read_crop(
@@ -245,7 +250,7 @@ impl ShmCropReader {
 
         // Re-check the ledger timestamp after reading to rule out a mid-read wrap.
         if let Some((cam, slot_idx, ft)) = verify_info
-            && !self.ledger_slot_matches(&cam, slot_idx, ft)
+            && !self.ledger_slot_still_matches(&cam, slot_idx, ft)
         {
             return Ok(None);
         }

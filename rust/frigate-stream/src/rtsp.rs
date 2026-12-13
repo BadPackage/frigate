@@ -34,6 +34,9 @@ pub const PUBLISH_PREFIX: &str = "__publish_";
 /// players size their buffers for network MTUs.
 const MAX_PAYLOAD: usize = 1400;
 
+const MAX_LINE: usize = 8192;
+const MAX_LINES: usize = 100;
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const DESCRIBE_TIMEOUT: Duration = Duration::from_secs(15);
 
 pub enum Publish {
@@ -92,6 +95,14 @@ enum Incoming {
     Data(u8, Bytes),
 }
 
+struct AbortOnDrop<T>(tokio::task::JoinHandle<T>);
+
+impl<T> Drop for AbortOnDrop<T> {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
 /// Reads requests and interleaved packets until the connection closes. It
 /// runs as its own task, so a half read message is never dropped while the
 /// connection writes media.
@@ -123,72 +134,83 @@ async fn read_incoming(read: OwnedReadHalf, tx: mpsc::Sender<Incoming>) -> Resul
                 .map_err(|e| e.to_string())?;
             Incoming::Data(header[1], data.into())
         } else {
-            let mut line = String::new();
-            let mut lines = Vec::new();
-
-            loop {
-                line.clear();
-                let n = reader
-                    .read_line(&mut line)
-                    .await
-                    .map_err(|e| e.to_string())?;
-
-                if n == 0 {
-                    return Ok(());
-                }
-
-                let trimmed = line.trim_end();
-
-                if trimmed.is_empty() {
-                    if lines.is_empty() {
-                        // stray line break between messages
-                        continue;
-                    }
-                    break;
-                }
-
-                if lines.len() > 100 || line.len() > 8192 {
-                    return Err("request too large".into());
-                }
-
-                lines.push(trimmed.to_string());
+            match tokio::time::timeout(REQUEST_TIMEOUT, read_request(&mut reader)).await {
+                Err(_) => return Err("request not finished in time".into()),
+                Ok(Err(e)) => return Err(e),
+                Ok(Ok(None)) => return Ok(()),
+                Ok(Ok(Some(request))) => Incoming::Request(request),
             }
-
-            let mut parts = lines[0].split_whitespace();
-            let method = parts.next().unwrap_or_default().to_string();
-            let uri = parts.next().unwrap_or_default().to_string();
-            let headers: Vec<(String, String)> = lines[1..]
-                .iter()
-                .filter_map(|l| l.split_once(':'))
-                .map(|(n, v)| (n.trim().to_string(), v.trim().to_string()))
-                .collect();
-            let len = headers
-                .iter()
-                .find(|(n, _)| n.eq_ignore_ascii_case("content-length"))
-                .and_then(|(_, v)| v.parse::<usize>().ok())
-                .unwrap_or(0);
-
-            if len > 1 << 20 {
-                return Err("request body too large".into());
-            }
-
-            let mut body = vec![0u8; len];
-            reader
-                .read_exact(&mut body)
-                .await
-                .map_err(|e| e.to_string())?;
-            Incoming::Request(Request {
-                method,
-                uri,
-                headers,
-                body,
-            })
         };
 
         if tx.send(incoming).await.is_err() {
             return Ok(());
         }
     }
+}
+
+/// One request, None when the connection closed. Lines are capped as read.
+async fn read_request(reader: &mut BufReader<OwnedReadHalf>) -> Result<Option<Request>, String> {
+    let mut line = String::new();
+    let mut lines = Vec::new();
+
+    loop {
+        line.clear();
+        let n = (&mut *reader)
+            .take(MAX_LINE as u64 + 1)
+            .read_line(&mut line)
+            .await
+            .map_err(|e| e.to_string())?;
+
+        if n == 0 {
+            return Ok(None);
+        }
+
+        if line.len() > MAX_LINE || lines.len() > MAX_LINES {
+            return Err("request too large".into());
+        }
+
+        let trimmed = line.trim_end();
+
+        if trimmed.is_empty() {
+            if lines.is_empty() {
+                // stray line break between messages
+                continue;
+            }
+            break;
+        }
+
+        lines.push(trimmed.to_string());
+    }
+
+    let mut parts = lines[0].split_whitespace();
+    let method = parts.next().unwrap_or_default().to_string();
+    let uri = parts.next().unwrap_or_default().to_string();
+    let headers: Vec<(String, String)> = lines[1..]
+        .iter()
+        .filter_map(|l| l.split_once(':'))
+        .map(|(n, v)| (n.trim().to_string(), v.trim().to_string()))
+        .collect();
+    let len = headers
+        .iter()
+        .find(|(n, _)| n.eq_ignore_ascii_case("content-length"))
+        .and_then(|(_, v)| v.parse::<usize>().ok())
+        .unwrap_or(0);
+
+    if len > 1 << 20 {
+        return Err("request body too large".into());
+    }
+
+    let mut body = vec![0u8; len];
+    reader
+        .read_exact(&mut body)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(Some(Request {
+        method,
+        uri,
+        headers,
+        body,
+    }))
 }
 
 struct Play {
@@ -236,14 +258,14 @@ impl Connection {
     async fn run(mut self, socket: TcpStream) -> Result<(), String> {
         let (read, mut write) = socket.into_split();
         let (tx, mut rx) = mpsc::channel(256);
-        let reader = tokio::spawn(read_incoming(read, tx));
+        let _reader = AbortOnDrop(tokio::spawn(read_incoming(read, tx)));
 
-        let result = loop {
+        loop {
             let playing = self.play.as_ref().is_some_and(|p| p.playing);
 
             tokio::select! {
                 incoming = rx.recv() => {
-                    let Some(incoming) = incoming else { break Ok(()) };
+                    let Some(incoming) = incoming else { return Ok(()) };
 
                     match incoming {
                         Incoming::Request(request) => {
@@ -263,10 +285,7 @@ impl Connection {
                     }
                 }
             }
-        };
-
-        reader.abort();
-        result
+        }
     }
 
     fn authorized(&self, request: &Request) -> bool {
@@ -679,18 +698,19 @@ impl Record {
         let sanitizer = match kind {
             Kind::Video => self
                 .video_pts
-                .get_or_insert_with(|| PtsSanitizer::new(clock_rate)),
+                .get_or_insert_with(|| PtsSanitizer::reordering(clock_rate)),
             Kind::Audio => self
                 .audio_pts
                 .get_or_insert_with(|| PtsSanitizer::new(clock_rate)),
         };
-        let pts = sanitizer.sanitize(raw_pts, Instant::now());
+        let (pts, cts) = sanitizer.sanitize_reordered(raw_pts, Instant::now());
 
         self.tx
             .send(Publish::Frame(Frame {
                 tracks,
                 kind,
                 pts,
+                cts,
                 key,
                 data: data.into(),
                 wall: unix_now(),
@@ -1176,6 +1196,55 @@ fn response(cseq: &str, status: &str, headers: &[(&str, &str)], body: &[u8]) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    async fn connected() -> (TcpStream, OwnedReadHalf) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client = TcpStream::connect(listener.local_addr().unwrap())
+            .await
+            .unwrap();
+        let (server, _) = listener.accept().await.unwrap();
+        (client, server.into_split().0)
+    }
+
+    #[tokio::test]
+    async fn an_endless_request_line_is_refused() {
+        let (mut client, read) = connected().await;
+        let (tx, _rx) = mpsc::channel(1);
+        let reader = tokio::spawn(read_incoming(read, tx));
+        let chunk = vec![b'A'; 4096];
+
+        for _ in 0..1024 {
+            if client.write_all(&chunk).await.is_err() {
+                break;
+            }
+        }
+
+        let result = tokio::time::timeout(Duration::from_secs(5), reader)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(result, Err("request too large".to_string()));
+    }
+
+    #[tokio::test]
+    async fn requests_are_still_read_whole() {
+        let (mut client, read) = connected().await;
+        let (tx, mut rx) = mpsc::channel(1);
+        tokio::spawn(read_incoming(read, tx));
+        client
+            .write_all(
+                b"\r\nOPTIONS rtsp://h/x RTSP/1.0\r\nCSeq: 2\r\nContent-Length: 3\r\n\r\nabc",
+            )
+            .await
+            .unwrap();
+
+        let Some(Incoming::Request(request)) = rx.recv().await else {
+            panic!("no request");
+        };
+        assert_eq!(request.method, "OPTIONS");
+        assert_eq!(request.header("cseq"), Some("2"));
+        assert_eq!(request.body, b"abc");
+    }
 
     #[test]
     fn track_urls_name_their_stream() {

@@ -1,3 +1,4 @@
+import copy
 import os
 import pickle
 import tempfile
@@ -49,6 +50,14 @@ class TestConfig(unittest.TestCase):
         spec = frigate_config.devices_for_model(model)[0]
         assert spec.detector == "onnx"
         assert spec.device is None
+
+    def test_detect_size_must_be_even(self):
+        for width, height in ((1920, 1081), (641, 480), (0, 480)):
+            config = copy.deepcopy(self.minimal)
+            config["cameras"]["back"]["detect"].update(width=width, height=height)
+
+            with self.assertRaises(ValidationError, msg=f"{width}x{height}"):
+                FrigateConfig(**config)
 
     def test_trusted_proxies_reject_invalid_networks(self):
         config = {

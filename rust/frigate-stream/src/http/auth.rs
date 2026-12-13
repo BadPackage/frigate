@@ -52,13 +52,19 @@ pub struct Identity {
 }
 
 impl Identity {
+    /// Escaped bytes, so non-ASCII names and `|` can't collide.
     pub fn cache_key(&self) -> String {
         let get = |name: &str| {
             self.headers
                 .iter()
                 .find(|(n, _)| n == name)
-                .and_then(|(_, v)| v.to_str().ok())
-                .unwrap_or("")
+                .map(|(_, v)| {
+                    v.as_bytes()
+                        .escape_ascii()
+                        .to_string()
+                        .replace('|', "\\x7c")
+                })
+                .unwrap_or_default()
         };
         format!(
             "{}|{}|{}",
@@ -167,4 +173,43 @@ pub async fn check<B>(
 
 pub fn denied(code: StatusCode) -> http::Response<body::Body> {
     body::status(code)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn identity(user: &[u8], role: &str) -> Identity {
+        Identity {
+            headers: vec![
+                (
+                    HeaderName::from_static("remote-user"),
+                    HeaderValue::from_bytes(user).unwrap(),
+                ),
+                (
+                    HeaderName::from_static("remote-role"),
+                    HeaderValue::from_str(role).unwrap(),
+                ),
+            ],
+            reply: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn names_that_are_not_ascii_get_their_own_cache_key() {
+        let jose = identity("jos\u{e9}".as_bytes(), "viewer");
+        let andre = identity(b"andr\xe9", "viewer");
+        let other = identity(b"andr\xe8", "viewer");
+
+        assert_ne!(jose.cache_key(), andre.cache_key());
+        assert_ne!(andre.cache_key(), other.cache_key());
+        assert_eq!(
+            andre.cache_key(),
+            identity(b"andr\xe9", "viewer").cache_key()
+        );
+        assert_ne!(
+            identity(b"b", "a|").cache_key(),
+            identity(b"|b", "a").cache_key()
+        );
+    }
 }

@@ -77,8 +77,21 @@ impl Certificate {
         let signer = rustls::crypto::aws_lc_rs::sign::any_supported_type(&key)
             .map_err(|e| format!("{}: {e}", key_path.display()))?;
 
+        let key = CertifiedKey::new(chain, signer);
+
+        // a check between the two file writes sees a new cert with the old key
+        if let Err(rustls::Error::InconsistentKeys(rustls::InconsistentKeys::KeyMismatch)) =
+            key.keys_match()
+        {
+            return Err(format!(
+                "{} doesn't hold the key of {}",
+                key_path.display(),
+                chain_path.display()
+            ));
+        }
+
         Ok(Loaded {
-            key: Arc::new(CertifiedKey::new(chain, signer)),
+            key: Arc::new(key),
             stamps,
             checked: Instant::now(),
         })
@@ -100,9 +113,8 @@ impl Certificate {
                         *state = fresh;
                     }
                     Err(e) => {
-                        // keep serving the old one until the files are whole
+                        // keep the old one; stamps unchanged so the next check retries
                         crate::warning!("The TLS certificate changed but can't be read: {e}");
-                        state.stamps = stamps;
                     }
                 }
             }
@@ -170,7 +182,13 @@ mod tests {
         std::fs::write(dir.join("fullchain.pem"), "garbage").unwrap();
         assert_eq!(certificate.current().unwrap().cert[0], first);
 
-        assert!(make(&dir, "second"));
+        let next = dir.join("next");
+        std::fs::create_dir_all(&next).unwrap();
+        assert!(make(&next, "second"));
+        std::fs::copy(next.join("fullchain.pem"), dir.join("fullchain.pem")).unwrap();
+        assert_eq!(certificate.current().unwrap().cert[0], first);
+
+        std::fs::copy(next.join("privkey.pem"), dir.join("privkey.pem")).unwrap();
         let second = certificate.current().unwrap().cert[0].clone();
         assert_ne!(second, first);
         let _ = std::fs::remove_dir_all(&dir);

@@ -22,6 +22,13 @@ pub struct PtsSanitizer {
     last_out: Option<i64>,
     last_time: Option<Instant>,
     clamped_streak: u32,
+    reordering: bool,
+    /// Reorder tracking on the camera's own (offset) timeline: the last
+    /// time, the highest, the highest before it, and the frame interval.
+    last_mapped: i64,
+    top: i64,
+    below: i64,
+    step: Option<i64>,
 }
 
 impl PtsSanitizer {
@@ -34,39 +41,108 @@ impl PtsSanitizer {
             last_out: None,
             last_time: None,
             clamped_streak: 0,
+            reordering: false,
+            last_mapped: 0,
+            top: 0,
+            below: 0,
+            step: None,
+        }
+    }
+
+    /// For video, which may hold B-frames.
+    pub fn reordering(clock_rate: u32) -> Self {
+        Self {
+            reordering: true,
+            ..Self::new(clock_rate)
         }
     }
 
     pub fn sanitize(&mut self, raw_pts: i64, now: Instant) -> i64 {
+        self.sanitize_reordered(raw_pts, now).0
+    }
+
+    /// The monotonic time and how far before it the frame is presented
+    /// (`cts`, never positive). A B-frame steps back into the gap the
+    /// anchor before it jumped over; jitter doesn't, so it is still clamped.
+    pub fn sanitize_reordered(&mut self, raw_pts: i64, now: Instant) -> (i64, i64) {
         let Some(last_out) = self.last_out else {
             self.last_out = Some(raw_pts);
             self.last_time = Some(now);
-            return raw_pts;
+            self.reset_reorder(raw_pts);
+            return (raw_pts, 0);
         };
 
         let mapped = i128::from(raw_pts) + self.offset;
         let delta = mapped - i128::from(last_out);
         let max_jump = i128::from(self.max_jump);
+        let mapped = mapped.clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64;
+        let mut cts = 0;
+        let mut rebased = false;
 
         let out = if delta > 0 && delta <= max_jump {
             self.clamped_streak = 0;
-            mapped.clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64
+            mapped
         } else if delta <= 0 && delta >= -max_jump {
-            self.clamped_streak += 1;
-            if self.clamped_streak >= PERSISTENT_BACKWARD_CLAMPS
-                && -delta > i128::from(self.clock_rate)
-            {
-                self.rebase(raw_pts, last_out, now)
+            if self.reordered(mapped) {
+                let out = last_out.saturating_add(1);
+                cts = mapped - out;
+                out
             } else {
-                last_out.saturating_add(1)
+                self.clamped_streak += 1;
+                if self.clamped_streak >= PERSISTENT_BACKWARD_CLAMPS
+                    && -delta > i128::from(self.clock_rate)
+                {
+                    rebased = true;
+                    self.rebase(raw_pts, last_out, now)
+                } else {
+                    last_out.saturating_add(1)
+                }
             }
         } else {
+            rebased = true;
             self.rebase(raw_pts, last_out, now)
         };
 
+        if rebased {
+            self.reset_reorder(out);
+        } else {
+            self.track_reorder(mapped);
+        }
+
         self.last_out = Some(out);
         self.last_time = Some(now);
-        out
+        (out, cts)
+    }
+
+    fn reordered(&self, mapped: i64) -> bool {
+        self.reordering
+            && mapped > self.below
+            && mapped < self.top
+            && self
+                .step
+                .is_some_and(|step| self.top - self.below >= step * 3 / 2)
+    }
+
+    fn track_reorder(&mut self, mapped: i64) {
+        let diff = mapped - self.last_mapped;
+
+        // steps shorter than at 240 fps are jitter, not frames
+        if diff >= i64::from(self.clock_rate / 240).max(1) {
+            self.step = Some(self.step.map_or(diff, |step| step.min(diff)));
+        }
+
+        if mapped > self.top {
+            self.below = self.top;
+            self.top = mapped;
+        }
+
+        self.last_mapped = mapped;
+    }
+
+    fn reset_reorder(&mut self, at: i64) {
+        self.last_mapped = at;
+        self.top = at;
+        self.below = at;
     }
 
     fn rebase(&mut self, raw_pts: i64, last_out: i64, now: Instant) -> i64 {
@@ -132,10 +208,48 @@ mod tests {
             }),
             kind: Kind::Video,
             pts,
+            cts: 0,
             key: true,
             data: Default::default(),
             wall: 0.0,
         }
+    }
+
+    #[test]
+    fn b_frames_keep_their_presentation_time() {
+        let mut sanitizer = PtsSanitizer::reordering(90_000);
+        let now = Instant::now();
+        // decode order, a 3000 tick frame interval, two B-frames per anchor
+        let raw = [
+            0, 9000, 3000, 6000, 18000, 12000, 15000, 27000, 21000, 24000,
+        ];
+        let out: Vec<(i64, i64)> = raw
+            .iter()
+            .map(|pts| sanitizer.sanitize_reordered(*pts, now))
+            .collect();
+
+        for pair in out.windows(2) {
+            assert!(pair[1].0 > pair[0].0, "{out:?}");
+        }
+
+        // once the frame interval is known, presentation is the camera's
+        for (i, (pts, cts)) in out.iter().enumerate().skip(4) {
+            assert_eq!(pts + cts, raw[i], "{out:?}");
+        }
+    }
+
+    #[test]
+    fn jitter_is_still_clamped_without_reordering() {
+        let mut sanitizer = PtsSanitizer::reordering(90_000);
+        let now = Instant::now();
+        let raw = [0, 3000, 6000, 5990, 9000, 12000, 11999, 15000];
+        let out: Vec<(i64, i64)> = raw
+            .iter()
+            .map(|pts| sanitizer.sanitize_reordered(*pts, now))
+            .collect();
+
+        assert!(out.iter().all(|(_, cts)| *cts == 0), "{out:?}");
+        assert_eq!(out[3].0, 6001);
     }
 
     #[test]

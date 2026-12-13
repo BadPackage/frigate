@@ -172,7 +172,7 @@ impl Segment {
         self.video.push(SampleInfo {
             offset,
             size: frame.data.len() as u32,
-            time: frame.pts - self.start_pts,
+            time: frame.pts + frame.cts - self.start_pts,
             key: frame.key,
         });
         Ok(())
@@ -247,25 +247,26 @@ impl Recorder {
         let mut audio_track: Option<Track> = None;
         let mut planned_for: Option<u64> = None;
         let mut timescale = 0;
-        let mut last_frame = Instant::now();
+        let mut last_video = Instant::now();
 
         while !stop.load(Ordering::Relaxed) {
-            let frame = match sub.recv_blocking(Duration::from_secs(1)) {
-                None => {
-                    // finish the footage from before an outage now: a part
-                    // left open can't be recovered if the server dies
-                    if segment.is_some() && last_frame.elapsed() > OUTAGE_CLOSE {
-                        warning!("{label} got no frames for {OUTAGE_CLOSE:?}; closing the segment");
-                        self.close(
-                            &mut segment,
-                            &audio_plan,
-                            audio_track.as_ref(),
-                            timescale,
-                            stats,
-                        );
-                    }
-                    continue;
-                }
+            let frame = sub.recv_blocking(Duration::from_secs(1));
+
+            // finish the footage from before an outage now: a part left open
+            // can't be recovered if the server dies
+            if segment.is_some() && last_video.elapsed() > OUTAGE_CLOSE {
+                warning!("{label} got no video for {OUTAGE_CLOSE:?}; closing the segment");
+                self.close(
+                    &mut segment,
+                    &audio_plan,
+                    audio_track.as_ref(),
+                    timescale,
+                    stats,
+                );
+            }
+
+            let frame = match frame {
+                None => continue,
                 Some(Ok(frame)) => frame,
                 Some(Err(RecvError::Lagged(n))) => {
                     warning!("{label} fell {n} frames behind; starting a new segment");
@@ -280,9 +281,19 @@ impl Recorder {
                 }
                 Some(Err(RecvError::Closed)) => break,
             };
-            last_frame = Instant::now();
+
+            if frame.kind == Kind::Video {
+                last_video = Instant::now();
+            }
 
             if planned_for != Some(frame.tracks.session) {
+                self.close(
+                    &mut segment,
+                    &audio_plan,
+                    audio_track.as_ref(),
+                    timescale,
+                    stats,
+                );
                 audio_track = frame.tracks.audio.clone();
                 audio_plan =
                     AudioPlan::for_track(audio_track.as_ref(), self.output.audio, &self.camera);

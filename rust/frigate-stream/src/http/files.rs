@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::io::SeekFrom;
+use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::SystemTime;
@@ -145,9 +146,18 @@ pub async fn send_file(
     path: &Path,
     options: &FileOptions<'_>,
 ) -> Response<Body> {
-    let Ok(mut file) = tokio::fs::File::open(path).await else {
+    let Ok(file) = tokio::fs::File::open(path).await else {
         return body::status(StatusCode::NOT_FOUND);
     };
+    send_opened(method, request, file, options).await
+}
+
+async fn send_opened(
+    method: &Method,
+    request: &HeaderMap,
+    mut file: tokio::fs::File,
+    options: &FileOptions<'_>,
+) -> Response<Body> {
     let Ok(meta) = file.metadata().await else {
         return body::status(StatusCode::NOT_FOUND);
     };
@@ -245,22 +255,28 @@ struct Entry {
     modified: SystemTime,
 }
 
-async fn entries(dir: &Path) -> Option<Vec<Entry>> {
-    let dir = dir.to_path_buf();
+async fn entries(root: &Path, url_path: &str) -> Option<Vec<Entry>> {
+    let root = root.to_path_buf();
+    let url_path = url_path.to_string();
     tokio::task::spawn_blocking(move || {
+        let dir = open_media(&root, &url_path, true).ok()?;
+        let dir_path = PathBuf::from(format!("/proc/self/fd/{}", dir.as_raw_fd()));
         let mut out = Vec::new();
 
-        for entry in std::fs::read_dir(&dir).ok()?.flatten() {
+        for entry in std::fs::read_dir(&dir_path).ok()?.flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
 
             if name.starts_with('.') {
                 continue;
             }
 
-            // follows symlinks, as nginx does
-            let Ok(meta) = std::fs::metadata(entry.path()) else {
+            let Ok(meta) = std::fs::symlink_metadata(entry.path()) else {
                 continue;
             };
+
+            if meta.file_type().is_symlink() {
+                continue;
+            }
             out.push(Entry {
                 name,
                 dir: meta.is_dir(),
@@ -286,12 +302,12 @@ fn escape_html(s: &str) -> String {
 
 pub async fn listing(
     request: &HeaderMap,
-    dir: &Path,
+    root: &Path,
     url_path: &str,
     format: Listing,
     cache_control: &str,
 ) -> Response<Body> {
-    let Some(entries) = entries(dir).await else {
+    let Some(entries) = entries(root, url_path).await else {
         return body::status(StatusCode::NOT_FOUND);
     };
 
@@ -366,27 +382,82 @@ pub async fn media(
     url_path: &str,
     how: Media<'_>,
 ) -> Response<Body> {
-    let path = root.join(url_path.trim_start_matches('/'));
-
     if url_path.ends_with('/') {
-        return listing(request, &path, url_path, how.listing, how.cache_control).await;
+        return listing(request, root, url_path, how.listing, how.cache_control).await;
     }
 
-    match tokio::fs::metadata(&path).await {
-        Ok(meta) if meta.is_dir() => body::redirect(
+    let opened = {
+        let root = root.to_path_buf();
+        let url_path = url_path.to_string();
+        tokio::task::spawn_blocking(move || {
+            let file = open_media(&root, &url_path, false)?;
+            let dir = file.metadata()?.is_dir();
+            Ok::<_, std::io::Error>((file, dir))
+        })
+        .await
+    };
+
+    match opened {
+        Ok(Ok((_, true))) => body::redirect(
             StatusCode::MOVED_PERMANENTLY,
             &format!("{}/", encode(url_path)),
         ),
-        Ok(_) => {
+        Ok(Ok((file, false))) => {
             let options = FileOptions {
                 content_type: (how.types)(url_path),
                 cache_control: how.cache_control,
                 expires: how.expires,
             };
-            send_file(method, request, &path, &options).await
+            send_opened(method, request, tokio::fs::File::from_std(file), &options).await
         }
-        Err(_) => body::status(StatusCode::NOT_FOUND),
+        _ => body::status(StatusCode::NOT_FOUND),
     }
+}
+
+/// Opens a normalized media path. The top folder may be a symlink (another
+/// disk); nothing below it may be.
+fn open_media(root: &Path, url_path: &str, directory: bool) -> std::io::Result<std::fs::File> {
+    use std::ffi::CString;
+    use std::os::fd::FromRawFd;
+    use std::os::unix::fs::OpenOptionsExt;
+
+    let relative = url_path.trim_matches('/');
+    let mut parts = relative.split('/');
+    let top = parts
+        .next()
+        .filter(|t| !t.is_empty())
+        .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound))?;
+    let mut current = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY)
+        .open(root.join(top))?;
+    let parts: Vec<&str> = parts.collect();
+
+    for (i, part) in parts.iter().enumerate() {
+        let last = i + 1 == parts.len();
+        let name = CString::new(*part).map_err(|_| std::io::ErrorKind::InvalidInput)?;
+        let mut flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK;
+
+        if !last || directory {
+            flags |= libc::O_DIRECTORY;
+        }
+
+        // SAFETY: valid directory fd and NUL terminated name
+        let fd = unsafe { libc::openat(current.as_raw_fd(), name.as_ptr(), flags) };
+
+        if fd < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+
+        // SAFETY: fd was just opened and nothing else owns it
+        current = unsafe { std::fs::File::from_raw_fd(fd) };
+    }
+
+    if directory && !current.metadata()?.is_dir() {
+        return Err(std::io::ErrorKind::NotADirectory.into());
+    }
+
+    Ok(current)
 }
 
 /// Snapshots, thumbnails and clips: nothing a browser would run.

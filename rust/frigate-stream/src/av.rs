@@ -332,6 +332,17 @@ impl<'a> DecodedFrame<'a> {
     }
 }
 
+pub fn i420_size(width: u32, height: u32) -> Option<usize> {
+    if width == 0 || height == 0 || !width.is_multiple_of(2) || !height.is_multiple_of(2) {
+        return None;
+    }
+
+    (width as usize)
+        .checked_mul(height as usize)?
+        .checked_mul(3)
+        .map(|n| n / 2)
+}
+
 /// Scales decoded pictures into I420 at a fixed size, the layout Frigate's
 /// frame slots hold.
 pub struct Scaler {
@@ -352,13 +363,20 @@ impl Scaler {
         }
     }
 
-    pub fn size(&self) -> usize {
-        (self.width * self.height * 3 / 2) as usize
+    pub fn size(&self) -> Option<usize> {
+        i420_size(self.width, self.height)
     }
 
     pub fn scale(&mut self, picture: &Picture, out: &mut [u8]) -> Result<(), String> {
         let frame = picture.frame;
-        if out.len() < self.size() {
+        let size = self.size().ok_or_else(|| {
+            format!(
+                "can't scale to {}x{}: both sides must be even",
+                self.width, self.height
+            )
+        })?;
+
+        if out.len() < size {
             return Err("the frame slot is too small".into());
         }
 
@@ -463,6 +481,8 @@ impl Resampler {
             if self.input != Some(input) {
                 let in_format =
                     sample_format((*frame).format).ok_or("can't resample this sample format")?;
+                // a failed set up below leaves no usable context
+                self.input = None;
                 ff::swr_free(&mut self.ctx);
                 let mut out_layout: ff::AVChannelLayout = std::mem::zeroed();
                 ff::av_channel_layout_default(&mut out_layout, self.out_channels as i32);
@@ -745,6 +765,14 @@ impl Drop for AudioEncoder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn i420_sizes_need_even_sides() {
+        assert_eq!(i420_size(640, 360), Some(345_600));
+        assert_eq!(i420_size(640, 481), None);
+        assert_eq!(i420_size(641, 480), None);
+        assert_eq!(i420_size(0, 480), None);
+    }
 
     #[test]
     fn aac_encodes_with_an_audio_specific_config() {
