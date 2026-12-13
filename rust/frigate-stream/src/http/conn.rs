@@ -8,6 +8,7 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use tokio::sync::OwnedSemaphorePermit;
 use tokio::time::Instant;
 
 pub const MAX_CONNECTIONS: usize = 4096;
@@ -72,13 +73,18 @@ impl Drop for Busy {
 
 pub struct Watched<I> {
     io: I,
+    _slot: OwnedSemaphorePermit,
     activity: Arc<Activity>,
 }
 
 impl<I> Watched<I> {
-    pub fn new(io: I, activity: Arc<Activity>) -> Self {
+    pub fn new(io: I, activity: Arc<Activity>, slot: OwnedSemaphorePermit) -> Self {
         activity.touch();
-        Self { io, activity }
+        Self {
+            io,
+            activity,
+            _slot: slot,
+        }
     }
 }
 
@@ -144,6 +150,41 @@ impl<I: AsyncWrite + Unpin> AsyncWrite for Watched<I> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn upgraded_socket_holds_its_connection_slot() {
+        use hyper_util::rt::TokioIo;
+        use tokio::io::AsyncWriteExt;
+
+        let slots = Arc::new(tokio::sync::Semaphore::new(1));
+        let slot = slots.clone().acquire_owned().await.unwrap();
+        let (mut client, server) = tokio::io::duplex(1024);
+        let io = Watched::new(server, Activity::new(), slot);
+        let (tx, mut rx) = tokio::sync::mpsc::channel(1);
+        let service = hyper::service::service_fn(move |request| {
+            tx.try_send(hyper::upgrade::on(request)).unwrap();
+            async {
+                http::Response::builder()
+                    .status(101)
+                    .header("connection", "upgrade")
+                    .header("upgrade", "websocket")
+                    .body(crate::http::body::empty())
+            }
+        });
+        client
+            .write_all(b"GET /ws HTTP/1.1\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n")
+            .await
+            .unwrap();
+        hyper::server::conn::http1::Builder::new()
+            .serve_connection(TokioIo::new(io), service)
+            .with_upgrades()
+            .await
+            .unwrap();
+        let upgraded = rx.recv().await.unwrap().await.unwrap();
+        assert_eq!(slots.available_permits(), 0);
+        drop(upgraded);
+        assert_eq!(slots.available_permits(), 1);
+    }
 
     #[tokio::test]
     async fn a_connection_is_idle_only_without_requests_or_bytes() {

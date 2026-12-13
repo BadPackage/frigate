@@ -427,6 +427,8 @@ async fn read_rtsp(
             _ => continue,
         };
 
+        video_watch.saw(kind, video.is_some(), timeout)?;
+
         if tracks.is_none() || new_parameters {
             let streams = demuxed.streams();
             let track = |index: Option<usize>| -> Option<Option<Track>> {
@@ -506,7 +508,6 @@ async fn read_rtsp(
         }
 
         let tracks = tracks.clone().expect("set above");
-        video_watch.saw(kind, tracks.video.is_some(), timeout)?;
 
         if kind == Kind::Audio && audio_dropped {
             continue;
@@ -879,7 +880,7 @@ mod tests {
         let mut watch = VideoWatch::new();
         assert!(watch.saw(Kind::Audio, true, limit).is_ok());
 
-        std::thread::sleep(limit * 2);
+        watch.last -= limit * 2;
         assert!(watch.saw(Kind::Audio, false, limit).is_ok());
         assert!(watch.saw(Kind::Audio, true, limit).is_err());
         assert!(watch.saw(Kind::Video, true, limit).is_ok());

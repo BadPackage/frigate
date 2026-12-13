@@ -777,12 +777,16 @@ async fn bind(address: &str) -> Result<Vec<TcpListener>, String> {
     Ok(listeners)
 }
 
-async fn serve_connection<I>(server: Arc<Server>, io: I, conn: Conn)
-where
+async fn serve_connection<I>(
+    server: Arc<Server>,
+    io: I,
+    conn: Conn,
+    slot: tokio::sync::OwnedSemaphorePermit,
+) where
     I: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
 {
     let activity = conn::Activity::new();
-    let io = conn::Watched::new(io, activity.clone());
+    let io = conn::Watched::new(io, activity.clone(), slot);
     let watched = activity.clone();
     let service = hyper::service::service_fn(move |request| {
         let server = server.clone();
@@ -840,7 +844,6 @@ async fn accept_loop(
         let tls = tls.clone();
 
         tokio::spawn(async move {
-            let _slot = slot;
             let conn = Conn {
                 remote,
                 port,
@@ -848,13 +851,13 @@ async fn accept_loop(
             };
 
             match tls {
-                None => serve_connection::<TcpStream>(server, stream, conn).await,
+                None => serve_connection::<TcpStream>(server, stream, conn, slot).await,
                 Some(acceptor) => {
                     let handshake =
                         tokio::time::timeout(Duration::from_secs(30), acceptor.accept(stream))
                             .await;
                     if let Ok(Ok(stream)) = handshake {
-                        serve_connection(server, stream, conn).await;
+                        serve_connection(server, stream, conn, slot).await;
                     }
                 }
             }
