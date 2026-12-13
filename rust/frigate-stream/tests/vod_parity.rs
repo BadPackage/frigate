@@ -288,16 +288,19 @@ fn playlists_tile_the_timeline_on_keyframes() {
             assert_eq!(video_frames, golden, "{case}: frames served by nginx-vod");
         }
 
-        check_decodes(&case, &plan, &stream);
+        check_decodes(&case, &plan, &stream, "full");
     }
 }
 
-fn check_decodes(case: &str, plan: &Plan, stream: &[u8]) {
+fn check_decodes(case: &str, plan: &Plan, stream: &[u8], variant: &str) {
     if plan.discontinuity {
         return;
     }
 
-    let path = std::env::temp_dir().join(format!("frigate-vod-{case}-{}.mp4", std::process::id()));
+    let path = std::env::temp_dir().join(format!(
+        "frigate-vod-{variant}-{case}-{}.mp4",
+        std::process::id()
+    ));
     std::fs::write(&path, stream).unwrap();
     let output = Command::new("ffprobe")
         .args([
@@ -360,7 +363,7 @@ fn key_frame_segments_fill_the_same_time() {
         }
 
         assert!(thinned, "{case}: no segment lost a frame");
-        check_decodes(&case, &plan, &stream);
+        check_decodes(&case, &plan, &stream, "keys");
     }
 }
 

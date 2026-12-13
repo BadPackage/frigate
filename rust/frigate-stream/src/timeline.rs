@@ -23,9 +23,6 @@ pub struct PtsSanitizer {
     last_time: Option<Instant>,
     clamped_streak: u32,
     reordering: bool,
-    /// Reorder tracking on the camera's own (offset) timeline: the last
-    /// time, the highest, the highest before it, and the frame interval.
-    last_mapped: i64,
     top: i64,
     below: i64,
     step: Option<i64>,
@@ -42,7 +39,6 @@ impl PtsSanitizer {
             last_time: None,
             clamped_streak: 0,
             reordering: false,
-            last_mapped: 0,
             top: 0,
             below: 0,
             step: None,
@@ -84,6 +80,7 @@ impl PtsSanitizer {
             mapped
         } else if delta <= 0 && delta >= -max_jump {
             if self.reordered(mapped) {
+                self.observe_step((mapped - self.below).min(self.top - mapped));
                 let out = last_out.saturating_add(1);
                 cts = mapped - out;
                 out
@@ -105,8 +102,10 @@ impl PtsSanitizer {
 
         if rebased {
             self.reset_reorder(out);
-        } else {
-            self.track_reorder(mapped);
+        } else if mapped > self.top {
+            self.observe_step(self.top - self.below);
+            self.below = self.top;
+            self.top = mapped;
         }
 
         self.last_out = Some(out);
@@ -114,35 +113,27 @@ impl PtsSanitizer {
         (out, cts)
     }
 
-    fn reordered(&self, mapped: i64) -> bool {
-        self.reordering
-            && mapped > self.below
-            && mapped < self.top
-            && self
-                .step
-                .is_some_and(|step| self.top - self.below >= step * 3 / 2)
+    fn observe_step(&mut self, ticks: i64) {
+        if ticks >= i64::from(self.clock_rate / 240).max(1) {
+            self.step = Some(self.step.map_or(ticks, |step| step.min(ticks)));
+        }
     }
 
-    fn track_reorder(&mut self, mapped: i64) {
-        let diff = mapped - self.last_mapped;
-
-        // steps shorter than at 240 fps are jitter, not frames
-        if diff >= i64::from(self.clock_rate / 240).max(1) {
-            self.step = Some(self.step.map_or(diff, |step| step.min(diff)));
-        }
-
-        if mapped > self.top {
-            self.below = self.top;
-            self.top = mapped;
-        }
-
-        self.last_mapped = mapped;
+    fn reordered(&self, mapped: i64) -> bool {
+        // A single B-frame can be the first evidence of the frame interval.
+        let min_step = i64::from(self.clock_rate / 240).max(1);
+        self.reordering
+            && mapped.saturating_sub(self.below) >= min_step
+            && self.top.saturating_sub(mapped) >= min_step
+            && self
+                .step
+                .is_none_or(|step| self.top - self.below >= step * 3 / 2)
     }
 
     fn reset_reorder(&mut self, at: i64) {
-        self.last_mapped = at;
         self.top = at;
         self.below = at;
+        self.step = None;
     }
 
     fn rebase(&mut self, raw_pts: i64, last_out: i64, now: Instant) -> i64 {
@@ -217,24 +208,19 @@ mod tests {
 
     #[test]
     fn b_frames_keep_their_presentation_time() {
-        let mut sanitizer = PtsSanitizer::reordering(90_000);
         let now = Instant::now();
-        // decode order, a 3000 tick frame interval, two B-frames per anchor
-        let raw = [
-            0, 9000, 3000, 6000, 18000, 12000, 15000, 27000, 21000, 24000,
-        ];
-        let out: Vec<(i64, i64)> = raw
-            .iter()
-            .map(|pts| sanitizer.sanitize_reordered(*pts, now))
-            .collect();
-
-        for pair in out.windows(2) {
-            assert!(pair[1].0 > pair[0].0, "{out:?}");
-        }
-
-        // once the frame interval is known, presentation is the camera's
-        for (i, (pts, cts)) in out.iter().enumerate().skip(4) {
-            assert_eq!(pts + cts, raw[i], "{out:?}");
+        for raw in [
+            &[0, 6000, 3000, 12000, 9000, 18000, 15000][..],
+            &[0, 9000, 3000, 6000, 18000, 12000, 15000],
+        ] {
+            let mut sanitizer = PtsSanitizer::reordering(90_000);
+            let mut last = -1;
+            for &time in raw {
+                let (pts, cts) = sanitizer.sanitize_reordered(time, now);
+                assert!(pts > last);
+                assert_eq!(pts + cts, time);
+                last = pts;
+            }
         }
     }
 
