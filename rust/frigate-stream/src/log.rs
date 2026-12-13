@@ -44,6 +44,12 @@ pub fn write(level: Level, message: &str) {
     let _ = writeln!(std::io::stderr().lock(), "{} {message}", level.name());
 }
 
+/// A structured line for Frigate rather than its log: a kind that is no
+/// level name, a space and one line of JSON.
+pub fn report(kind: &str, json: &str) {
+    let _ = writeln!(std::io::stderr().lock(), "{kind} {json}");
+}
+
 #[macro_export]
 macro_rules! debug {
     ($($arg:tt)+) => {

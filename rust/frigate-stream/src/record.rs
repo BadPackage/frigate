@@ -6,7 +6,7 @@
 //! it is complete, so the recording maintainer only sees finished files.
 
 use std::fs::File;
-use std::io::{BufWriter, Seek, SeekFrom, Write};
+use std::io::{BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -101,6 +101,7 @@ impl AudioPlan {
 }
 
 struct Segment {
+    tag: &'static str,
     file: BufWriter<File>,
     temp: PathBuf,
     path: PathBuf,
@@ -116,7 +117,7 @@ struct Segment {
 }
 
 impl Segment {
-    fn create(dir: &Path, name: &str, frame: &Frame) -> Result<Self, String> {
+    fn create(dir: &Path, name: &str, tag: &'static str, frame: &Frame) -> Result<Self, String> {
         let track = frame.track().clone();
         let entry = mp4::sample_entry(&track).ok_or("no MP4 sample entry for the video")?;
         let path = dir.join(name);
@@ -128,6 +129,7 @@ impl Segment {
         file.write_all(&header).map_err(|e| e.to_string())?;
 
         Ok(Self {
+            tag,
             file,
             temp,
             path,
@@ -177,45 +179,165 @@ impl Segment {
         (pts - self.start_pts) as f64 / self.video_track.clock_rate as f64
     }
 
-    /// `end` is the next segment's start, which sets the last frame's duration.
+    /// Finishes the segment as a faststart MP4 (moov before mdat), so
+    /// keeping it is a plain copy. `end` is the next segment's start, which
+    /// sets the last frame's duration.
     fn finish(
         mut self,
         audio: Option<(&Track, &[u8], u32)>,
         end: Option<i64>,
-    ) -> Result<f64, String> {
+    ) -> Result<SegmentReport, String> {
         if self.video.len() < 2 {
             let _ = std::fs::remove_file(&self.temp);
             return Err("too short to keep".into());
         }
 
-        let mdat_size = self.offset - (mp4::progressive_header().len() as u64 - 16);
+        self.file.flush().map_err(|e| e.to_string())?;
         let end = end.map(|pts| pts - self.start_pts);
-        let mut tracks: Vec<mp4::TrackSamples> = vec![(
-            &self.video_track,
-            &self.video_entry,
-            self.video_track.clock_rate,
-            &self.video,
-            end,
-        )];
+        let audio = audio.filter(|_| !self.audio.is_empty());
+        let header_len = mp4::progressive_header().len() as u64;
+        let payload = self.offset - header_len;
 
-        if let Some((track, entry, timescale)) = audio
-            && !self.audio.is_empty()
-        {
-            tracks.push((track, entry, timescale, &self.audio, None));
+        // the moov goes in front of the media, which moves every sample by
+        // its size; that size only grows if the shift needs 64-bit offsets
+        let mut shift = 0;
+        let moov = loop {
+            let video = shifted(&self.video, shift);
+            let audio_samples = shifted(&self.audio, shift);
+            let mut tracks: Vec<mp4::TrackSamples> = vec![(
+                &self.video_track,
+                &self.video_entry,
+                self.video_track.clock_rate,
+                &video,
+                end,
+            )];
+
+            if let Some((track, entry, timescale)) = audio {
+                tracks.push((track, entry, timescale, &audio_samples, None));
+            }
+
+            let moov = mp4::moov(&tracks, self.start_wall);
+
+            if moov.len() as u64 == shift {
+                break moov;
+            }
+
+            shift = moov.len() as u64;
+        };
+
+        let fast = self.temp.with_extension("fast");
+        let written = (|| -> std::io::Result<()> {
+            let mut out = BufWriter::with_capacity(1 << 20, File::create(&fast)?);
+            let header = mp4::progressive_header();
+            out.write_all(&header[..header.len() - 16])?;
+            out.write_all(&moov)?;
+            out.write_all(&1u32.to_be_bytes())?;
+            out.write_all(b"mdat")?;
+            out.write_all(&(payload + 16).to_be_bytes())?;
+            let mut media = File::open(&self.temp)?;
+            media.seek(SeekFrom::Start(header_len))?;
+            let copied = std::io::copy(&mut (&mut media).take(payload), &mut out)?;
+
+            if copied != payload {
+                return Err(std::io::Error::other("the segment's media is short"));
+            }
+
+            out.flush()
+        })();
+        let _ = std::fs::remove_file(&self.temp);
+
+        if let Err(e) = written {
+            let _ = std::fs::remove_file(&fast);
+            return Err(format!("can't write {}: {e}", fast.display()));
         }
 
-        let moov = mp4::moov(&tracks);
-        self.file.write_all(&moov).map_err(|e| e.to_string())?;
-        self.file
-            .seek(SeekFrom::Start(mp4::progressive_mdat_size_offset()))
-            .map_err(|e| e.to_string())?;
-        self.file
-            .write_all(&mdat_size.to_be_bytes())
-            .map_err(|e| e.to_string())?;
-        self.file.flush().map_err(|e| e.to_string())?;
-        std::fs::rename(&self.temp, &self.path)
-            .map_err(|e| format!("can't rename {}: {e}", self.temp.display()))?;
-        Ok(self.start_wall)
+        let clock = self.video_track.clock_rate.max(1) as f64;
+        let video_seconds = mp4::track_duration(&self.video, end) as f64 / clock;
+        let audio_seconds = match audio {
+            Some((_, _, timescale)) => {
+                mp4::track_duration(&self.audio, None) as f64 / timescale.max(1) as f64
+            }
+            None => 0.0,
+        };
+        let report = SegmentReport {
+            name: self
+                .path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            start: self.start_wall,
+            duration: video_seconds.max(audio_seconds),
+            video_codec: codec_name(self.video_track.codec),
+            audio_codec: audio.map(|(track, _, _)| codec_name(track.codec)),
+            audio_rate: audio.map(|(track, _, timescale)| match track.codec {
+                Codec::Opus => 48000,
+                _ => timescale,
+            }),
+            audio_duration: audio_seconds,
+            keyframes: self
+                .video
+                .iter()
+                .filter(|s| s.key)
+                .map(|s| (s.time as f64 * 1000.0 / clock) as i64)
+                .collect(),
+        };
+
+        // Frigate gets the facts before it can see the file, so it never
+        // probes a segment it is told about
+        report.send(self.tag);
+        std::fs::rename(&fast, &self.path)
+            .map_err(|e| format!("can't rename {}: {e}", fast.display()))?;
+        Ok(report)
+    }
+}
+
+fn shifted(samples: &[SampleInfo], by: u64) -> Vec<SampleInfo> {
+    samples
+        .iter()
+        .map(|s| SampleInfo {
+            offset: s.offset + by,
+            ..*s
+        })
+        .collect()
+}
+
+/// FFmpeg's name for a codec, as ffprobe reported it to Frigate.
+fn codec_name(codec: Codec) -> &'static str {
+    match codec {
+        Codec::H264 => "h264",
+        Codec::H265 => "hevc",
+        Codec::Aac => "aac",
+        Codec::Opus => "opus",
+        Codec::Pcma => "pcm_alaw",
+        Codec::Pcmu => "pcm_mulaw",
+    }
+}
+
+/// What the recording maintainer would otherwise probe the cache file for.
+#[derive(Debug, serde::Serialize)]
+pub struct SegmentReport {
+    pub name: String,
+    pub start: f64,
+    pub duration: f64,
+    pub video_codec: &'static str,
+    pub audio_codec: Option<&'static str>,
+    pub audio_rate: Option<u32>,
+    pub audio_duration: f64,
+    /// Presentation times of the key frames, in ms from the segment start.
+    pub keyframes: Vec<i64>,
+}
+
+impl SegmentReport {
+    fn send(&self, tag: &str) {
+        let stream_type = if tag.is_empty() { "main" } else { "sub" };
+
+        match serde_json::to_value(self) {
+            Ok(mut value) => {
+                value["stream_type"] = stream_type.into();
+                crate::log::report("SEGMENT", &value.to_string());
+            }
+            Err(e) => warning!("Can't report segment {}: {e}", self.name),
+        }
     }
 }
 
@@ -344,7 +466,7 @@ impl Recorder {
 
             // "@" ends the prefix, so "front" doesn't take "front@sub" parts
             if name.starts_with(&prefix)
-                && name.ends_with(".part")
+                && (name.ends_with(".part") || name.ends_with(".fast"))
                 && name[prefix.len()..].find('@').is_none()
             {
                 let _ = std::fs::remove_file(entry.path());
@@ -386,7 +508,7 @@ impl Recorder {
             }
 
             let name = segment_name(&self.camera, self.tag, frame.wall);
-            *segment = Some(Segment::create(&self.dir, &name, frame)?);
+            *segment = Some(Segment::create(&self.dir, &name, self.tag, frame)?);
             stats.current_segment.set(frame.wall);
             stats.writing.store(true, Ordering::Relaxed);
         }
@@ -452,9 +574,9 @@ impl Recorder {
             .unwrap_or_default();
 
         match seg.finish(audio, end) {
-            Ok(start) => {
+            Ok(report) => {
                 debug!("Wrote {name}");
-                stats.last_segment.set(start);
+                stats.last_segment.set(report.start);
                 stats.segments.fetch_add(1, Ordering::Relaxed);
             }
             Err(e) => info!("Dropped segment {name}: {e}"),
@@ -475,5 +597,73 @@ mod tests {
         let date = &name["front@sub@".len()..name.len() - 4];
         assert_eq!(date.len(), 19, "{date}");
         assert!(matches!(&date[14..15], "+" | "-"));
+    }
+
+    #[test]
+    fn a_finished_segment_is_faststart_and_reports_its_facts() {
+        use std::io::Read;
+
+        let dir = std::env::temp_dir().join(format!("record-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let track = Track {
+            codec: Codec::H264,
+            clock_rate: 90000,
+            channels: 0,
+            video: None,
+            audio: None,
+        };
+        let temp = dir.join(".front@x.mp4.part");
+        let mut file = BufWriter::new(File::create(&temp).unwrap());
+        let header = mp4::progressive_header();
+        file.write_all(&header).unwrap();
+        let mut seg = Segment {
+            tag: "",
+            file,
+            temp: temp.clone(),
+            path: dir.join("front@x.mp4"),
+            offset: header.len() as u64,
+            session: 1,
+            video_track: track,
+            video_entry: b"\0\0\0\x08avc1".to_vec(),
+            video: Vec::new(),
+            start_pts: 0,
+            start_wall: 1_700_000_000.25,
+            audio: Vec::new(),
+            audio_start: None,
+        };
+
+        for (i, key) in [true, false, true].into_iter().enumerate() {
+            let at = seg.write(&[i as u8 + 1; 5]).unwrap();
+            seg.video.push(SampleInfo {
+                offset: at,
+                size: 5,
+                time: i as i64 * 90000,
+                key,
+            });
+        }
+
+        let report = seg.finish(None, Some(270000)).unwrap();
+        assert!(!temp.exists());
+        assert_eq!(report.duration, 3.0);
+        assert_eq!(report.keyframes, vec![0, 2000]);
+        assert_eq!(report.video_codec, "h264");
+        assert_eq!(report.audio_codec, None);
+
+        let path = dir.join("front@x.mp4");
+        let mut bytes = Vec::new();
+        File::open(&path).unwrap().read_to_end(&mut bytes).unwrap();
+        let moov = bytes.windows(4).position(|w| w == b"moov").unwrap();
+        let mdat = bytes.windows(4).position(|w| w == b"mdat").unwrap();
+        assert!(moov < mdat, "moov must come first");
+        let movie = crate::vod::movie::Movie::open(&path).unwrap();
+        let video = movie.video.unwrap();
+        assert_eq!(video.samples.len(), 3);
+
+        for (i, sample) in video.samples.iter().enumerate() {
+            let at = sample.offset as usize;
+            assert_eq!(&bytes[at..at + 5], &[i as u8 + 1; 5]);
+        }
+
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

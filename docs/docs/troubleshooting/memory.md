@@ -35,7 +35,6 @@ docker run -e FRIGATE_MEMRAY_MODULES="frigate.embeddings" \
 
 Frigate processes are named using a module-based naming scheme. Common module names include:
 
-- `frigate.recording_manager` - Recording management
 - `frigate.capture` - Camera capture processes (all cameras with this module name)
 - `frigate.output` - Output processing
 - `frigate.audio_transcription` - Live audio transcription (only runs when a camera has audio transcription enabled; audio detection itself runs in the stream server)

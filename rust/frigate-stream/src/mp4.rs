@@ -133,10 +133,20 @@ fn write_ftyp(out: &mut Vec<u8>, fragmented: bool) {
     });
 }
 
-fn write_mvhd(out: &mut Vec<u8>, duration: u64, next_track: u32) {
+/// Seconds from the MP4 epoch (1904) to the Unix epoch.
+const MP4_EPOCH_OFFSET: u64 = 2_082_844_800;
+
+/// `created` is a Unix time in seconds, 0 for none.
+fn write_mvhd(out: &mut Vec<u8>, duration: u64, next_track: u32, created: f64) {
+    let created = if created > 0.0 {
+        created as u64 + MP4_EPOCH_OFFSET
+    } else {
+        0
+    };
+
     write_full_box(out, b"mvhd", 1, 0, |out| {
-        u64be(out, 0); // creation time
-        u64be(out, 0); // modification time
+        u64be(out, created); // creation time
+        u64be(out, created); // modification time
         u32be(out, 1000); // timescale
         u64be(out, duration);
         u32be(out, 0x10000); // rate
@@ -248,7 +258,7 @@ pub fn init_segment_of(tracks: &[InitTrack]) -> Vec<u8> {
     let mut out = Vec::new();
     write_ftyp(&mut out, true);
     write_box(&mut out, b"moov", |out| {
-        write_mvhd(out, 0, tracks.len() as u32 + 1);
+        write_mvhd(out, 0, tracks.len() as u32 + 1, 0.0);
 
         for (i, track) in tracks.iter().enumerate() {
             write_box(out, b"trak", |out| {
@@ -409,9 +419,24 @@ fn timing(samples: &[SampleInfo]) -> (Vec<i64>, i64, Option<Vec<i32>>) {
 /// Track, sample entry, timescale, samples and optional end time.
 pub type TrackSamples<'a> = (&'a Track, &'a [u8], u32, &'a [SampleInfo], Option<i64>);
 
+/// A track's length in its timescale: the sum of its sample durations, the
+/// last one lasting until `end` if given.
+pub fn track_duration(samples: &[SampleInfo], end: Option<i64>) -> u64 {
+    if samples.is_empty() {
+        return 0;
+    }
+
+    let (decode, base, _) = timing(samples);
+    durations(&decode, end.map(|end| end - base))
+        .iter()
+        .map(|d| *d as u64)
+        .sum()
+}
+
 /// The moov of a progressive MP4 whose samples were written at their
-/// offsets, each track with its sample entry and timescale.
-pub fn moov(tracks: &[TrackSamples]) -> Vec<u8> {
+/// offsets, each track with its sample entry and timescale. `created` is the
+/// movie's Unix creation time in seconds, 0 for none.
+pub fn moov(tracks: &[TrackSamples], created: f64) -> Vec<u8> {
     let entries: Vec<&[u8]> = tracks.iter().map(|(_, entry, _, _, _)| *entry).collect();
     let timings: Vec<(Vec<u32>, Option<Vec<i32>>)> = tracks
         .iter()
@@ -436,7 +461,7 @@ pub fn moov(tracks: &[TrackSamples]) -> Vec<u8> {
 
     let mut out = Vec::new();
     write_box(&mut out, b"moov", |out| {
-        write_mvhd(out, movie_duration, tracks.len() as u32 + 1);
+        write_mvhd(out, movie_duration, tracks.len() as u32 + 1, created);
 
         for (i, (((track, scale, samples), entry), (durations, offsets))) in
             tracks.iter().zip(&entries).zip(&timings).enumerate()

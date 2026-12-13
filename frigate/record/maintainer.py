@@ -5,10 +5,12 @@ import datetime
 import logging
 import os
 import random
+import shutil
 import string
 import threading
 import time
 from collections import defaultdict
+from collections.abc import Callable
 from multiprocessing.synchronize import Event as MpEvent
 from pathlib import Path
 from typing import Any
@@ -46,6 +48,10 @@ from frigate.util.ownership import chown_to_runtime
 from frigate.util.services import get_video_properties
 
 logger = logging.getLogger(__name__)
+
+# how long a cache segment may wait for the stream server's report before it
+# is probed like a file from before a restart
+REPORT_GRACE_S = 10.0
 
 STALE_RECORDINGS_INFO_TTL = MAX_SEGMENTS_IN_CACHE * MAX_SEGMENT_DURATION * 2
 
@@ -103,6 +109,36 @@ def format_segment_details(cache_path: str, segment_info: dict[str, Any]) -> str
         details.append("audio: none")
 
     return ", ".join(details)
+
+
+def segment_info_from_report(report: dict[str, Any]) -> dict[str, Any]:
+    """The probe result get_video_properties gives, from a segment report."""
+    return {
+        "has_valid_video": bool(report.get("video_codec")),
+        "duration": report.get("duration", -1),
+        "has_audio": report.get("audio_codec") is not None,
+        "audio_rate": report.get("audio_rate"),
+        "audio_codec": report.get("audio_codec"),
+        "video_codec": report.get("video_codec"),
+    }
+
+
+def copy_segment(cache_path: str, file_path: str) -> bool:
+    """Copy a finished cache segment into the recordings directory.
+
+    The copy goes to a hidden name first, so a reader never sees half a file.
+    """
+    temp = os.path.join(os.path.dirname(file_path), f".{os.path.basename(file_path)}")
+
+    try:
+        shutil.copyfile(cache_path, temp)
+        os.replace(temp, file_path)
+    except OSError:
+        logger.exception("Unable to copy %s to %s", cache_path, file_path)
+        Path(temp).unlink(missing_ok=True)
+        return False
+
+    return True
 
 
 def segment_path_time(cache_path: str) -> datetime.datetime | None:
@@ -168,10 +204,19 @@ class RecordingMaintainer(threading.Thread):
     # move_files replaces this per cycle: an asyncio primitive binds to the
     # first event loop that contends it, and every cycle runs in a new loop
     probe_semaphore = asyncio.Semaphore(MAX_CONCURRENT_SEGMENT_PROBES)
+    take_segment_report: Callable[[str], dict[str, Any] | None] | None = None
 
-    def __init__(self, config: FrigateConfig, stop_event: MpEvent):
+    def __init__(
+        self,
+        config: FrigateConfig,
+        stop_event: MpEvent,
+        take_segment_report: Callable[[str], dict[str, Any] | None] | None = None,
+    ):
         super().__init__(name="recording_maintainer")
         self.config = config
+        # the stream server's report on a closed cache segment, so a segment
+        # it wrote is neither probed nor remuxed
+        self.take_segment_report = take_segment_report
 
         # create communication for retained recordings
         self.requestor = InterProcessRequestor()
@@ -187,7 +232,7 @@ class RecordingMaintainer(threading.Thread):
         self.object_recordings_info: dict[str, list] = defaultdict(list)
         self.audio_recordings_info: dict[str, list] = defaultdict(list)
         # cache_path -> (end_time, duration, has_audio, audio_rate,
-        # audio_codec, video_codec, keyframes, audio_duration)
+        # audio_codec, video_codec, keyframes, audio_duration, faststart)
         self.end_time_cache: dict[
             str,
             tuple[
@@ -199,6 +244,7 @@ class RecordingMaintainer(threading.Thread):
                 str | None,
                 list[int] | None,
                 float | None,
+                bool,
             ],
         ] = {}
         # last known capture end per (camera, stream_type); 0.0 marks a key
@@ -235,6 +281,7 @@ class RecordingMaintainer(threading.Thread):
         filename_start: datetime.datetime,
         duration: float,
         cache_path: str,
+        reported_start: float | None = None,
     ) -> datetime.datetime:
         """Resolve a segment's true start time from its cache file.
 
@@ -246,9 +293,11 @@ class RecordingMaintainer(threading.Thread):
         """
         filename_ts = filename_start.timestamp()
 
-        measured: float | None = None
+        # the stream server reports the wall clock of the segment's first
+        # frame, which needs no mtime estimate
+        measured: float | None = reported_start
         try:
-            mtime = os.path.getmtime(cache_path)
+            mtime = None if measured is not None else os.path.getmtime(cache_path)
         except OSError:
             mtime = None
         if mtime is not None:
@@ -605,15 +654,39 @@ class RecordingMaintainer(threading.Thread):
                 video_codec,
                 keyframes,
                 audio_duration,
+                faststart,
             ) = self.end_time_cache[cache_path]
             # recover the resolved start rather than reusing the truncated
             # filename timestamp
             start_time = end_time - datetime.timedelta(seconds=duration)
         else:
-            async with self.probe_semaphore:
-                segment_info = await get_video_properties(
-                    self.config.ffmpeg, cache_path, get_duration=True
-                )
+            report = (
+                self.take_segment_report(os.path.basename(cache_path))
+                if self.take_segment_report is not None
+                else None
+            )
+
+            if report is None and self.take_segment_report is not None:
+                # the report is written before the file appears, but the
+                # line can still be on its way; only an older file without
+                # one (from before a restart) is probed
+                try:
+                    age = time.time() - os.path.getmtime(cache_path)
+                except OSError:
+                    return None
+
+                if age < REPORT_GRACE_S:
+                    return None
+
+            faststart = report is not None
+
+            if report is not None:
+                segment_info = segment_info_from_report(report)
+            else:
+                async with self.probe_semaphore:
+                    segment_info = await get_video_properties(
+                        self.config.ffmpeg, cache_path, get_duration=True
+                    )
 
             if not segment_info.get("has_valid_video", False):
                 logger.warning(
@@ -637,14 +710,23 @@ class RecordingMaintainer(threading.Thread):
             if 0 < duration < MAX_SEGMENT_DURATION:
                 # playback snaps mid-file entry points against these offsets
                 # instead of probing files on demand
-                async with self.probe_semaphore:
-                    keyframes, audio_duration = await get_playback_index(cache_path)
+                if report is not None:
+                    keyframes = report.get("keyframes")
+                    audio_duration = report.get("audio_duration")
+                else:
+                    async with self.probe_semaphore:
+                        keyframes, audio_duration = await get_playback_index(cache_path)
 
                 if previous_start is not None:
                     await previous_start.wait()
 
                 start_time = self._resolve_segment_start(
-                    camera, stream_type, start_time, duration, cache_path
+                    camera,
+                    stream_type,
+                    start_time,
+                    duration,
+                    cache_path,
+                    report.get("start") if report is not None else None,
                 )
                 end_time = start_time + datetime.timedelta(seconds=duration)
                 self.end_time_cache[cache_path] = (
@@ -656,6 +738,7 @@ class RecordingMaintainer(threading.Thread):
                     video_codec,
                     keyframes,
                     audio_duration,
+                    faststart,
                 )
                 # segments later discarded by retention still advance the
                 # chain for the next kept segment
@@ -751,6 +834,7 @@ class RecordingMaintainer(threading.Thread):
                     video_codec,
                     keyframes,
                     audio_duration,
+                    faststart,
                 )
 
         # we fell through the continuous / motion check, so we need to check the review items
@@ -804,6 +888,7 @@ class RecordingMaintainer(threading.Thread):
                     video_codec,
                     keyframes,
                     audio_duration,
+                    faststart,
                 )
             else:
                 self.drop_segment(cache_path)
@@ -950,6 +1035,7 @@ class RecordingMaintainer(threading.Thread):
         video_codec: str | None = None,
         keyframes: list[int] | None = None,
         audio_duration: float | None = None,
+        faststart: bool = False,
     ) -> dict[str, Any] | None:
         path_time = segment_path_time(cache_path) or start_time
 
@@ -976,35 +1062,41 @@ class RecordingMaintainer(threading.Thread):
             if not os.path.exists(file_path):
                 start_frame = datetime.datetime.now().timestamp()
 
-                # add faststart to kept segments to improve metadata reading
-                p = await asyncio.create_subprocess_exec(
-                    self.config.ffmpeg.ffmpeg_path,
-                    "-hide_banner",
-                    "-y",
-                    "-i",
-                    cache_path,
-                    "-c",
-                    "copy",
-                    "-movflags",
-                    "+faststart",
-                    "-metadata",
-                    f"creation_time={start_time.strftime('%Y-%m-%dT%H:%M:%S.%fZ')}",
-                    file_path,
-                    stderr=asyncio.subprocess.PIPE,
-                    stdout=asyncio.subprocess.DEVNULL,
-                )
-                await p.wait()
-
-                if p.returncode != 0:
-                    logger.error(f"Unable to convert {cache_path} to {file_path}")
-                    if p.stderr:
-                        logger.error((await p.stderr.read()).decode("ascii"))
-                    Path(file_path).unlink(missing_ok=True)
-                    return None
+                if faststart:
+                    # the stream server already wrote the index first and the
+                    # creation time, so keeping it is a copy
+                    if not await asyncio.to_thread(copy_segment, cache_path, file_path):
+                        return None
                 else:
-                    logger.debug(
-                        f"Copied {file_path} in {datetime.datetime.now().timestamp() - start_frame} seconds."
+                    # add faststart to kept segments to improve metadata reading
+                    p = await asyncio.create_subprocess_exec(
+                        self.config.ffmpeg.ffmpeg_path,
+                        "-hide_banner",
+                        "-y",
+                        "-i",
+                        cache_path,
+                        "-c",
+                        "copy",
+                        "-movflags",
+                        "+faststart",
+                        "-metadata",
+                        f"creation_time={start_time.strftime('%Y-%m-%dT%H:%M:%S.%fZ')}",
+                        file_path,
+                        stderr=asyncio.subprocess.PIPE,
+                        stdout=asyncio.subprocess.DEVNULL,
                     )
+                    await p.wait()
+
+                    if p.returncode != 0:
+                        logger.error(f"Unable to convert {cache_path} to {file_path}")
+                        if p.stderr:
+                            logger.error((await p.stderr.read()).decode("ascii"))
+                        Path(file_path).unlink(missing_ok=True)
+                        return None
+                    else:
+                        logger.debug(
+                            f"Copied {file_path} in {datetime.datetime.now().timestamp() - start_frame} seconds."
+                        )
 
                 chown_to_runtime(file_path)
 
@@ -1052,12 +1144,22 @@ class RecordingMaintainer(threading.Thread):
         return None
 
     def run(self) -> None:
+        # a guarded restart builds a new maintainer, so this one's sockets
+        # must close however the loop ends
+        try:
+            self._maintain()
+        finally:
+            self.requestor.stop()
+            self.config_subscriber.stop()
+            self.detection_subscriber.stop()
+            self.recordings_publisher.stop()
+            logger.info("Exiting recording maintenance...")
+
+    def _maintain(self) -> None:
         # Check for new files every 5 seconds
         wait_time = 0.0
         while not self.stop_event.is_set():
-            time.sleep(wait_time)
-
-            if self.stop_event.is_set():
+            if self.stop_event.wait(wait_time):
                 break
 
             run_start = datetime.datetime.now().timestamp()
@@ -1141,9 +1243,3 @@ class RecordingMaintainer(threading.Thread):
                 )
             duration = datetime.datetime.now().timestamp() - run_start
             wait_time = max(0, 5 - duration)
-
-        self.requestor.stop()
-        self.config_subscriber.stop()
-        self.detection_subscriber.stop()
-        self.recordings_publisher.stop()
-        logger.info("Exiting recording maintenance...")

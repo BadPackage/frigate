@@ -409,6 +409,8 @@ class FakeControlSocket:
                 with open(self.stats_path, "w") as stats:
                     json.dump({"pid": 4321, "session": config["session"]}, stats)
                 f.write("INFO session up\n")
+                f.write('SEGMENT {"name": "front@x.mp4", "duration": 10.0}\n')
+                f.write("SEGMENT not json\n")
                 f.flush()
 
                 for line in f:
@@ -472,6 +474,28 @@ class TestSessionSupervision(unittest.TestCase):
         self.assertIn("INFO:frigate.stream:session up", logs.output)
         self.assertIn("INFO:frigate.stream:Stopping", logs.output)
         self.assertEqual(server.stats(), {})
+
+    def test_segment_reports_are_kept_for_the_recording_maintainer(self):
+        taken: list[dict] = []
+
+        with self.assertLogs("frigate.stream", "DEBUG") as logs:
+            server = StreamServer(
+                self.config,
+                Event(),
+                control_socket=self.socket.path,
+                stats_path=self.stats,
+            )
+            self.wait_for(
+                lambda: (
+                    taken.append(server.take_segment_report("front@x.mp4") or {})
+                    or taken[-1]
+                )
+            )
+            server.stop()
+
+        self.assertEqual(taken[-1]["duration"], 10.0)
+        self.assertIsNone(server.take_segment_report("front@x.mp4"))
+        self.assertFalse([line for line in logs.output if "SEGMENT" in line])
 
     def test_stats_of_another_session_are_ignored(self):
         server = StreamServer(
