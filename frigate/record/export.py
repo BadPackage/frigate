@@ -37,9 +37,9 @@ from frigate.ffmpeg_presets import (
     parse_preset_hardware_acceleration_encode,
 )
 from frigate.models import Export, Previews, Recordings, ReviewSegment
-from frigate.output.preview import is_camera_preview_frame
 from frigate.util.ffmpeg import run_ffmpeg_with_progress
 from frigate.util.ownership import chown_to_runtime
+from frigate.util.preview import is_camera_preview_frame
 from frigate.util.recording_coverage import (
     build_spans,
     known_video_codecs,

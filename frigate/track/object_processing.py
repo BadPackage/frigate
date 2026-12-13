@@ -40,10 +40,10 @@ from frigate.const import (
 )
 from frigate.events.types import EventStateEnum, EventTypeEnum
 from frigate.models import Event, ReviewSegment, Timeline
-from frigate.output.birdseye import get_canvas_shape
 from frigate.ptz.autotrack import PtzAutoTracker
 from frigate.track.receiver import TrackedObjectReceiver
 from frigate.track.tracked_object import TrackedObject
+from frigate.util.birdseye import get_canvas_shape
 from frigate.util.image import SharedMemoryFrameManager
 
 logger = logging.getLogger(__name__)

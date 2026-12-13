@@ -25,6 +25,7 @@ use tokio::sync::mpsc;
 
 use crate::hub::{Hub, RecvError, Stream, VIEWER_MAX_DELAY, is_internal};
 use crate::live::{Fmp4, Push, Supported};
+use crate::output::jsmpeg::Jsmpeg;
 use crate::source::masked;
 use crate::webrtc::WebRtc;
 use crate::{debug, info};
@@ -38,6 +39,7 @@ const SEND_TIMEOUT: Duration = Duration::from_secs(10);
 pub struct Api {
     pub hub: Arc<Hub>,
     pub webrtc: Option<Arc<WebRtc>>,
+    pub jsmpeg: Arc<Jsmpeg>,
 }
 
 pub fn router(api: Api) -> Router {
@@ -53,6 +55,7 @@ pub fn router(api: Api) -> Router {
         .route("/api/ws", get(websocket))
         .route("/api/webrtc", post(webrtc_offer))
         .route("/api/stream.mp4", get(stream_mp4))
+        .route("/api/jsmpeg/{name}", get(jsmpeg))
         .with_state(api)
 }
 
@@ -183,6 +186,46 @@ async fn websocket(
         if let Err(e) = serve_websocket(api, stream, socket, viewer_host).await {
             debug!("Live view WebSocket ended: {e}");
         }
+    })
+}
+
+/// A JSMpeg viewer: MPEG-TS pictures of a camera or Birdseye, binary
+/// messages. Who may watch which camera is checked by `/auth` in front.
+async fn jsmpeg(
+    State(api): State<Api>,
+    axum::extract::Path(name): axum::extract::Path<String>,
+    upgrade: WebSocketUpgrade,
+) -> Response {
+    let Some(mut viewer) = api.jsmpeg.join(&name) else {
+        return (StatusCode::NOT_FOUND, "camera not found").into_response();
+    };
+
+    upgrade.on_upgrade(move |mut socket| async move {
+        loop {
+            tokio::select! {
+                picture = viewer.rx.recv() => match picture {
+                    Ok(data) => {
+                        let sent =
+                            tokio::time::timeout(SEND_TIMEOUT, socket.send(Message::Binary(data)))
+                                .await;
+
+                        if !matches!(sent, Ok(Ok(()))) {
+                            break;
+                        }
+                    }
+                    // a slow viewer skips ahead; MPEG-1 recovers at the next
+                    // key frame
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                },
+                incoming = socket.recv() => match incoming {
+                    Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
+                    Some(Ok(_)) => continue,
+                },
+            }
+        }
+
+        debug!("JSMpeg viewer of {name} left");
     })
 }
 

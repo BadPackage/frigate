@@ -60,10 +60,6 @@ fn default_mqtt_ws() -> String {
     "127.0.0.1:5002".into()
 }
 
-fn default_jsmpeg() -> String {
-    "127.0.0.1:8082".into()
-}
-
 fn default_stream() -> String {
     "127.0.0.1:1984".into()
 }
@@ -91,8 +87,6 @@ pub struct Settings {
     pub api: String,
     #[serde(default = "default_mqtt_ws")]
     pub mqtt_ws: String,
-    #[serde(default = "default_jsmpeg")]
-    pub jsmpeg: String,
     #[serde(default = "default_stream")]
     pub stream: String,
 }
@@ -173,7 +167,7 @@ fn with_query(path: &str, query: Option<&str>) -> String {
 impl Server {
     pub fn new(settings: Settings) -> Self {
         Self {
-            upstream: Upstream::new(&settings.api, &settings.mqtt_ws, &settings.jsmpeg),
+            upstream: Upstream::new(&settings.api, &settings.mqtt_ws),
             vod: Arc::new(Vod::new()),
             cache: ApiCache::new(),
             ui: WebUi::new(&settings.web_root),
@@ -389,8 +383,10 @@ impl Server {
                 Ok(identity) => identity,
                 Err(response) => return Routed::new(response),
             };
+            // JSMpeg is served by the camera session; `/auth` checked the
+            // camera
             let (authority, target) = match path.strip_prefix("/live/jsmpeg") {
-                Some(rest) => (&self.upstream.jsmpeg, with_query(rest, query)),
+                Some(rest) => (&self.settings.stream, format!("/api/jsmpeg{rest}")),
                 None => (&self.upstream.mqtt_ws, with_query(path, query)),
             };
             let response = self

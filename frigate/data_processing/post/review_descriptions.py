@@ -35,9 +35,9 @@ from frigate.data_processing.types import PostProcessDataEnum
 from frigate.genai import GenAIClient
 from frigate.genai.manager import GenAIClientManager
 from frigate.models import Event, Recordings, ReviewSegment
-from frigate.output.preview import is_camera_preview_frame
 from frigate.util.builtin import EventsPerSecond, InferenceSpeed
 from frigate.util.image import get_image_from_recording
+from frigate.util.preview import is_camera_preview_frame
 from frigate.util.recording_coverage import recording_overlap
 
 from ..post.api import PostProcessorApi

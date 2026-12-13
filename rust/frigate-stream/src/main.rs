@@ -268,9 +268,17 @@ fn session() -> Result<(), String> {
     let listener = runtime
         .block_on(listen(&config.api_listen))
         .map_err(|e| format!("can't listen for the API on {}: {e}", config.api_listen))?;
+    let mut output = frigate_stream::output::Output::start(
+        config.output.clone(),
+        &config.ipc,
+        config.shm_dir.clone(),
+        config.cache_dir.clone(),
+        hub.clone(),
+    );
     let router = api::router(Api {
         hub: hub.clone(),
         webrtc,
+        jsmpeg: output.jsmpeg.clone(),
     });
     runtime.spawn(async move {
         if let Err(e) = axum::serve(listener, router).await {
@@ -359,12 +367,14 @@ fn session() -> Result<(), String> {
                 quiet_ffmpeg(enabled);
             }
             Ok(Command::Transcription { config }) => audio.transcription.set_config(config),
+            Ok(Command::Output { config }) => output.set_config(config),
             Err(e) => warning!("Ignoring an invalid command: {e}"),
         }
     }
 
     info!("Stopping");
     cameras.stop_all();
+    output.stop();
     Ok(())
 }
 

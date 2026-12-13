@@ -19,6 +19,7 @@ pub mod log;
 pub mod media;
 pub mod model;
 pub mod mp4;
+pub mod output;
 pub mod record;
 pub mod rtsp;
 pub mod source;

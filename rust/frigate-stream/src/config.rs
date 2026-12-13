@@ -52,6 +52,101 @@ pub struct Config {
     pub audio: AudioModelConfig,
     #[serde(default)]
     pub transcription: Option<TranscriptionConfig>,
+    /// JSMpeg, preview frames and movies, and Birdseye.
+    #[serde(default)]
+    pub output: OutputConfig,
+}
+
+/// The outputs drawn from the detect frames, applied whole whenever any of
+/// it changes.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct OutputConfig {
+    /// Where hourly preview movies go (`clips/previews/<camera>`) and where
+    /// preview frames wait across a restart.
+    #[serde(default = "default_clips_dir")]
+    pub clips_dir: PathBuf,
+    #[serde(default)]
+    pub birdseye: BirdseyeConfig,
+    #[serde(default)]
+    pub cameras: BTreeMap<String, CameraOutput>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct BirdseyeConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub restream: bool,
+    /// The canvas, already fitted to a supported aspect ratio.
+    #[serde(default)]
+    pub width: u32,
+    #[serde(default)]
+    pub height: u32,
+    /// The MPEG-1 quantizer for JSMpeg viewers.
+    #[serde(default = "default_quality")]
+    pub quality: i32,
+    #[serde(default)]
+    pub inactivity_threshold: f64,
+    #[serde(default)]
+    pub scaling_factor: f64,
+    #[serde(default)]
+    pub max_cameras: Option<usize>,
+    #[serde(default)]
+    pub idle_heartbeat_fps: f64,
+    /// A PNG drawn on the empty canvas.
+    #[serde(default)]
+    pub logo: Option<PathBuf>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct CameraOutput {
+    /// Enabled right now (a runtime toggle), not only in the config.
+    pub enabled: bool,
+    /// The detect size, which the frame slots hold.
+    pub width: u32,
+    pub height: u32,
+    /// The JSMpeg picture and its MPEG-1 quantizer.
+    pub live_width: u32,
+    pub live_height: u32,
+    pub live_quality: i32,
+    /// Preview frames are written while recording is on.
+    pub record: bool,
+    pub preview_webp_quality: u32,
+    pub preview_bit_rate: i64,
+    #[serde(default)]
+    pub preview_qmax: Option<i32>,
+    /// Frames an object may stand still and still count as active.
+    pub stationary_threshold: i64,
+    pub birdseye: bool,
+    #[serde(default)]
+    pub birdseye_modes: Vec<BirdseyeMode>,
+    #[serde(default)]
+    pub birdseye_order: i64,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum BirdseyeMode {
+    Continuous,
+    Motion,
+    AllObjects,
+    Alerts,
+    Detections,
+}
+
+fn default_clips_dir() -> PathBuf {
+    PathBuf::from("/media/frigate/clips")
+}
+
+fn default_quality() -> i32 {
+    8
+}
+
+fn default_subscriptions() -> String {
+    "ipc:///tmp/cache/proxy_sub".into()
 }
 
 /// Frigate's ZeroMQ sockets, which audio detection reports to as the Python
@@ -66,6 +161,10 @@ pub struct IpcConfig {
     /// The detection proxy's publisher side (DetectionPublisher).
     #[serde(default = "default_detections")]
     pub detections: String,
+    /// The detection proxy's subscriber side, which the outputs read the
+    /// tracked objects and review updates from.
+    #[serde(default = "default_subscriptions")]
+    pub subscriptions: String,
 }
 
 impl Default for IpcConfig {
@@ -73,6 +172,7 @@ impl Default for IpcConfig {
         Self {
             requests: default_requests(),
             detections: default_detections(),
+            subscriptions: default_subscriptions(),
         }
     }
 }
@@ -287,6 +387,7 @@ pub enum Command {
     Reconnect { name: String },
     SetDebug { enabled: bool },
     Transcription { config: Option<TranscriptionConfig> },
+    Output { config: OutputConfig },
 }
 
 impl Config {

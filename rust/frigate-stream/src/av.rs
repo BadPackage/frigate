@@ -16,7 +16,7 @@ fn error_text(code: i32) -> String {
     }
 }
 
-fn check(code: i32, what: &str) -> Result<i32, String> {
+pub(crate) fn check(code: i32, what: &str) -> Result<i32, String> {
     if code < 0 {
         Err(format!("{what}: {}", error_text(code)))
     } else {
@@ -27,7 +27,7 @@ fn check(code: i32, what: &str) -> Result<i32, String> {
 /// The pixel format of a decoded frame, if these bindings know it. The
 /// bindings are Rust enums, so a value outside them (a format added by a
 /// newer libavutil than the headers they came from) must not be transmuted.
-fn pixel_format(value: i32) -> Option<AVPixelFormat> {
+pub(crate) fn pixel_format(value: i32) -> Option<AVPixelFormat> {
     // SAFETY: AVPixelFormat is a gapless i32 enum from AV_PIX_FMT_NONE (-1)
     // up to AV_PIX_FMT_NB, so every value in that range is a variant
     (AVPixelFormat::AV_PIX_FMT_NONE as i32..AVPixelFormat::AV_PIX_FMT_NB as i32)
