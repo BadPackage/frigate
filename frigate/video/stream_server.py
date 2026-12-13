@@ -22,7 +22,7 @@ import socket
 import threading
 import time
 import uuid
-from collections import deque
+from collections import OrderedDict, deque
 from multiprocessing.synchronize import Event as MpEvent
 from typing import IO, Any
 
@@ -489,6 +489,11 @@ def server_config(config: FrigateConfig) -> dict[str, Any]:
     }
 
 
+# a structured line the session writes when it closes a recording segment
+SEGMENT_REPORT = "SEGMENT"
+MAX_SEGMENT_REPORTS = 2000
+
+
 class StreamServer:
     """Runs a camera session in frigate-stream and starts a new one when it
     ends.
@@ -520,6 +525,10 @@ class StreamServer:
         self._lock = threading.Lock()
         self._stopping = False
         self._exits: deque[float] = deque(maxlen=MAX_RESTARTS)
+        # cache file name -> what the session reported when it closed the
+        # segment, taken by the recording maintainer instead of probing it
+        self._segment_reports: OrderedDict[str, dict[str, Any]] = OrderedDict()
+        self._reports_lock = threading.Lock()
         self._supervisor = threading.Thread(
             target=self._supervise, name="stream_server", daemon=True
         )
@@ -658,10 +667,36 @@ class StreamServer:
         logger.info("Stream server session started")
         return connection, reader
 
+    def take_segment_report(self, name: str) -> dict[str, Any] | None:
+        """Return and forget the session's report on a closed cache segment."""
+        with self._reports_lock:
+            return self._segment_reports.pop(name, None)
+
+    def _store_segment_report(self, payload: str) -> None:
+        try:
+            report = json.loads(payload)
+            name = report["name"]
+        except ValueError, KeyError, TypeError:
+            logger.debug("Ignoring a malformed segment report: %s", payload)
+            return
+
+        with self._reports_lock:
+            self._segment_reports[name] = report
+
+            # reports of segments the maintainer never takes (dropped as the
+            # cache overflowed) must not pile up
+            while len(self._segment_reports) > MAX_SEGMENT_REPORTS:
+                self._segment_reports.popitem(last=False)
+
     def _forward_logs(self, reader: IO[str]) -> None:
         try:
             for line in reader:
                 level_name, _, message = line.rstrip().partition(" ")
+
+                if level_name == SEGMENT_REPORT:
+                    self._store_segment_report(message)
+                    continue
+
                 level = logging.getLevelNamesMapping().get(level_name)
 
                 if level is None:

@@ -147,7 +147,7 @@ class TestMaintainer(unittest.IsolatedAsyncioTestCase):
         cache_path = "/tmp/cache/test_cam@20260417150000+0000.mp4"
 
         maintainer.end_time_cache = {
-            cache_path: (end_time, 10.0, None, None, None, None, None, None)
+            cache_path: (end_time, 10.0, None, None, None, None, None, None, False)
         }
         # Single processed frame well past end_time with no motion/objects.
         maintainer.object_recordings_info["test_cam"] = [(now.timestamp(), [], [], [])]
@@ -191,7 +191,7 @@ class TestMaintainer(unittest.IsolatedAsyncioTestCase):
         cache_path = "/tmp/cache/test_cam@20260417150000+0000.mp4"
 
         maintainer.end_time_cache = {
-            cache_path: (end_time, 10.0, False, None, None, None, [], None)
+            cache_path: (end_time, 10.0, False, None, None, None, [], None, False)
         }
         maintainer.object_recordings_info["test_cam"] = [(now.timestamp(), [], [], [])]
         maintainer.audio_recordings_info["test_cam"] = []
@@ -247,7 +247,7 @@ class TestMaintainer(unittest.IsolatedAsyncioTestCase):
         cache_path = "/tmp/cache/test_cam@20260417150000+0000.mp4"
 
         maintainer.end_time_cache = {
-            cache_path: (end_time, 10.0, False, None, None, None, [], None)
+            cache_path: (end_time, 10.0, False, None, None, None, [], None, False)
         }
         maintainer.object_recordings_info["test_cam"] = [(now.timestamp(), [], [], [])]
         maintainer.audio_recordings_info["test_cam"] = []
@@ -305,7 +305,7 @@ class TestMaintainer(unittest.IsolatedAsyncioTestCase):
         cache_path = "/tmp/cache/test_cam@20260417150000+0000.mp4"
 
         maintainer.end_time_cache = {
-            cache_path: (end_time, 10.0, False, None, None, None, [], None)
+            cache_path: (end_time, 10.0, False, None, None, None, [], None, False)
         }
         # Metadata has only reached partway into the segment.
         maintainer.object_recordings_info["test_cam"] = [
@@ -475,6 +475,119 @@ class TestMoveSegment(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(os.path.exists(self.dest_path))
         self.assertTrue(os.path.exists(self.cache_path))
         self.assertIn(self.cache_path, self.maintainer.end_time_cache)
+
+    async def test_faststart_segment_is_copied_without_ffmpeg(self):
+        start = datetime.datetime(2026, 4, 17, 15, 0, 0, tzinfo=datetime.UTC)
+        exec_mock = AsyncMock()
+
+        with (
+            patch("frigate.record.maintainer.RECORD_DIR", self.record_dir),
+            patch("frigate.record.maintainer.chown_to_runtime"),
+            patch(
+                "frigate.record.maintainer.asyncio.create_subprocess_exec", exec_mock
+            ),
+        ):
+            result = await self.maintainer.move_segment(
+                "test_cam",
+                "main",
+                start,
+                start + datetime.timedelta(seconds=10),
+                10.0,
+                self.cache_path,
+                SegmentInfo(0, 0, 0, 0),
+                faststart=True,
+            )
+
+        self.assertIsNotNone(result)
+        exec_mock.assert_not_awaited()
+        self.assertEqual(Path(self.dest_path).read_bytes(), b"segment")
+        self.assertFalse(os.path.exists(self.cache_path))
+        self.assertEqual(os.listdir(os.path.dirname(self.dest_path)), ["00.00.mp4"])
+
+
+class TestSegmentReports(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.cache_path = os.path.join(
+            self.tmp.name, "test_cam@20260417150000+0000.mp4"
+        )
+        Path(self.cache_path).write_bytes(b"segment")
+        camera_config = MagicMock()
+        camera_config.record.enabled = True
+        camera_config.record.continuous.days = 7
+        camera_config.record.motion.days = 0
+        config = MagicMock(spec=FrigateConfig)
+        config.cameras = {"test_cam": camera_config}
+        config.ffmpeg = MagicMock()
+        self.reports: dict[str, dict] = {}
+        self.maintainer = RecordingMaintainer(
+            config, MagicMock(), lambda name: self.reports.pop(name, None)
+        )
+        self.maintainer.recordings_publisher = MagicMock()
+        self.maintainer.move_segment = AsyncMock(return_value={"id": "x"})
+        self.maintainer.last_segment_end[("test_cam", "main")] = 0.0
+        self.start = datetime.datetime(2026, 4, 17, 15, 0, 0, tzinfo=datetime.UTC)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    async def _validate(self) -> dict | None:
+        self.maintainer.object_recordings_info["test_cam"] = [
+            (self.start.timestamp() + 60, [], [], [])
+        ]
+
+        return await self.maintainer.validate_and_move_segment(
+            "test_cam",
+            reviews=[],
+            recording={
+                "start_time": self.start,
+                "cache_path": self.cache_path,
+                "stream_type": "main",
+            },
+        )
+
+    async def test_reported_segment_is_neither_probed_nor_remuxed(self):
+        self.reports[os.path.basename(self.cache_path)] = {
+            "name": os.path.basename(self.cache_path),
+            "start": self.start.timestamp() + 0.4,
+            "duration": 10.0,
+            "video_codec": "h264",
+            "audio_codec": "aac",
+            "audio_rate": 16000,
+            "audio_duration": 9.98,
+            "keyframes": [0, 5000],
+        }
+
+        with (
+            patch("frigate.record.maintainer.get_video_properties") as probe,
+            patch("frigate.record.maintainer.get_playback_index") as index,
+        ):
+            await self._validate()
+
+        probe.assert_not_called()
+        index.assert_not_called()
+        args = self.maintainer.move_segment.await_args.args
+        self.assertEqual(args[2].timestamp(), self.start.timestamp() + 0.4)
+        self.assertEqual(args[4], 10.0)
+        self.assertEqual(args[7:], (True, 16000, "aac", "h264", [0, 5000], 9.98, True))
+
+    async def test_unreported_young_segment_waits_for_its_report(self):
+        with patch("frigate.record.maintainer.get_video_properties") as probe:
+            result = await self._validate()
+
+        self.assertIsNone(result)
+        probe.assert_not_called()
+        self.assertTrue(os.path.exists(self.cache_path))
+
+    async def test_unreported_old_segment_is_probed(self):
+        old = self.start.timestamp() - 3600
+        os.utime(self.cache_path, (old, old))
+        probe = AsyncMock(return_value={"has_valid_video": False})
+
+        with patch("frigate.record.maintainer.get_video_properties", probe):
+            await self._validate()
+
+        probe.assert_awaited_once()
 
 
 if __name__ == "__main__":
