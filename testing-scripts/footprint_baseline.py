@@ -26,12 +26,14 @@ from collections import Counter
 
 CLK_TCK = os.sysconf("SC_CLK_TCK")
 SPAWN_NAMES = ("ffmpeg", "ffprobe")
+# uvicorn's internal port; the HTTP server strips the /api prefix before it
 API = "http://127.0.0.1:5001"
+API_HEADERS = {"remote-user": "anonymous", "remote-role": "admin"}
 ENDPOINTS = (
-    "/api/review?limit=100",
-    "/api/events?limit=100",
-    "/api/stats",
-    "/api/config",
+    "/review?limit=100",
+    "/events?limit=100",
+    "/stats",
+    "/config",
 )
 DB_PATH = "/config/frigate.db"
 
@@ -118,12 +120,22 @@ def watch_spawns(stop: threading.Event, spawns: list[dict]) -> None:
         seen = current
 
 
-def measure_api(stop: threading.Event, samples: dict[str, list[float]]) -> None:
-    headers = {"remote-user": "anonymous", "remote-role": "admin"}
+def check_api() -> None:
+    """Exit before the window starts if an endpoint does not answer."""
+    for endpoint in ENDPOINTS:
+        request = urllib.request.Request(API + endpoint, headers=API_HEADERS)
 
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                response.read()
+        except OSError as err:
+            sys.exit(f"{API}{endpoint}: {err}")
+
+
+def measure_api(stop: threading.Event, samples: dict[str, list[float]]) -> None:
     while True:
         for endpoint in ENDPOINTS:
-            request = urllib.request.Request(API + endpoint, headers=headers)
+            request = urllib.request.Request(API + endpoint, headers=API_HEADERS)
             start = time.perf_counter()
 
             try:
@@ -180,6 +192,7 @@ def main() -> None:
     parser.add_argument("--minutes", type=float, default=10)
     args = parser.parse_args()
     window = args.minutes * 60
+    check_api()
 
     stop = threading.Event()
     spawns: list[dict] = []
