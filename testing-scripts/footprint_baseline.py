@@ -1,14 +1,14 @@
 """Measure Frigate's process footprint from inside the container.
 
 Records, over a window (10 minutes by default):
-- every process with its RSS, PSS and average CPU over the window
+- every process with its RSS, anonymous RSS, PSS (as root) and average CPU
 - ffmpeg and ffprobe processes started during the window, by parent
 - API latency (p50/p95) of a few read endpoints on the internal port
 - Recordings and ReviewSegment rows written during the window
 
 Only stdlib, and nothing it reads is camera content. Run it in the container:
 
-    ssh <host> 'docker exec -i frigate python3 - --minutes 10' \
+    ssh <host> 'docker exec -i -u 0 frigate python3 - --minutes 10' \
         < testing-scripts/footprint_baseline.py > baseline.json
 
 A summary goes to stderr, the full result as JSON to stdout.
@@ -74,17 +74,28 @@ def ppid_of(pid: int) -> int | None:
     return int(stat[stat.rfind(")") + 2 :].split()[1])
 
 
-def memory_kb(pid: int) -> tuple[int, int]:
-    rss = pss = 0
-    rollup = read(f"/proc/{pid}/smaps_rollup") or ""
+def memory_kb(pid: int) -> tuple[int, int, int | None]:
+    """RSS, anonymous RSS and PSS of a process in kB.
 
-    for line in rollup.splitlines():
-        if line.startswith("Rss:"):
+    status is readable for every process; smaps_rollup (PSS) needs ptrace
+    access, which docker exec lacks unless run as root, so PSS may be None.
+    Anonymous RSS leaves out the shared frame buffers every process maps.
+    """
+    rss = anon = 0
+
+    for line in (read(f"/proc/{pid}/status") or "").splitlines():
+        if line.startswith("VmRSS:"):
             rss = int(line.split()[1])
-        elif line.startswith("Pss:"):
+        elif line.startswith("RssAnon:"):
+            anon = int(line.split()[1])
+
+    pss = None
+
+    for line in (read(f"/proc/{pid}/smaps_rollup") or "").splitlines():
+        if line.startswith("Pss:"):
             pss = int(line.split()[1])
 
-    return rss, pss
+    return rss, anon, pss
 
 
 def pids() -> set[int]:
@@ -226,18 +237,19 @@ def main() -> None:
         if before is None or after is None or pid == me:
             continue
 
-        rss, pss = memory_kb(pid)
+        rss, anon, pss = memory_kb(pid)
         processes.append(
             {
                 "pid": pid,
                 "name": proc_name(pid),
                 "rss_mb": round(rss / 1024, 1),
-                "pss_mb": round(pss / 1024, 1),
+                "anon_mb": round(anon / 1024, 1),
+                "pss_mb": round(pss / 1024, 1) if pss is not None else None,
                 "cpu_pct": round((after - before) / CLK_TCK / elapsed * 100, 2),
             }
         )
 
-    processes.sort(key=lambda p: p["pss_mb"], reverse=True)
+    processes.sort(key=lambda p: p["anon_mb"], reverse=True)
     spawn_counts = Counter(f"{s['name']} <- {s['parent']}" for s in spawns)
     api = {
         endpoint: {
@@ -251,7 +263,7 @@ def main() -> None:
         "started": started,
         "minutes": args.minutes,
         "process_count": len(processes),
-        "total_pss_mb": round(sum(p["pss_mb"] for p in processes), 1),
+        "total_anon_mb": round(sum(p["anon_mb"] for p in processes), 1),
         "total_cpu_pct": round(sum(p["cpu_pct"] for p in processes), 1),
         "processes": processes,
         "spawns": dict(spawn_counts),
@@ -261,13 +273,14 @@ def main() -> None:
 
     print(
         f"{result['process_count']} processes, "
-        f"PSS {result['total_pss_mb']} MB, CPU {result['total_cpu_pct']}%",
+        f"anon {result['total_anon_mb']} MB, CPU {result['total_cpu_pct']}%",
         file=sys.stderr,
     )
 
     for p in processes:
         print(
-            f"  {p['pss_mb']:8.1f} MB {p['cpu_pct']:6.1f}%  {p['name']}",
+            f"  anon {p['anon_mb']:7.1f} MB  rss {p['rss_mb']:7.1f} MB "
+            f"{p['cpu_pct']:6.1f}%  {p['name']}",
             file=sys.stderr,
         )
 
