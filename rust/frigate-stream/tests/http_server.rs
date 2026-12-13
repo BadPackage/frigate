@@ -44,6 +44,14 @@ async fn auth(headers: HeaderMap) -> Response {
             .into_response();
     }
 
+    // a role limited to cameras other than the one in /recordings
+    if get("authorization") == "Bearer restricted" {
+        if get("x-original-url").starts_with("/recordings/") {
+            return StatusCode::FORBIDDEN.into_response();
+        }
+        return ([("remote-user", "bob"), ("remote-role", "limited")], "").into_response();
+    }
+
     StatusCode::UNAUTHORIZED.into_response()
 }
 
@@ -162,6 +170,17 @@ async fn fixture(base_path: &str) -> Fixture {
     std::fs::write(media.join("clips/cam-1.jpg"), vec![7u8; 1000]).unwrap();
     std::fs::write(media.join("clips/page.html"), "<script>alert(1)</script>").unwrap();
     std::fs::write(media.join("recordings/2026-12-11/a.mp4"), vec![1u8; 10]).unwrap();
+    // links below the media folders lead outside them; a linked media folder
+    // (one on another disk) is fine
+    std::os::unix::fs::symlink(
+        web.join("index.html"),
+        media.join("recordings/2026-12-11/escape.mp4"),
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(&web, media.join("recordings/linked")).unwrap();
+    std::fs::create_dir_all(dir.join("elsewhere")).unwrap();
+    std::fs::write(dir.join("elsewhere/e.mp4"), vec![2u8; 4]).unwrap();
+    std::os::unix::fs::symlink(dir.join("elsewhere"), media.join("exports")).unwrap();
 
     let settings: Settings = serde_json::from_value(serde_json::json!({
         "internal": ["127.0.0.1:0"],
@@ -347,6 +366,39 @@ async fn media_files_ranges_and_listings() {
 }
 
 #[tokio::test]
+async fn links_below_the_media_folders_are_not_followed() {
+    let f = fixture("").await;
+
+    for path in [
+        "/recordings/2026-12-11/escape.mp4",
+        "/recordings/linked/index.html",
+        "/recordings/linked/",
+    ] {
+        assert_eq!(f.ext(path, &[GOOD]).await.status, 404, "{path}");
+    }
+
+    let listing = f.ext("/recordings/2026-12-11/", &[GOOD]).await.json();
+    let names: Vec<&str> = listing
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["a.mp4"]);
+    assert!(
+        !f.ext("/recordings/", &[GOOD])
+            .await
+            .text()
+            .contains("linked")
+    );
+
+    let exported = f.ext("/exports/e.mp4", &[GOOD]).await;
+    assert_eq!(exported.status, 200);
+    assert_eq!(exported.body, vec![2u8; 4]);
+    assert_eq!(f.ext("/exports/", &[GOOD]).await.json()[0]["name"], "e.mp4");
+}
+
+#[tokio::test]
 async fn the_web_ui_gets_its_base_path() {
     let f = fixture("/frigate").await;
 
@@ -386,6 +438,29 @@ async fn the_web_ui_gets_its_base_path() {
 
     let api = f.get(f.internal, "/frigate/api/config", &[]).await;
     assert_eq!(api.status, 401);
+}
+
+#[tokio::test]
+async fn the_base_path_is_stripped_before_the_auth_check() {
+    let f = fixture("/frigate").await;
+    let restricted = ("authorization", "Bearer restricted");
+
+    for path in [
+        "/frigate/recordings/2026-12-11/a.mp4",
+        "/frigate/recordings/2026-12-11/",
+        "/frigate//recordings/x/../2026-12-11/a.mp4?t=1",
+    ] {
+        assert_eq!(f.ext(path, &[restricted]).await.status, 403, "{path}");
+    }
+
+    let allowed = f.ext("/frigate/recordings/2026-12-11/a.mp4", &[GOOD]).await;
+    assert_eq!(allowed.status, 200);
+    assert_eq!(
+        f.ext("/frigate/clips/cam-1.jpg", &[restricted])
+            .await
+            .status,
+        200
+    );
 }
 
 #[tokio::test]

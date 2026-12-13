@@ -101,4 +101,10 @@ class DetectConfig(FrigateBaseModel):
             raise ValueError(
                 "detect -> both width and height must be specified together, or both omitted"
             )
+        # frames are I420, whose chroma planes need both sides even
+        for name, value in (("width", self.width), ("height", self.height)):
+            if value is not None and (value <= 0 or value % 2 != 0):
+                raise ValueError(
+                    f"detect -> {name} must be a positive even number, got {value}"
+                )
         return self

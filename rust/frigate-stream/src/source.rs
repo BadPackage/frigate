@@ -30,6 +30,29 @@ use crate::{debug, info, warning};
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 const READ_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// Reconnects a source whose video stalls while its audio keeps flowing.
+struct VideoWatch {
+    last: Instant,
+}
+
+impl VideoWatch {
+    fn new() -> Self {
+        Self {
+            last: Instant::now(),
+        }
+    }
+
+    fn saw(&mut self, kind: Kind, has_video: bool, limit: Duration) -> Result<(), String> {
+        if kind == Kind::Video {
+            self.last = Instant::now();
+        } else if has_video && self.last.elapsed() > limit {
+            return Err(format!("no video in {} seconds", limit.as_secs()));
+        }
+
+        Ok(())
+    }
+}
+
 #[derive(Debug, PartialEq)]
 pub enum Source {
     Rtsp {
@@ -366,6 +389,7 @@ async fn read_rtsp(
     let mut audio_dropped = false;
     let mut video_pts: Option<PtsSanitizer> = None;
     let mut audio_pts: Option<PtsSanitizer> = None;
+    let mut video_watch = VideoWatch::new();
 
     loop {
         let item = match tokio::time::timeout(timeout, demuxed.next()).await {
@@ -482,16 +506,17 @@ async fn read_rtsp(
         }
 
         let tracks = tracks.clone().expect("set above");
+        video_watch.saw(kind, tracks.video.is_some(), timeout)?;
 
         if kind == Kind::Audio && audio_dropped {
             continue;
         }
 
         let sanitizer = match kind {
-            Kind::Video => video_pts.get_or_insert_with(|| PtsSanitizer::new(clock_rate)),
+            Kind::Video => video_pts.get_or_insert_with(|| PtsSanitizer::reordering(clock_rate)),
             Kind::Audio => audio_pts.get_or_insert_with(|| PtsSanitizer::new(clock_rate)),
         };
-        let pts = sanitizer.sanitize(raw_pts, Instant::now());
+        let (pts, cts) = sanitizer.sanitize_reordered(raw_pts, Instant::now());
 
         if kind == Kind::Audio && conversion.is_some() {
             let Some(conversion) = &mut conversion else {
@@ -511,6 +536,7 @@ async fn read_rtsp(
                     tracks: tracks.clone(),
                     kind,
                     pts,
+                    cts: 0,
                     key: true,
                     data: packet.into(),
                     wall,
@@ -524,6 +550,7 @@ async fn read_rtsp(
             tracks,
             kind,
             pts,
+            cts,
             key,
             data: data.into(),
             wall: unix_now(),
@@ -805,6 +832,7 @@ async fn read_child(stream: &Arc<Stream>, mut args: Vec<String>) -> Result<(), S
 
     let shown = masked(&args.join(" "));
     let mut timeout = CONNECT_TIMEOUT;
+    let mut video_watch = VideoWatch::new();
     let result = loop {
         tokio::select! {
             status = child.wait() => {
@@ -827,7 +855,12 @@ async fn read_child(stream: &Arc<Stream>, mut args: Vec<String>) -> Result<(), S
                         timeout = READ_TIMEOUT;
                     }
                 }
-                Ok(Some(Publish::Frame(frame))) => stream.publish(frame),
+                Ok(Some(Publish::Frame(frame))) => {
+                    if let Err(e) = video_watch.saw(frame.kind, frame.tracks.video.is_some(), timeout) {
+                        break Err(e);
+                    }
+                    stream.publish(frame);
+                }
             }
         }
     };
@@ -839,6 +872,19 @@ async fn read_child(stream: &Arc<Stream>, mut args: Vec<String>) -> Result<(), S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn audio_alone_does_not_keep_a_video_stream_up() {
+        let limit = Duration::from_millis(20);
+        let mut watch = VideoWatch::new();
+        assert!(watch.saw(Kind::Audio, true, limit).is_ok());
+
+        std::thread::sleep(limit * 2);
+        assert!(watch.saw(Kind::Audio, false, limit).is_ok());
+        assert!(watch.saw(Kind::Audio, true, limit).is_err());
+        assert!(watch.saw(Kind::Video, true, limit).is_ok());
+        assert!(watch.saw(Kind::Audio, true, limit).is_ok());
+    }
 
     #[test]
     fn rtsp_sources_are_read_natively() {

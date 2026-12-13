@@ -329,10 +329,15 @@ impl WebRtc {
         let (candidates_tx, candidates_rx) = mpsc::channel(32);
         let server = self.clone();
 
+        let negotiated = [
+            video.and(tracks.video.as_ref()).map(|t| t.codec),
+            audio.and(tracks.audio.as_ref()).map(|t| t.codec),
+        ];
         let mut peer = Peer {
             rtc,
             video,
             audio,
+            negotiated,
             stream: stream.clone(),
             sub,
             socket: self.socket.clone(),
@@ -399,7 +404,14 @@ impl WebRtc {
             .await
             .map_err(|e| e.to_string())?;
 
-        while let Some(Ok(message)) = socket.recv().await {
+        loop {
+            let message = tokio::select! {
+                message = socket.recv() => message,
+                _ = candidates.closed() => break,
+            };
+            let Some(Ok(message)) = message else {
+                break;
+            };
             let Message::Text(text) = message else {
                 continue;
             };
@@ -431,6 +443,8 @@ struct Peer {
     rtc: Rtc,
     video: Option<(Mid, Pt)>,
     audio: Option<(Mid, Pt, RtcCodec)>,
+    /// Source codecs the answer was made for: [video, audio]
+    negotiated: [Option<Codec>; 2],
     stream: Arc<Stream>,
     sub: Subscription,
     socket: Arc<UdpSocket>,
@@ -577,6 +591,17 @@ impl Peer {
 
     fn write(&mut self, frame: &Frame) -> Result<(), String> {
         let track = frame.track();
+        let negotiated = self.negotiated[usize::from(frame.kind == Kind::Audio)];
+
+        if let Some(codec) = negotiated
+            && codec != track.codec
+        {
+            return Err(format!(
+                "the source changed codec from {} to {}",
+                codec.name(),
+                track.codec.name()
+            ));
+        }
 
         if frame.kind == Kind::Video {
             if self.need_key && !frame.key {

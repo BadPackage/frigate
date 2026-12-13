@@ -350,14 +350,44 @@ pub fn progressive_mdat_size_offset() -> u64 {
     (progressive_header().len() - 16) as u64 + 8
 }
 
-/// Durations of the samples, the last one repeating the one before it.
-fn durations(samples: &[SampleInfo]) -> Vec<u32> {
-    let mut out: Vec<u32> = samples
+/// Durations between decode times, the last one repeating the one before it.
+fn durations(times: &[i64]) -> Vec<u32> {
+    let mut out: Vec<u32> = times
         .windows(2)
-        .map(|w| (w[1].time - w[0].time).clamp(0, u32::MAX as i64) as u32)
+        .map(|w| (w[1] - w[0]).clamp(0, u32::MAX as i64) as u32)
         .collect();
     out.push(out.last().copied().unwrap_or(0));
     out
+}
+
+/// Decode times of samples whose `time` is their presentation, and the
+/// composition offsets when B-frames present out of decode order.
+fn timing(samples: &[SampleInfo]) -> (Vec<i64>, Option<Vec<i32>>) {
+    let times: Vec<i64> = samples.iter().map(|s| s.time).collect();
+
+    if times.windows(2).all(|w| w[1] > w[0]) {
+        return (times, None);
+    }
+
+    let mut sorted = times.clone();
+    sorted.sort_unstable();
+    let base = sorted[0];
+    let mut decode: Vec<i64> = Vec::with_capacity(sorted.len());
+
+    for time in sorted {
+        let time = match decode.last() {
+            Some(&last) if time - base <= last => last + 1,
+            _ => time - base,
+        };
+        decode.push(time);
+    }
+
+    let offsets = times
+        .iter()
+        .zip(&decode)
+        .map(|(p, d)| (p - d).clamp(i32::MIN as i64, i32::MAX as i64) as i32)
+        .collect();
+    (decode, Some(offsets))
 }
 
 /// The moov of a progressive MP4 whose samples were written at their
@@ -368,10 +398,18 @@ pub fn moov(tracks: &[(&Track, &[u8], u32, &[SampleInfo])]) -> Vec<u8> {
         .iter()
         .map(|(t, _, scale, samples)| (*t, *scale, *samples))
         .collect();
+    let timings: Vec<(Vec<u32>, Option<Vec<i32>>)> = tracks
+        .iter()
+        .map(|(_, _, samples)| {
+            let (decode, offsets) = timing(samples);
+            (durations(&decode), offsets)
+        })
+        .collect();
     let movie_duration = tracks
         .iter()
-        .map(|(_, scale, samples)| {
-            let total: u64 = durations(samples).iter().map(|d| *d as u64).sum();
+        .zip(&timings)
+        .map(|((_, scale, _), (durations, _))| {
+            let total: u64 = durations.iter().map(|d| *d as u64).sum();
             total * 1000 / (*scale).max(1) as u64
         })
         .max()
@@ -381,8 +419,9 @@ pub fn moov(tracks: &[(&Track, &[u8], u32, &[SampleInfo])]) -> Vec<u8> {
     write_box(&mut out, b"moov", |out| {
         write_mvhd(out, movie_duration, tracks.len() as u32 + 1);
 
-        for (i, ((track, scale, samples), entry)) in tracks.iter().zip(&entries).enumerate() {
-            let durations = durations(samples);
+        for (i, (((track, scale, samples), entry), (durations, offsets))) in
+            tracks.iter().zip(&entries).zip(&timings).enumerate()
+        {
             let duration: u64 = durations.iter().map(|d| *d as u64).sum();
             write_box(out, b"trak", |out| {
                 write_tkhd(
@@ -400,7 +439,11 @@ pub fn moov(tracks: &[(&Track, &[u8], u32, &[SampleInfo])]) -> Vec<u8> {
                                 u32be(out, 1);
                                 out.extend_from_slice(entry);
                             });
-                            write_stts(out, &durations);
+                            write_stts(out, durations);
+
+                            if let Some(offsets) = offsets {
+                                write_ctts(out, offsets);
+                            }
 
                             if track.codec.is_video() {
                                 write_full_box(out, b"stss", 0, 0, |out| {
@@ -446,6 +489,27 @@ pub fn moov(tracks: &[(&Track, &[u8], u32, &[SampleInfo])]) -> Vec<u8> {
         }
     });
     out
+}
+
+/// Version 1: B-frames before their anchor get negative offsets.
+fn write_ctts(out: &mut Vec<u8>, offsets: &[i32]) {
+    let mut runs: Vec<(u32, i32)> = Vec::new();
+
+    for o in offsets {
+        match runs.last_mut() {
+            Some((count, offset)) if offset == o => *count += 1,
+            _ => runs.push((1, *o)),
+        }
+    }
+
+    write_full_box(out, b"ctts", 1, 0, |out| {
+        u32be(out, runs.len() as u32);
+
+        for (count, offset) in runs {
+            u32be(out, count);
+            out.extend_from_slice(&offset.to_be_bytes());
+        }
+    });
 }
 
 fn write_stts(out: &mut Vec<u8>, durations: &[u32]) {
@@ -510,9 +574,41 @@ mod tests {
             })
             .collect();
 
-        assert_eq!(durations(&samples), vec![3000, 3000, 3000, 4000, 4000]);
+        let (decode, offsets) = timing(&samples);
+        assert!(offsets.is_none());
+        assert_eq!(durations(&decode), vec![3000, 3000, 3000, 4000, 4000]);
         let mut out = Vec::new();
-        write_stts(&mut out, &durations(&samples));
+        write_stts(&mut out, &durations(&decode));
         assert_eq!(u32::from_be_bytes(out[12..16].try_into().unwrap()), 2);
+    }
+
+    #[test]
+    fn b_frames_get_decode_times_and_composition_offsets() {
+        // presentation times in decode order: I P B B P B B
+        let presented = [0, 9000, 3000, 6000, 18000, 12000, 15000];
+        let samples: Vec<SampleInfo> = presented
+            .iter()
+            .map(|t| SampleInfo {
+                offset: 0,
+                size: 1,
+                time: *t,
+                key: *t == 0,
+            })
+            .collect();
+
+        let (decode, offsets) = timing(&samples);
+        let offsets = offsets.unwrap();
+        assert_eq!(decode, vec![0, 3000, 6000, 9000, 12000, 15000, 18000]);
+        assert_eq!(durations(&decode), vec![3000; 7]);
+
+        for i in 0..presented.len() {
+            assert_eq!(decode[i] + offsets[i] as i64, presented[i]);
+        }
+
+        let mut out = Vec::new();
+        write_ctts(&mut out, &offsets);
+        assert_eq!(&out[4..9], b"ctts\x01");
+        assert_eq!(u32::from_be_bytes(out[12..16].try_into().unwrap()), 5);
+        assert_eq!(i32::from_be_bytes(out[28..32].try_into().unwrap()), 6000);
     }
 }

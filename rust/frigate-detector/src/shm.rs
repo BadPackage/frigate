@@ -48,8 +48,7 @@ impl Frames {
         if stale {
             let file = File::open(&path)
                 .map_err(|e| format!("can't open the frame segment {}: {e}", path.display()))?;
-            // SAFETY: the stream server writes a slot again only after it went
-            // round all the camera's slots, long after its frame was tracked
+            // SAFETY: a slot isn't rewritten until the tracker answers it
             let map = unsafe { Mmap::map(&file) }
                 .map_err(|e| format!("can't map {}: {e}", path.display()))?;
             self.maps.insert(camera.to_string(), (inode, map));

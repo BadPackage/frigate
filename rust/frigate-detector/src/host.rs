@@ -333,7 +333,7 @@ enum Message {
 }
 
 /// Reads the frames the stream server announces for a camera: a u32 slot
-/// and an f64 time, little endian, answered with a byte once taken.
+/// and an f64 time, little endian, answered with a byte once tracked.
 struct FrameSocket {
     path: PathBuf,
     stream: Option<UnixStream>,
@@ -395,12 +395,15 @@ impl FrameSocket {
         let slot = u32::from_le_bytes(self.buffer[..4].try_into().expect("4 bytes"));
         let time = f64::from_le_bytes(self.buffer[4..12].try_into().expect("8 bytes"));
         self.buffer.drain(..12);
+        Some((slot, time))
+    }
 
-        if stream.write_all(&[1]).is_err() {
+    fn done(&mut self) {
+        if let Some(stream) = self.stream.as_mut()
+            && stream.write_all(&[1]).is_err()
+        {
             self.stream = None;
         }
-
-        Some((slot, time))
     }
 
     /// Drop the frames announced so far, answering each.
@@ -571,6 +574,7 @@ impl Worker {
             if self.enabled {
                 if let Some((slot, frame_time)) = self.socket.next() {
                     self.track(slot, frame_time);
+                    self.socket.done();
                 }
             } else {
                 match rx.recv_timeout(POLL_INTERVAL) {
@@ -798,6 +802,7 @@ mod tests {
         while frames.len() < 2 {
             if let Some(frame) = socket.next() {
                 frames.push(frame);
+                socket.done();
             }
         }
 

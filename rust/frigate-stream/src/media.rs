@@ -157,6 +157,9 @@ pub struct Frame {
     pub kind: Kind,
     /// Presentation time in the track's clock rate since the session started.
     pub pts: i64,
+    /// Presentation minus `pts`: negative for a B-frame, whose `pts` was
+    /// moved after the frames decoded before it, else 0.
+    pub cts: i64,
     /// A video frame decoding can start at. Always true for audio.
     pub key: bool,
     pub data: Bytes,

@@ -9,6 +9,7 @@
 pub mod auth;
 pub mod body;
 pub mod cache;
+pub mod conn;
 pub mod files;
 pub mod path;
 pub mod tls;
@@ -262,6 +263,11 @@ impl Server {
                     // it is always behind the auth check
                     ctx.ingress_path = base.clone();
                     ctx.server_port = self.settings.external_port;
+                    // /auth must see the path served, as with nginx's self proxy
+                    ctx.request_uri = match request.uri().query() {
+                        Some(query) => format!("{}?{query}", path::encode(rest)),
+                        None => path::encode(rest),
+                    };
                     let rest = rest.to_string();
                     self.route(request, &ctx, &rest, conn).await
                 } else {
@@ -775,9 +781,17 @@ async fn serve_connection<I>(server: Arc<Server>, io: I, conn: Conn)
 where
     I: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
 {
+    let activity = conn::Activity::new();
+    let io = conn::Watched::new(io, activity.clone());
+    let watched = activity.clone();
     let service = hyper::service::service_fn(move |request| {
         let server = server.clone();
-        async move { Ok::<_, Infallible>(server.handle(request, conn).await) }
+        let busy = watched.request();
+        async move {
+            let response = server.handle(request, conn).await;
+            drop(busy);
+            Ok::<_, Infallible>(response)
+        }
     });
     let mut builder = hyper_util::server::conn::auto::Builder::new(TokioExecutor::new());
     builder
@@ -786,11 +800,18 @@ where
         .header_read_timeout(Duration::from_secs(60));
     builder.http2().timer(TokioTimer::new());
 
-    if let Err(e) = builder
-        .serve_connection_with_upgrades(TokioIo::new(io), service)
-        .await
-    {
-        crate::debug!("HTTP connection from {}: {e}", conn.remote);
+    let connection = builder.serve_connection_with_upgrades(TokioIo::new(io), service);
+
+    // an upgrade resolves `connection`, so WebSockets are never idled out
+    tokio::select! {
+        result = connection => {
+            if let Err(e) = result {
+                crate::debug!("HTTP connection from {}: {e}", conn.remote);
+            }
+        }
+        _ = activity.idle(conn::IDLE_TIMEOUT) => {
+            crate::debug!("Closed the idle HTTP connection from {}", conn.remote);
+        }
     }
 }
 
@@ -799,8 +820,12 @@ async fn accept_loop(
     listener: TcpListener,
     port: u16,
     tls: Option<tokio_rustls::TlsAcceptor>,
+    slots: Arc<tokio::sync::Semaphore>,
 ) {
     loop {
+        let Ok(slot) = slots.clone().acquire_owned().await else {
+            return;
+        };
         let (stream, remote) = match listener.accept().await {
             Ok(accepted) => accepted,
             Err(e) => {
@@ -815,6 +840,7 @@ async fn accept_loop(
         let tls = tls.clone();
 
         tokio::spawn(async move {
+            let _slot = slot;
             let conn = Conn {
                 remote,
                 port,
@@ -872,6 +898,7 @@ pub async fn start(settings: Settings) -> Result<Bound, String> {
         external: Vec::new(),
     };
     let server = Arc::new(Server::new(settings.clone()));
+    let slots = Arc::new(tokio::sync::Semaphore::new(conn::MAX_CONNECTIONS));
 
     for (listener, port, tls) in listeners {
         let local = listener.local_addr().map_err(|e| e.to_string())?;
@@ -880,7 +907,13 @@ pub async fn start(settings: Settings) -> Result<Bound, String> {
         } else {
             bound.external.push(local);
         }
-        tokio::spawn(accept_loop(server.clone(), listener, port, tls));
+        tokio::spawn(accept_loop(
+            server.clone(),
+            listener,
+            port,
+            tls,
+            slots.clone(),
+        ));
     }
 
     crate::info!(

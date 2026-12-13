@@ -49,7 +49,21 @@ impl Movie {
     pub fn open(path: &Path) -> io::Result<Self> {
         let mut file = File::open(path)?;
         let moov = find_moov(&mut file)?;
-        Self::parse(&moov)
+        let movie = Self::parse(&moov)?;
+        let len = file.metadata()?.len();
+        let inside = |track: &Option<Track>| {
+            track.iter().flat_map(|t| &t.samples).all(|s| {
+                s.offset
+                    .checked_add(u64::from(s.size))
+                    .is_some_and(|end| end <= len)
+            })
+        };
+
+        if !inside(&movie.video) || !inside(&movie.audio) {
+            return Err(bad("samples past the end of the file"));
+        }
+
+        Ok(movie)
     }
 
     pub fn parse(moov: &[u8]) -> io::Result<Self> {
@@ -77,6 +91,9 @@ impl Movie {
     }
 }
 
+/// Over a day of video at 30 fps.
+const MAX_SAMPLES: usize = 4 << 20;
+
 fn bad(what: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, what.to_string())
 }
@@ -100,7 +117,7 @@ fn find_moov(file: &mut File) -> io::Result<Vec<u8>> {
             size = len - pos;
         }
 
-        if size < header_len || pos + size > len {
+        if size < header_len || size > len - pos {
             break;
         }
 
@@ -227,7 +244,12 @@ fn parse_samples(stbl: &[u8]) -> io::Result<Vec<Sample>> {
     let stsz = child(stbl, b"stsz").ok_or_else(|| bad("no stsz"))?;
     let uniform = be32(stsz, 4)?;
     let count = be32(stsz, 8)? as usize;
-    let mut samples: Vec<Sample> = Vec::with_capacity(count.min(1 << 20));
+
+    if count > MAX_SAMPLES {
+        return Err(bad("too many samples"));
+    }
+
+    let mut samples: Vec<Sample> = Vec::with_capacity(count);
 
     for i in 0..count {
         let size = if uniform != 0 {
@@ -263,6 +285,10 @@ fn parse_samples(stbl: &[u8]) -> io::Result<Vec<Sample>> {
         }
     }
 
+    if i != samples.len() {
+        return Err(bad("stts doesn't cover every sample"));
+    }
+
     // composition offsets; version 0 offsets are signed in practice too
     if let Some(ctts) = child(stbl, b"ctts") {
         let (entries, data) = table(ctts, 8)?;
@@ -277,6 +303,10 @@ fn parse_samples(stbl: &[u8]) -> io::Result<Vec<Sample>> {
                 s.cts = offset;
                 i += 1;
             }
+        }
+
+        if i != samples.len() {
+            return Err(bad("ctts doesn't cover every sample"));
         }
     }
 
@@ -334,8 +364,8 @@ fn parse_samples(stbl: &[u8]) -> io::Result<Vec<Sample>> {
         }
     }
 
-    if i < samples.len() {
-        samples.truncate(i);
+    if i != samples.len() {
+        return Err(bad("stsc doesn't place every sample"));
     }
 
     Ok(samples)
@@ -497,6 +527,92 @@ fn aac_object_type(esds: &[u8]) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_box_size_that_wraps_ends_the_search() {
+        // a free box, then one whose 64 bit size wraps back to the start
+        let mut data = vec![0, 0, 0, 8, b'f', b'r', b'e', b'e'];
+        data.extend_from_slice(&[0, 0, 0, 1, b'j', b'u', b'n', b'k']);
+        data.extend_from_slice(&(u64::MAX - 7).to_be_bytes());
+        data.resize(64, 0);
+        let path = std::env::temp_dir().join(format!("frigate-movie-{}", std::process::id()));
+        std::fs::write(&path, &data).unwrap();
+
+        let result = find_moov(&mut File::open(&path).unwrap());
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(result.unwrap_err().to_string(), "no moov");
+    }
+
+    fn stbl(boxes: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
+        let mut out = Vec::new();
+
+        for (kind, body) in boxes {
+            out.extend_from_slice(&((body.len() + 8) as u32).to_be_bytes());
+            out.extend_from_slice(*kind);
+            out.extend_from_slice(body);
+        }
+
+        out
+    }
+
+    fn table(entries: &[&[u32]]) -> Vec<u8> {
+        let mut out = vec![0u8; 4];
+        out.extend_from_slice(&(entries.len() as u32).to_be_bytes());
+
+        for entry in entries {
+            entry
+                .iter()
+                .for_each(|v| out.extend_from_slice(&v.to_be_bytes()));
+        }
+
+        out
+    }
+
+    #[test]
+    fn tables_must_cover_every_sample() {
+        // three samples of 10 bytes in one chunk
+        let mut stsz = vec![0u8; 4];
+        stsz.extend_from_slice(&10u32.to_be_bytes());
+        stsz.extend_from_slice(&3u32.to_be_bytes());
+        let whole = |stts: &[&[u32]], stsc: &[&[u32]]| {
+            stbl(&[
+                (b"stsz", stsz.clone()),
+                (b"stts", table(stts)),
+                (b"stco", table(&[&[100]])),
+                (b"stsc", table(stsc)),
+            ])
+        };
+
+        let samples = parse_samples(&whole(&[&[3, 3000]], &[&[1, 3, 1]])).unwrap();
+        assert_eq!(samples.len(), 3);
+        assert_eq!(samples[2].dts, 6000);
+        assert_eq!(samples[2].offset, 120);
+
+        let short_stts = parse_samples(&whole(&[&[2, 3000]], &[&[1, 3, 1]]));
+        assert_eq!(
+            short_stts.unwrap_err().to_string(),
+            "stts doesn't cover every sample"
+        );
+
+        let short_stsc = parse_samples(&whole(&[&[3, 3000]], &[&[1, 2, 1]]));
+        assert_eq!(
+            short_stsc.unwrap_err().to_string(),
+            "stsc doesn't place every sample"
+        );
+    }
+
+    #[test]
+    fn a_huge_uniform_sample_count_is_refused() {
+        let mut stsz = vec![0u8; 4];
+        stsz.extend_from_slice(&1u32.to_be_bytes());
+        stsz.extend_from_slice(&u32::MAX.to_be_bytes());
+        let mut stbl = ((stsz.len() + 8) as u32).to_be_bytes().to_vec();
+        stbl.extend_from_slice(b"stsz");
+        stbl.extend_from_slice(&stsz);
+
+        let error = parse_samples(&stbl).unwrap_err();
+        assert_eq!(error.to_string(), "too many samples");
+    }
 
     #[test]
     fn hevc_codec_strings_follow_annex_e() {
