@@ -8,11 +8,18 @@ import {
 } from "@/types/live";
 import { FrigateConfig } from "@/types/frigateConfig";
 import { webRTCIceServers } from "@/utils/webrtcUtil";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import useSWR from "swr";
 
 // A stall first reconnects in place: the parent's fallback is a lower stream
-// or jsmpeg, which stays for the rest of the visit. Only stalls that keep
+// or jsmpeg, which can add latency. Only stalls that keep
 // coming back are reported.
 const STALL_RECONNECTS = 2;
 const STALL_RECONNECT_WINDOW_MS = 60000;
@@ -90,8 +97,6 @@ export default function WebRtcPlayer({
 
   // camera states
 
-  const pcRef = useRef<RTCPeerConnection | undefined>(undefined);
-  const wsRef = useRef<WebSocket | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   // Separate sendonly-audio connection for two-way talk: the stream server only wires the
   // backchannel from a connection's initial offer.
@@ -233,15 +238,7 @@ export default function WebRtcPlayer({
         return;
       }
 
-      pc.addEventListener("connectionstatechange", () => {
-        if (pc?.connectionState === "failed" && !cancelled) {
-          onStalledRef.current();
-        }
-      });
-
-      pcRef.current = pc;
       ws = new WebSocket(wsURL);
-      wsRef.current = ws;
       startSignaling(pc, ws);
       setPeer(pc);
     });
@@ -250,25 +247,26 @@ export default function WebRtcPlayer({
       cancelled = true;
       ws?.close();
       pc?.close();
-      if (wsRef.current === ws) {
-        wsRef.current = null;
-      }
-      if (pcRef.current === pc) {
-        pcRef.current = undefined;
-      }
+      setPeer(undefined);
     };
   }, [
     camera,
     wsURL,
     startSignaling,
     PeerConnection,
-    pcRef,
     videoRef,
     playbackEnabled,
     connection,
   ]);
 
-  const onStalled = useCallback(() => {
+  const onStalled = useEffectEvent((firstFrame = false) => {
+    // A replacement peer can time out while the network is still down.
+    // Only a cold start should skip the remaining reconnect attempts.
+    if (firstFrame && reconnectsRef.current.length === 0) {
+      handleError("stalled", "WebRTC connection timed out.");
+      return;
+    }
+
     const now = Date.now();
     reconnectsRef.current = reconnectsRef.current.filter(
       (at) => now - at < STALL_RECONNECT_WINDOW_MS,
@@ -284,46 +282,66 @@ export default function WebRtcPlayer({
       "stalled",
       "Media playback has stalled after 3 seconds due to insufficient buffering or a network interruption.",
     );
-  }, [handleError]);
+  });
 
-  const onStalledRef = useRef(onStalled);
-  useEffect(() => {
-    onStalledRef.current = onStalled;
-  }, [onStalled]);
-
-  const handleErrorRef = useRef(handleError);
-  useEffect(() => {
-    handleErrorRef.current = handleError;
-  }, [handleError]);
-
-  // Watchdog, started over with each connection while playback is on. A
-  // connection that never shows a frame fails over to the parent's
-  // fallback, as WebRTC that can't connect here won't on a retry; one whose
-  // frames stop is a stall. Time the page is hidden doesn't count, nor
-  // time paused after frames came.
+  // Scope both failure signals to the same peer. A late stats response
+  // must not spend another retry after a connection state change.
   useEffect(() => {
     if (!playbackEnabled) {
+      reconnectsRef.current = [];
       return;
     }
+    if (!peer) return;
 
+    let done = false;
     let lastDecoded = 0;
     let lastChange = Date.now();
+    let disconnectedAt: number | undefined;
+
+    const reconnect = (firstFrame = false) => {
+      if (done) return;
+      done = true;
+      onStalled(firstFrame);
+    };
+
+    const checkConnection = () => {
+      if (peer.connectionState === "failed") {
+        reconnect();
+      }
+      disconnectedAt =
+        peer.connectionState === "disconnected" ? Date.now() : undefined;
+    };
+    peer.addEventListener("connectionstatechange", checkConnection);
+    checkConnection();
 
     const interval = setInterval(async () => {
-      const pc = pcRef.current;
+      if (done) return;
       const video = videoRef.current;
+      if (!video || document.visibilityState !== "visible") {
+        lastChange = Date.now();
+        if (disconnectedAt !== undefined) disconnectedAt = lastChange;
+        return;
+      }
+
+      // Some browsers pause the video or omit framesDecoded when ICE
+      // disconnects. Give ICE a chance to recover independently of stats.
       if (
-        !video ||
-        document.visibilityState !== "visible" ||
-        (lastDecoded > 0 && video.paused)
+        disconnectedAt !== undefined &&
+        Date.now() - disconnectedAt >= STALL_MS
       ) {
+        reconnect();
+        return;
+      }
+      if (lastDecoded > 0 && video.paused) {
         lastChange = Date.now();
         return;
       }
 
+      const report = await peer.getStats().catch(() => undefined);
+      if (done) return;
+
       let decoded = 0;
       let counted = true;
-      const report = await pc?.getStats().catch(() => undefined);
       report?.forEach((stat) => {
         if (stat.type === "inbound-rtp" && stat.kind === "video") {
           counted = stat.framesDecoded !== undefined;
@@ -331,24 +349,24 @@ export default function WebRtcPlayer({
         }
       });
 
-      // a browser that doesn't count decoded frames can't be watched
       if (!counted || decoded !== lastDecoded) {
         lastDecoded = decoded;
         lastChange = Date.now();
         return;
       }
 
-      if (lastDecoded === 0 && Date.now() - lastChange > FIRST_FRAME_MS) {
-        clearInterval(interval);
-        handleErrorRef.current("stalled", "WebRTC connection timed out.");
-      } else if (lastDecoded > 0 && Date.now() - lastChange > STALL_MS) {
-        lastChange = Date.now();
-        onStalledRef.current();
+      const timeout = lastDecoded > 0 ? STALL_MS : FIRST_FRAME_MS;
+      if (Date.now() - lastChange >= timeout) {
+        reconnect(lastDecoded === 0);
       }
     }, 1000);
 
-    return () => clearInterval(interval);
-  }, [playbackEnabled, connection]);
+    return () => {
+      done = true;
+      peer.removeEventListener("connectionstatechange", checkConnection);
+      clearInterval(interval);
+    };
+  }, [playbackEnabled, peer]);
 
   // Backchannel connection, alive only while the mic is on.
   useEffect(() => {

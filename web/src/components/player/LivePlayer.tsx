@@ -2,7 +2,14 @@ import WebRtcPlayer from "./WebRTCPlayer";
 import { CameraConfig } from "@/types/frigateConfig";
 import AutoUpdatingCameraImage from "../camera/AutoUpdatingCameraImage";
 import ActivityIndicator from "../indicators/activity-indicator";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useResizeObserver } from "@/hooks/resize-observer";
 import MSEPlayer from "./MsePlayer";
 import JSMpegPlayer from "./JSMpegPlayer";
@@ -284,6 +291,24 @@ export default function LivePlayer({
     setSwitchFrame(undefined);
   }, []);
 
+  // Give a previously working WebRTC stream one more chance after a
+  // longer outage. A failed cold start must not loop through the fallback.
+  const retryStream = useRef<string | undefined>(undefined);
+  const resetLiveMode = useEffectEvent(() => onResetLiveMode?.());
+  useEffect(() => {
+    if (preferredLiveMode !== "jsmpeg" || retryStream.current !== streamName) {
+      retryStream.current = undefined;
+      return;
+    }
+    if (!autoLive || offline || !windowVisible) return;
+
+    const timer = setTimeout(() => {
+      retryStream.current = undefined;
+      resetLiveMode();
+    }, 60000);
+    return () => clearTimeout(timer);
+  }, [autoLive, offline, preferredLiveMode, streamName, windowVisible]);
+
   // enabled states
 
   const [isReEnabling, setIsReEnabling] = useState(false);
@@ -335,7 +360,10 @@ export default function LivePlayer({
         iOSCompatFullScreen={iOSCompatFullScreen}
         onPlaying={playerIsPlaying}
         pip={pip}
-        onError={onError}
+        onError={(error) => {
+          if (liveReady) retryStream.current = streamName;
+          onError?.(error);
+        }}
         onHealthSample={onHealthSample}
         onMicrophoneError={onMicrophoneError}
       />
