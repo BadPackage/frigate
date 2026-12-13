@@ -31,6 +31,9 @@ use crate::{debug, info};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 
+/// A live viewer taking no data for this long is dropped.
+const SEND_TIMEOUT: Duration = Duration::from_secs(10);
+
 #[derive(Clone)]
 pub struct Api {
     pub hub: Arc<Hub>,
@@ -278,10 +281,12 @@ async fn serve_mse(stream: Arc<Stream>, mut socket: WebSocket, codecs: &str) -> 
 
                 match muxer.push(&frame) {
                     Push::Skip => {}
-                    Push::Fragment(data) => socket
-                        .send(Message::Binary(data.into()))
-                        .await
-                        .map_err(|e| e.to_string())?,
+                    Push::Fragment(data) => {
+                        tokio::time::timeout(SEND_TIMEOUT, socket.send(Message::Binary(data.into())))
+                            .await
+                            .map_err(|_| "the viewer stopped taking data".to_string())?
+                            .map_err(|e| e.to_string())?
+                    }
                     Push::Restart => {
                         let _ = socket.send(Message::Close(None)).await;
                         return Ok(());
@@ -325,7 +330,8 @@ async fn stream_mp4(State(api): State<Api>, Query(query): Query<Src>) -> Respons
             match muxer.push(&frame) {
                 Push::Skip => {}
                 Push::Fragment(data) => {
-                    if tx.send(Ok(data.into())).await.is_err() {
+                    let sent = tokio::time::timeout(SEND_TIMEOUT, tx.send(Ok(data.into()))).await;
+                    if !matches!(sent, Ok(Ok(()))) {
                         return;
                     }
                 }

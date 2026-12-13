@@ -46,6 +46,31 @@ struct TrackState {
     last_time: Option<i64>,
     last_duration: u32,
     samples: u64,
+    /// With B-frames, each frame gets the time between two anchors shared
+    /// over the frames decoded after the later one: (before, last, frames).
+    anchors: Option<(Option<i64>, i64, u32)>,
+    reordered: bool,
+}
+
+impl TrackState {
+    fn reordered_duration(&mut self, time: i64, cts: i64) -> u32 {
+        if cts == 0 {
+            if let Some((Some(before), last, frames)) = self.anchors
+                && frames > 0
+                && last > before
+            {
+                self.last_duration = ((last - before) / i64::from(frames)).max(1) as u32;
+            }
+
+            self.anchors = Some((self.anchors.map(|(_, last, _)| last), time, 0));
+        }
+
+        if let Some((_, _, frames)) = &mut self.anchors {
+            *frames += 1;
+        }
+
+        self.last_duration
+    }
 }
 
 pub struct Fmp4 {
@@ -99,6 +124,8 @@ impl Fmp4 {
                     1024
                 },
                 samples: 0,
+                anchors: None,
+                reordered: false,
             })
             .collect();
         let has_video = chosen.iter().any(|t| t.codec.is_video());
@@ -142,9 +169,14 @@ impl Fmp4 {
         }
 
         let time = state.timeline.map(frame);
-        let duration = match state.last_time {
-            Some(last) if time > last => (time - last) as u32,
-            _ => state.last_duration,
+        state.reordered |= frame.cts != 0;
+        let duration = if state.reordered {
+            state.reordered_duration(time, frame.cts)
+        } else {
+            match state.last_time {
+                Some(last) if time > last => (time - last) as u32,
+                _ => state.last_duration,
+            }
         };
         state.last_time = Some(time);
         state.last_duration = duration;
@@ -173,6 +205,7 @@ impl Fmp4 {
                 track_id: state.id,
                 time: time.max(0) as u64,
                 duration,
+                cts: frame.cts.clamp(i32::MIN as i64, i32::MAX as i64) as i32,
                 key: frame.key,
                 data,
             },
@@ -186,4 +219,42 @@ impl Fmp4 {
 
 fn video_config(track: &Track) -> Option<Vec<u8>> {
     track.video.as_ref().map(|v| v.extra_data().to_vec())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn b_frames_share_out_the_time_between_anchors() {
+        let mut state = TrackState {
+            id: 1,
+            kind: Kind::Video,
+            codec: Codec::H264,
+            timeline: Timeline::new(90_000),
+            last_time: None,
+            last_duration: 3600,
+            samples: 0,
+            anchors: None,
+            reordered: true,
+        };
+        // decode order I P B B P B B I, as the sanitizer gives them
+        let frames = [
+            (0, 0),
+            (9000, 0),
+            (9001, -6001),
+            (9002, -3002),
+            (18000, 0),
+            (18001, -6001),
+            (18002, -3002),
+            (21000, 0),
+        ];
+        let durations: Vec<u32> = frames
+            .iter()
+            .map(|(time, cts)| state.reordered_duration(*time, *cts))
+            .collect();
+
+        assert_eq!(&durations[..4], &[3600; 4]);
+        assert_eq!(&durations[4..], &[3000; 4]);
+    }
 }

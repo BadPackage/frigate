@@ -12,8 +12,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use crate::av::{AudioDecoder, AudioEncoder};
 use crate::config::{RecordAudio, RecordOutput};
+use crate::convert::AudioConversion;
 use crate::hub::{RecvError, Stream};
 use crate::media::{Codec, Frame, Kind, Track};
 use crate::mp4::{self, SampleInfo};
@@ -42,11 +42,8 @@ enum AudioPlan {
         timescale: u32,
     },
     Transcode {
-        decoder: AudioDecoder,
-        encoder: AudioEncoder,
+        conversion: Box<AudioConversion>,
         entry: Vec<u8>,
-        rate: u32,
-        samples: Vec<i16>,
     },
 }
 
@@ -79,30 +76,16 @@ impl AudioPlan {
                 AudioPlan::None
             }
             RecordAudio::Aac => {
-                let extradata = track
-                    .audio
-                    .as_ref()
-                    .map(|a| a.extra_data().to_vec())
-                    .unwrap_or_default();
-                let rate = track.clock_rate;
-                let channels = track.channels.clamp(1, 2);
-                let made = AudioDecoder::new(
-                    track.codec,
-                    &extradata,
-                    rate,
-                    track.channels,
-                    rate,
-                    channels,
-                )
-                .and_then(|decoder| Ok((decoder, AudioEncoder::aac(rate, channels)?)));
+                let made = AudioConversion::new(track, Codec::Aac).and_then(|conversion| {
+                    let entry = mp4::sample_entry(&conversion.track)
+                        .ok_or("no MP4 sample entry for the AAC")?;
+                    Ok((conversion, entry))
+                });
 
                 match made {
-                    Ok((decoder, encoder)) => AudioPlan::Transcode {
-                        entry: mp4::aac_sample_entry(&encoder.extradata(), channels, rate),
-                        decoder,
-                        encoder,
-                        rate,
-                        samples: Vec::new(),
+                    Ok((conversion, entry)) => AudioPlan::Transcode {
+                        conversion: Box::new(conversion),
+                        entry,
                     },
                     Err(e) => {
                         warning!(
@@ -194,24 +177,31 @@ impl Segment {
         (pts - self.start_pts) as f64 / self.video_track.clock_rate as f64
     }
 
-    fn finish(mut self, audio: Option<(&Track, &[u8], u32)>) -> Result<f64, String> {
+    /// `end` is the next segment's start, which sets the last frame's duration.
+    fn finish(
+        mut self,
+        audio: Option<(&Track, &[u8], u32)>,
+        end: Option<i64>,
+    ) -> Result<f64, String> {
         if self.video.len() < 2 {
             let _ = std::fs::remove_file(&self.temp);
             return Err("too short to keep".into());
         }
 
         let mdat_size = self.offset - (mp4::progressive_header().len() as u64 - 16);
-        let mut tracks: Vec<(&Track, &[u8], u32, &[SampleInfo])> = vec![(
+        let end = end.map(|pts| pts - self.start_pts);
+        let mut tracks: Vec<mp4::TrackSamples> = vec![(
             &self.video_track,
             &self.video_entry,
             self.video_track.clock_rate,
             &self.video,
+            end,
         )];
 
         if let Some((track, entry, timescale)) = audio
             && !self.audio.is_empty()
         {
-            tracks.push((track, entry, timescale, &self.audio));
+            tracks.push((track, entry, timescale, &self.audio, None));
         }
 
         let moov = mp4::moov(&tracks);
@@ -299,7 +289,7 @@ impl Recorder {
                     AudioPlan::for_track(audio_track.as_ref(), self.output.audio, &self.camera);
                 timescale = match &audio_plan {
                     AudioPlan::Copy { timescale, .. } => *timescale,
-                    AudioPlan::Transcode { rate, .. } => *rate,
+                    AudioPlan::Transcode { conversion, .. } => conversion.track.clock_rate,
                     AudioPlan::None => 0,
                 };
                 planned_for = Some(frame.tracks.session);
@@ -382,8 +372,11 @@ impl Recorder {
                     != seg.video_track.video.as_ref().map(|v| v.extra_data());
             let full = frame.key && seg.seconds(frame.pts) >= self.output.segment_time as f64;
 
-            if changed || full || frame.pts < seg.start_pts {
+            if changed || frame.pts < seg.start_pts {
                 self.close(segment, plan, audio_track, timescale, stats);
+            } else if full {
+                let end = frame.pts + frame.cts;
+                self.close_at(segment, plan, audio_track, timescale, stats, Some(end));
             }
         }
 
@@ -405,20 +398,16 @@ impl Recorder {
         match plan {
             AudioPlan::None => Ok(()),
             AudioPlan::Copy { .. } => seg.add_audio(frame.pts, &frame.data),
-            AudioPlan::Transcode {
-                decoder,
-                encoder,
-                samples,
-                ..
-            } => {
-                samples.clear();
+            AudioPlan::Transcode { conversion, .. } => {
+                let packets = match conversion.convert(frame.pts, &frame.data) {
+                    Ok(packets) => packets,
+                    Err(e) => {
+                        debug!("Skipped unconvertible audio: {e}");
+                        return Ok(());
+                    }
+                };
 
-                if let Err(e) = decoder.decode(&frame.data, samples) {
-                    debug!("Skipped undecodable audio: {e}");
-                    return Ok(());
-                }
-
-                for (pts, packet) in encoder.encode(samples)? {
+                for (pts, packet) in packets {
                     seg.add_audio(pts, &packet)?;
                 }
 
@@ -435,6 +424,18 @@ impl Recorder {
         timescale: u32,
         stats: &RecordStats,
     ) {
+        self.close_at(segment, plan, audio_track, timescale, stats, None);
+    }
+
+    fn close_at(
+        &self,
+        segment: &mut Option<Segment>,
+        plan: &AudioPlan,
+        audio_track: Option<&Track>,
+        timescale: u32,
+        stats: &RecordStats,
+        end: Option<i64>,
+    ) {
         let Some(seg) = segment.take() else { return };
         stats.writing.store(false, Ordering::Relaxed);
         let audio = match (plan, audio_track) {
@@ -450,7 +451,7 @@ impl Recorder {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
 
-        match seg.finish(audio) {
+        match seg.finish(audio, end) {
             Ok(start) => {
                 debug!("Wrote {name}");
                 stats.last_segment.set(start);
