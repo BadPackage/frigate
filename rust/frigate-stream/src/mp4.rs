@@ -295,6 +295,8 @@ pub struct Sample<'a> {
     /// Decode time in the track's timescale.
     pub time: u64,
     pub duration: u32,
+    /// Presentation minus decode time, negative for a B-frame.
+    pub cts: i32,
     pub key: bool,
     pub data: &'a [u8],
 }
@@ -309,8 +311,13 @@ pub fn fragment(sequence: u32, sample: &Sample) -> Vec<u8> {
             // default-base-is-moof
             write_full_box(out, b"tfhd", 0, 0x020000, |out| u32be(out, sample.track_id));
             write_full_box(out, b"tfdt", 1, 0, |out| u64be(out, sample.time));
-            // data offset, sample duration, size and flags
-            write_full_box(out, b"trun", 0, 0x000701, |out| {
+            // data offset, sample duration, size, flags and composition offset
+            let (version, flags) = if sample.cts != 0 {
+                (1, 0x000f01)
+            } else {
+                (0, 0x000701)
+            };
+            write_full_box(out, b"trun", version, flags, |out| {
                 u32be(out, 1);
                 data_offset_at = out.len();
                 u32be(out, 0);
@@ -318,6 +325,10 @@ pub fn fragment(sequence: u32, sample: &Sample) -> Vec<u8> {
                 u32be(out, sample.data.len() as u32);
                 // sync samples don't depend on others; the rest do and aren't sync
                 u32be(out, if sample.key { 0x02000000 } else { 0x01010000 });
+
+                if sample.cts != 0 {
+                    out.extend_from_slice(&sample.cts.to_be_bytes());
+                }
             });
         });
     });
@@ -350,23 +361,28 @@ pub fn progressive_mdat_size_offset() -> u64 {
     (progressive_header().len() - 16) as u64 + 8
 }
 
-/// Durations between decode times, the last one repeating the one before it.
-fn durations(times: &[i64]) -> Vec<u32> {
+/// Durations between decode times, the last one lasting until `end` if
+/// given, else repeating the one before it.
+fn durations(times: &[i64], end: Option<i64>) -> Vec<u32> {
     let mut out: Vec<u32> = times
         .windows(2)
         .map(|w| (w[1] - w[0]).clamp(0, u32::MAX as i64) as u32)
         .collect();
-    out.push(out.last().copied().unwrap_or(0));
+    let last = match (end, times.last()) {
+        (Some(end), Some(&last)) if end > last => (end - last).min(u32::MAX as i64) as u32,
+        _ => out.last().copied().unwrap_or(0),
+    };
+    out.push(last);
     out
 }
 
-/// Decode times of samples whose `time` is their presentation, and the
-/// composition offsets when B-frames present out of decode order.
-fn timing(samples: &[SampleInfo]) -> (Vec<i64>, Option<Vec<i32>>) {
+/// Decode times of samples whose `time` is their presentation, the decode
+/// timeline's shift, and composition offsets when B-frames are reordered.
+fn timing(samples: &[SampleInfo]) -> (Vec<i64>, i64, Option<Vec<i32>>) {
     let times: Vec<i64> = samples.iter().map(|s| s.time).collect();
 
     if times.windows(2).all(|w| w[1] > w[0]) {
-        return (times, None);
+        return (times, 0, None);
     }
 
     let mut sorted = times.clone();
@@ -387,23 +403,26 @@ fn timing(samples: &[SampleInfo]) -> (Vec<i64>, Option<Vec<i32>>) {
         .zip(&decode)
         .map(|(p, d)| (p - d).clamp(i32::MIN as i64, i32::MAX as i64) as i32)
         .collect();
-    (decode, Some(offsets))
+    (decode, base, Some(offsets))
 }
+
+/// Track, sample entry, timescale, samples and optional end time.
+pub type TrackSamples<'a> = (&'a Track, &'a [u8], u32, &'a [SampleInfo], Option<i64>);
 
 /// The moov of a progressive MP4 whose samples were written at their
 /// offsets, each track with its sample entry and timescale.
-pub fn moov(tracks: &[(&Track, &[u8], u32, &[SampleInfo])]) -> Vec<u8> {
-    let entries: Vec<&[u8]> = tracks.iter().map(|(_, entry, _, _)| *entry).collect();
-    let tracks: Vec<(&Track, u32, &[SampleInfo])> = tracks
-        .iter()
-        .map(|(t, _, scale, samples)| (*t, *scale, *samples))
-        .collect();
+pub fn moov(tracks: &[TrackSamples]) -> Vec<u8> {
+    let entries: Vec<&[u8]> = tracks.iter().map(|(_, entry, _, _, _)| *entry).collect();
     let timings: Vec<(Vec<u32>, Option<Vec<i32>>)> = tracks
         .iter()
-        .map(|(_, _, samples)| {
-            let (decode, offsets) = timing(samples);
-            (durations(&decode), offsets)
+        .map(|(_, _, _, samples, end)| {
+            let (decode, base, offsets) = timing(samples);
+            (durations(&decode, end.map(|end| end - base)), offsets)
         })
+        .collect();
+    let tracks: Vec<(&Track, u32, &[SampleInfo])> = tracks
+        .iter()
+        .map(|(t, _, scale, samples, _)| (*t, *scale, *samples))
         .collect();
     let movie_duration = tracks
         .iter()
@@ -550,6 +569,7 @@ mod tests {
             track_id: 1,
             time: 9000,
             duration: 3000,
+            cts: 0,
             key: true,
             data: &[0xaa, 0xbb],
         };
@@ -574,12 +594,49 @@ mod tests {
             })
             .collect();
 
-        let (decode, offsets) = timing(&samples);
+        let (decode, base, offsets) = timing(&samples);
         assert!(offsets.is_none());
-        assert_eq!(durations(&decode), vec![3000, 3000, 3000, 4000, 4000]);
+        assert_eq!(base, 0);
+        assert_eq!(durations(&decode, None), vec![3000, 3000, 3000, 4000, 4000]);
         let mut out = Vec::new();
-        write_stts(&mut out, &durations(&decode));
+        write_stts(&mut out, &durations(&decode, None));
         assert_eq!(u32::from_be_bytes(out[12..16].try_into().unwrap()), 2);
+    }
+
+    #[test]
+    fn the_last_frame_lasts_until_the_next_segment() {
+        assert_eq!(
+            durations(&[0, 3000, 6000], Some(20000)),
+            vec![3000, 3000, 14000]
+        );
+        assert_eq!(
+            durations(&[0, 3000, 6000], Some(6000)),
+            vec![3000, 3000, 3000]
+        );
+    }
+
+    #[test]
+    fn a_b_frame_fragment_carries_its_composition_offset() {
+        let sample = Sample {
+            track_id: 1,
+            time: 9001,
+            duration: 3000,
+            cts: -6001,
+            key: false,
+            data: &[0xaa],
+        };
+        let out = fragment(1, &sample);
+        let trun = out.windows(4).position(|w| w == b"trun").unwrap() + 4;
+
+        assert_eq!(out[trun], 1, "a signed offset needs version 1");
+        assert_eq!(&out[trun + 1..trun + 4], &[0x00, 0x0f, 0x01]);
+        let at = trun + 4 + 4 + 4 + 4 + 4 + 4;
+        assert_eq!(
+            i32::from_be_bytes(out[at..at + 4].try_into().unwrap()),
+            -6001
+        );
+        let moof_len = u32::from_be_bytes(out[0..4].try_into().unwrap()) as usize;
+        assert_eq!(&out[moof_len + 8..], &[0xaa]);
     }
 
     #[test]
@@ -596,10 +653,11 @@ mod tests {
             })
             .collect();
 
-        let (decode, offsets) = timing(&samples);
+        let (decode, base, offsets) = timing(&samples);
         let offsets = offsets.unwrap();
         assert_eq!(decode, vec![0, 3000, 6000, 9000, 12000, 15000, 18000]);
-        assert_eq!(durations(&decode), vec![3000; 7]);
+        assert_eq!(durations(&decode, None), vec![3000; 7]);
+        assert_eq!(durations(&decode, Some(21000 - base)), vec![3000; 7]);
 
         for i in 0..presented.len() {
             assert_eq!(decode[i] + offsets[i] as i64, presented[i]);

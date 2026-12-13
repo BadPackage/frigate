@@ -43,7 +43,7 @@ const LIVE_TARGET_MIN = 0.3;
 const SAFARI_LIVE_TARGET_MIN = 0.75;
 const LIVE_TARGET_MAX = 1.5;
 const LIVE_TARGET_STALL_STEP = 0.25;
-const LIVE_TARGET_RELAX_MS = 30000;
+const LIVE_TARGET_RELAX_MS = 10000;
 const LIVE_TARGET_RELAX_STEP = 0.1;
 const STALL_AFTER_JUMP_GRACE_MS = 1000;
 const LIVE_CATCHUP_MARGIN = 0.25;
@@ -51,6 +51,7 @@ const JUMP_TO_LIVE_EXCESS = 2.5;
 const SAFARI_JUMP_EXCESS = 1.0;
 const MAX_BUFFER_STALL_SECONDS = 10;
 const BUFFER_CHECK_INTERVAL_MS = 250;
+const MAX_PENDING_BYTES = 64 * 1024 * 1024;
 
 function minLiveTarget(): number {
   return isSafari || isIOS ? SAFARI_LIVE_TARGET_MIN : LIVE_TARGET_MIN;
@@ -572,9 +573,8 @@ function MSEPlayer({
         if (sb.updating) return;
 
         try {
-          if (bufLen > 0) {
-            const data = buf.slice(0, bufLen);
-            bufLen = 0;
+          if (pendingBytes > 0) {
+            const data = takePending();
             sb.appendBuffer(data);
             return;
           }
@@ -595,18 +595,39 @@ function MSEPlayer({
         }
       });
 
-      const buf = new Uint8Array(2 * 1024 * 1024);
-      let bufLen = 0;
+      // fragments arriving while the SourceBuffer is busy, appended together
+      let pending: Uint8Array[] = [];
+      let pendingBytes = 0;
+
+      const takePending = () => {
+        const data = new Uint8Array(pendingBytes);
+        let at = 0;
+        for (const chunk of pending) {
+          data.set(chunk, at);
+          at += chunk.byteLength;
+        }
+        pending = [];
+        pendingBytes = 0;
+        return data;
+      };
 
       ondataRef.current = (data) => {
         totalBytesLoaded.current += data.byteLength;
         appendingRef.current = true;
 
-        if (sb?.updating || bufLen > 0) {
-          const b = new Uint8Array(data);
-          buf.set(b, bufLen);
-          bufLen += b.byteLength;
-          // console.debug("VideoRTC.buffer", b.byteLength, bufLen);
+        if (sb?.updating || pendingBytes > 0) {
+          pending.push(new Uint8Array(data));
+          pendingBytes += data.byteLength;
+
+          if (pendingBytes > MAX_PENDING_BYTES) {
+            pending = [];
+            pendingBytes = 0;
+            onDisconnect();
+            handleError(
+              "stalled",
+              "Live stream data arrived faster than the browser could buffer it.",
+            );
+          }
         } else {
           try {
             sb?.appendBuffer(data as ArrayBuffer);
