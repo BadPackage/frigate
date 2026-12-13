@@ -43,6 +43,9 @@ const KEY_FRAMES_ANY_STALL_RATE = 4;
 // a seek decodes from the keyframe before its target, so the stall right
 // after one says nothing about keeping up
 const SEEK_SETTLE_MS = 1000;
+// A rate change can briefly starve the decoder while the buffer refills.
+// Only discard full-frame media if playback stays blocked.
+const KEY_FRAMES_STALL_MS = 500;
 const MEDIA_SEGMENT_URL = /\.m4s(\?|$)/;
 
 function playlistStream(playlist: string): string {
@@ -215,7 +218,16 @@ export default function HlsVideoPlayer({
     return Hls.isSupported();
   });
   const [loadedMetadata, setLoadedMetadata] = useState(false);
-  const [bufferTimeout, setBufferTimeout] = useState<NodeJS.Timeout>();
+  const bufferTimeout = useRef<NodeJS.Timeout>(undefined);
+  const keyFramesTimeout = useRef<NodeJS.Timeout>(undefined);
+  const clearStallTimers = useCallback(() => {
+    clearTimeout(bufferTimeout.current);
+    clearTimeout(keyFramesTimeout.current);
+    bufferTimeout.current = undefined;
+    keyFramesTimeout.current = undefined;
+  }, []);
+
+  useEffect(() => clearStallTimers, [currentSource, clearStallTimers]);
   // native HLS playback has no MSE, so it recovers from pipeline errors
   // by reloading the source; one attempt per source
   const nativeRetryRef = useRef(0);
@@ -302,13 +314,14 @@ export default function HlsVideoPlayer({
   );
 
   const onRateChange = useCallback(() => {
+    clearStallTimers();
     applyBufferConfig();
 
     const rate = videoRef.current?.playbackRate ?? 1;
     if (keyFramesOnlyRef.current && rate < keyFramesRateRef.current) {
       setKeyFramesOnly(false);
     }
-  }, [applyBufferConfig, setKeyFramesOnly, videoRef]);
+  }, [applyBufferConfig, clearStallTimers, setKeyFramesOnly, videoRef]);
 
   const applyVideoDimensions = useCallback(
     (width: number, height: number) => {
@@ -765,13 +778,14 @@ export default function HlsVideoPlayer({
             }}
             onRateChange={onRateChange}
             onPlaying={() => {
+              clearStallTimers();
               playedRef.current = true;
               qualitySignalsRef.current.onStallEnd?.();
               onPlaying?.();
             }}
             onPause={() => {
               setIsPlaying(false);
-              clearTimeout(bufferTimeout);
+              clearStallTimers();
 
               // paused time must never count as stall time
               qualitySignalsRef.current.onStallEnd?.();
@@ -781,6 +795,7 @@ export default function HlsVideoPlayer({
               }
             }}
             onSeeking={() => {
+              clearStallTimers();
               lastSeekRef.current = Date.now();
               // iOS ManagedMediaSource gates hls.js fragment loading off
               // while paused and never resumes it on seek, so a seek
@@ -797,42 +812,45 @@ export default function HlsVideoPlayer({
               if (
                 useHlsCompat &&
                 playedRef.current &&
+                !keyFramesOnlyRef.current &&
+                !keyFramesTimeout.current &&
                 video.playbackRate > 1 &&
                 Date.now() - lastSeekRef.current > SEEK_SETTLE_MS &&
                 (video.playbackRate >= KEY_FRAMES_ANY_STALL_RATE ||
                   bufferedAhead(video) >= DECODE_BOUND_AHEAD_S)
               ) {
-                setKeyFramesOnly(true);
+                const rate = video.playbackRate;
+                keyFramesTimeout.current = setTimeout(() => {
+                  keyFramesTimeout.current = undefined;
+                  if (
+                    !video.paused &&
+                    !video.seeking &&
+                    video.playbackRate === rate
+                  ) {
+                    setKeyFramesOnly(true);
+                  }
+                }, KEY_FRAMES_STALL_MS);
               }
 
               // the only stall signal under native HLS playback, which
               // emits no hls.js events
               qualitySignalsRef.current.onStallStart?.();
 
-              if (onError != undefined) {
-                setBufferTimeout(
-                  setTimeout(() => {
-                    if (
-                      document.visibilityState === "visible" &&
-                      videoRef.current
-                    ) {
-                      onError("stalled");
-                    }
-                  }, 3000),
-                );
+              if (onError && !bufferTimeout.current) {
+                bufferTimeout.current = setTimeout(() => {
+                  bufferTimeout.current = undefined;
+                  if (
+                    document.visibilityState === "visible" &&
+                    videoRef.current
+                  ) {
+                    onError("stalled");
+                  }
+                }, 3000);
               }
             }}
             onProgress={() => {
-              if (onError != undefined) {
-                if (videoRef.current?.paused) {
-                  return;
-                }
-
-                if (bufferTimeout) {
-                  clearTimeout(bufferTimeout);
-                  setBufferTimeout(undefined);
-                }
-              }
+              clearTimeout(bufferTimeout.current);
+              bufferTimeout.current = undefined;
             }}
             onTimeUpdate={() => {
               if (!onTimeUpdate) {
