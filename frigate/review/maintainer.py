@@ -755,6 +755,17 @@ class ReviewSegmentMaintainer(threading.Thread):
                     return
 
     def run(self) -> None:
+        # a crash restarts the maintainer under the main process thread guard,
+        # which builds a new one, so this one's sockets must close either way
+        try:
+            self._process_updates()
+        finally:
+            self.config_subscriber.stop()
+            self.requestor.stop()
+            self.detection_subscriber.stop()
+            logger.info("Exiting review maintainer...")
+
+    def _process_updates(self) -> None:
         while not self.stop_event.is_set():
             # check if there is an updated config
             updated_topics = self.config_subscriber.check_for_updates()
@@ -1042,8 +1053,3 @@ class ReviewSegmentMaintainer(threading.Thread):
                         logger.warning(
                             f"Dedicated LPR camera API has been called for {camera}, but detections are disabled. LPR events will not appear as a detection."
                         )
-
-        self.config_subscriber.stop()
-        self.requestor.stop()
-        self.detection_subscriber.stop()
-        logger.info("Exiting review maintainer...")

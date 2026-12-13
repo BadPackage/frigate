@@ -82,7 +82,7 @@ from frigate.ptz.onvif import OnvifController
 from frigate.record.cleanup import RecordingCleanup
 from frigate.record.export import migrate_exports
 from frigate.record.record import RecordProcess
-from frigate.review.review import ReviewProcess
+from frigate.review.maintainer import ReviewSegmentMaintainer
 from frigate.stats.emitter import StatsEmitter
 from frigate.stats.util import stats_init
 from frigate.storage import StorageMaintainer
@@ -93,6 +93,7 @@ from frigate.util.builtin import empty_and_close_queue
 from frigate.util.ownership import chown_to_runtime, find_unwritable_database_path
 from frigate.util.process import FrigateProcess
 from frigate.util.services import set_file_limit
+from frigate.util.thread_guard import ThreadGuard
 from frigate.version import VERSION
 from frigate.video.stream_server import StreamServer
 from frigate.watchdog import FrigateWatchdog
@@ -256,12 +257,15 @@ class FrigateApp:
         self.processes["recording"] = recording_process.pid or 0
         logger.info(f"Recording process started: {recording_process.pid}")
 
-    def init_review_segment_manager(self) -> None:
-        review_segment_process = ReviewProcess(self.config, self.stop_event)
-        self.review_segment_process = review_segment_process
-        review_segment_process.start()
-        self.processes["review_segment"] = review_segment_process.pid or 0
-        logger.info(f"Review process started: {review_segment_process.pid}")
+    def start_review_segment_maintainer(self) -> None:
+        # a thread of the main process: the dispatcher it reports to must be
+        # up, and the config it reads is the one the dispatcher corrects
+        self.review_segment_maintainer = ThreadGuard(
+            "review_segment_maintainer",
+            lambda: ReviewSegmentMaintainer(self.config, self.stop_event),
+            self.stop_event,
+        )
+        self.review_segment_maintainer.start()
 
     def init_embeddings_manager(self) -> None:
         # always start the embeddings process
@@ -482,11 +486,6 @@ class FrigateApp:
                 lambda: RecordProcess(self.config, self.stop_event),
             ),
             (
-                "review_segment_process",
-                "review_segment",
-                lambda: ReviewProcess(self.config, self.stop_event),
-            ),
-            (
                 "output_processor",
                 "output",
                 lambda: OutputProcess(self.config, self.stop_event),
@@ -592,7 +591,6 @@ class FrigateApp:
         self.init_database()
         self.init_onvif()
         self.init_recording_manager()
-        self.init_review_segment_manager()
         self.start_stream_server()
         self.start_detectors()
         self.init_embeddings_manager()
@@ -622,6 +620,7 @@ class FrigateApp:
         self.start_video_output_processor()
         self.start_ptz_autotracker()
         self.start_detected_frames_processor()
+        self.start_review_segment_maintainer()
         self.start_camera_processor()
         self.start_storage_maintainer()
         self.start_stats_emitter()
@@ -631,7 +630,7 @@ class FrigateApp:
         self.start_record_cleanup()
         self.start_watchdog()
 
-        # publish for the recording/review/embeddings processes, which start
+        # publish for the recording/embeddings processes, which start
         # before the config can be corrected, and for the retained MQTT states
         self.profile_manager.restore_persisted_profile()
         self.dispatcher.restore_runtime_state()
@@ -721,8 +720,7 @@ class FrigateApp:
         self.recording_process.terminate()
         self.recording_process.join()
 
-        self.review_segment_process.terminate()
-        self.review_segment_process.join()
+        self.review_segment_maintainer.join()
 
         self.dispatcher.stop()
         self.ptz_autotracker_thread.join()

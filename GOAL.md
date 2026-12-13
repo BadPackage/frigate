@@ -52,14 +52,15 @@ Three Python processes go away without adding a new one: each part moves to the 
 | `frigate.recording_manager` (`record/maintainer.py`) | segment facts and faststart MP4s from `frigate-stream`; keep/drop and DB rows as a main-process thread | one Python process; one `ffprobe` and one `ffmpeg -c copy` spawn per kept segment per stream |
 | `frigate.output` (`output/`) | `frigate-stream` | one Python process, the 8082 WS server, the JSMpeg/Birdseye/preview `ffmpeg` children, the Birdseye FIFO + `exec:` restream `ffmpeg`, the shared-memory frame read-back in Python |
 
-**1.0 Baseline** (before any change, on the test host): RSS and CPU per process, process count, `ffmpeg`/`ffprobe` spawns over 10 min, API p95 latency (for example `/api/review` and `/api/events`). Each later step reports against it.
+**1.0 Baseline** (before any change, on the test host): RSS and CPU per process, process count, `ffmpeg`/`ffprobe` spawns over 10 min, API p95 latency (for example `/api/review` and `/api/events`). Each later step reports against it. Script: `testing-scripts/footprint_baseline.py` (stdlib only, run in the container: `ssh <host> 'docker exec -i frigate python3 - --minutes 10' < testing-scripts/footprint_baseline.py > baseline.json`). Status: script written, not yet run on the host image from before 1.2
 
-**1.1 Shared thread guard** (`frigate/util/`): runs a maintainer thread, logs a crash with its traceback and restarts it with backoff. It takes over the watchdog's job for anything moved into the main process; without it a crashed thread dies silently. Unit test it.
+**1.1 Shared thread guard** (`frigate/util/`): runs a maintainer thread, logs a crash with its traceback and restarts it with backoff. It takes over the watchdog's job for anything moved into the main process; without it a crashed thread dies silently. Unit test it. Done: `ThreadGuard` in `frigate/util/thread_guard.py` builds a fresh worker from a factory per run (exiting while Frigate runs counts as a crash), backoff 1 s doubling to 60 s, reset after a 60 s healthy run; `test_thread_guard.py`
 
 **1.2 Review into the main process**
 - Start `ReviewSegmentMaintainer` from `app.py` under the guard; drop `ReviewProcess` (`review/review.py`), its watchdog spec and `processes["review_segment"]`; check the System page copes with the missing key
 - Keep its ZMQ detection subscription: audio detections (`frigate-stream`) and `EmbeddingMaintainer` publish on the same proxy, so an in-process feed from `TrackedObjectProcessor` alone would miss them
 - Done when: review tests pass, review segments, thumbnails and MQTT `reviews` match the baseline on the host, API p95 within baseline
+- Status: code done (`start_review_segment_maintainer` in `app.py`, started after the dispatcher since the maintainer clears ongoing segments through it on start; `ReviewSegmentMaintainer.run` closes its sockets in `finally` so a guarded restart leaks nothing; `review/review.py` removed). Host check against the baseline pending
 
 **1.3 Recording**
 1. Move `RecordingMaintainer` into the main process under the guard (it is already a thread; `record/record.py` only wraps it with its own DB handle). Drop `RecordProcess`, its watchdog spec and `processes["recording"]`
