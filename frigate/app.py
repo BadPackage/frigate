@@ -76,7 +76,6 @@ from frigate.object_detection.base import (
     ObjectDetectProcess,
     detector_runners,
 )
-from frigate.output.output import OutputProcess
 from frigate.ptz.autotrack import PtzAutoTracker
 from frigate.ptz.onvif import OnvifController
 from frigate.record.cleanup import RecordingCleanup
@@ -95,6 +94,7 @@ from frigate.util.process import FrigateProcess
 from frigate.util.services import set_file_limit
 from frigate.util.thread_guard import ThreadGuard
 from frigate.version import VERSION
+from frigate.video.output_sync import OutputConfigSync
 from frigate.video.stream_server import StreamServer
 from frigate.watchdog import FrigateWatchdog
 
@@ -416,11 +416,15 @@ class FrigateApp:
         )
         self.detected_frames_processor.start()
 
-    def start_video_output_processor(self) -> None:
-        output_processor = OutputProcess(self.config, self.stop_event)
-        self.output_processor = output_processor
-        output_processor.start()
-        logger.info(f"Output process started: {output_processor.pid}")
+    def start_output_sync(self) -> None:
+        # JSMpeg, previews and Birdseye run in the stream server; this keeps
+        # them on the config the dispatcher corrects
+        self.output_sync = ThreadGuard(
+            "output_sync",
+            lambda: OutputConfigSync(self.config, self.stop_event, self.stream_server),
+            self.stop_event,
+        )
+        self.output_sync.start()
 
     def start_camera_processor(self) -> None:
         self.camera_maintainer = CameraMaintainer(
@@ -486,11 +490,6 @@ class FrigateApp:
                 lambda: EmbeddingProcess(
                     self.config, self.embeddings_metrics, self.stop_event
                 ),
-            ),
-            (
-                "output_processor",
-                "output",
-                lambda: OutputProcess(self.config, self.stop_event),
             ),
         ]
 
@@ -618,7 +617,7 @@ class FrigateApp:
         self.dispatcher.reapply_runtime_state_to_config()
 
         self.init_embeddings_client()
-        self.start_video_output_processor()
+        self.start_output_sync()
         self.start_ptz_autotracker()
         self.start_detected_frames_processor()
         self.start_review_segment_maintainer()
@@ -712,12 +711,7 @@ class FrigateApp:
         empty_and_close_queue(self.timeline_queue)
         logger.info("Timeline queue closed")
 
-        # the output process holds its preview frames over in clips on the way
-        # out; terminating it mid-move left truncated frames on slow storage
-        self.output_processor.join(timeout=30)
-        if self.output_processor.is_alive():
-            self.output_processor.terminate()
-            self.output_processor.join()
+        self.output_sync.join()
 
         self.recording_maintainer.join()
 

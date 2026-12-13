@@ -435,7 +435,7 @@ class TestStartupAppliesConfigLayersBeforeWorkersStart(unittest.TestCase):
 
     # started with a copy of the camera config
     CONFIG_CARRYING_WORKERS = (
-        "start_video_output_processor",
+        "start_output_sync",
         "start_ptz_autotracker",
         "start_detected_frames_processor",
         "start_camera_processor",

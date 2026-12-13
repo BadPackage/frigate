@@ -6,7 +6,7 @@ from unittest.mock import MagicMock, patch
 import cv2
 import numpy as np
 
-from frigate.output.preview import PREVIEW_FRAME_TYPE
+from frigate.const import PREVIEW_FRAME_TYPE
 from frigate.test.http_api.base_http_test import AuthTestClient, BaseTestHttp
 
 
@@ -21,7 +21,7 @@ class TestHttpLatestFrame(BaseTestHttp):
         self.preview_dir = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.preview_dir, ignore_errors=True)
         cache_dir_patch = patch(
-            "frigate.output.preview.PREVIEW_CACHE_DIR", self.preview_dir
+            "frigate.util.preview.PREVIEW_CACHE_DIR", self.preview_dir
         )
         cache_dir_patch.start()
         self.addCleanup(cache_dir_patch.stop)

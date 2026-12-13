@@ -4,7 +4,7 @@ import unittest
 from types import SimpleNamespace
 
 from frigate.config import AuthConfig, FrigateConfig
-from frigate.output.ws_auth import ws_has_camera_access
+from frigate.util.ws_auth import ws_has_camera_access
 
 
 class TestWsHasCameraAccess(unittest.TestCase):
@@ -63,3 +63,26 @@ class TestWsHasCameraAccess(unittest.TestCase):
         self.config.auth = AuthConfig(roles={"limited_user": ["back_door"]})
         self.assertFalse(ws_has_camera_access(ws, "front_door", self.config))
         self.assertTrue(ws_has_camera_access(ws, "back_door", self.config))
+
+
+class TestJsmpegAuth(TestWsHasCameraAccess):
+    """The `/auth` check in front of the stream server's JSMpeg views."""
+
+    def deny(self, url: str, role: str) -> int | None:
+        from frigate.api.auth import deny_response_for_jsmpeg
+
+        return deny_response_for_jsmpeg(url, role, self.config)
+
+    def test_restricted_role_only_watches_allowed_camera(self):
+        self.assertIsNone(self.deny("/live/jsmpeg/front_door", "limited_user"))
+        self.assertEqual(self.deny("/live/jsmpeg/back_door", "limited_user"), 403)
+        self.assertEqual(self.deny("/live/jsmpeg/birdseye", "limited_user"), 403)
+
+    def test_unrestricted_roles_watch_everything(self):
+        for role in ("admin", "viewer"):
+            self.assertIsNone(self.deny("/live/jsmpeg/back_door", role))
+            self.assertIsNone(self.deny("/live/jsmpeg/birdseye", role))
+
+    def test_other_paths_are_left_alone(self):
+        self.assertIsNone(self.deny("/api/events", "limited_user"))
+        self.assertIsNone(self.deny(None, "limited_user"))

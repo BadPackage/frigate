@@ -38,9 +38,9 @@ from frigate.const import (
     UPSERT_REVIEW_SEGMENT,
 )
 from frigate.models import User
-from frigate.output.ws_auth import ws_has_camera_access
 from frigate.util.builtin import scope_stats_for_non_admin
 from frigate.util.origin import origin_allowed
+from frigate.util.ws_auth import ws_has_camera_access
 
 logger = logging.getLogger(__name__)
 
@@ -355,7 +355,7 @@ def _ws_valid_roles(ws: Any, config: FrigateConfig) -> list[str]:
 def _ws_is_unrestricted(ws: Any, config: FrigateConfig) -> bool:
     """True when the connection has unrestricted camera access.
 
-    Mirrors the policy in ``frigate.output.ws_auth``: admin or any role with
+    Mirrors the policy in ``frigate.util.ws_auth``: admin or any role with
     an empty allow-list grants full access.
     """
     roles = _ws_valid_roles(ws, config)

@@ -64,7 +64,7 @@ impl Ipc {
             Ok(()) => self.warned.store(false, Ordering::Relaxed),
             Err(TrySendError::Full(_)) => {
                 if !self.warned.swap(true, Ordering::Relaxed) {
-                    warning!("Frigate isn't taking audio messages, dropping them");
+                    warning!("Frigate isn't taking messages, dropping them");
                 }
             }
             Err(TrySendError::Disconnected(_)) => {}
@@ -137,6 +137,7 @@ mod tests {
         let config = IpcConfig {
             requests: format!("ipc://{}/comms", dir.display()),
             detections: format!("ipc://{}/pub", dir.display()),
+            subscriptions: format!("ipc://{}/sub", dir.display()),
         };
         let context = zmq::Context::new();
         let rep = context.socket(zmq::REP).unwrap();

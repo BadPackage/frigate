@@ -47,10 +47,6 @@ from frigate.const import (
     STREAM_TYPE_SUB,
 )
 from frigate.models import Event, Previews, Recordings, Regions, ReviewSegment
-from frigate.output.preview import (
-    get_most_recent_preview_frame,
-    is_camera_preview_frame,
-)
 from frigate.track.object_processing import TrackedObjectProcessor
 from frigate.util.ffmpeg import terminate_ffmpeg_stream
 from frigate.util.file import (
@@ -65,6 +61,10 @@ from frigate.util.image import (
     read_image,
 )
 from frigate.util.object import create_empty_regions_grid
+from frigate.util.preview import (
+    get_most_recent_preview_frame,
+    is_camera_preview_frame,
+)
 from frigate.util.recording_coverage import (
     build_spans,
     null_audio_glitches,

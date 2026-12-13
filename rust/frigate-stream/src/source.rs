@@ -53,6 +53,9 @@ impl VideoWatch {
     }
 }
 
+/// The source of the Birdseye restream, which the outputs publish into.
+pub const BIRDSEYE_SOURCE: &str = "birdseye:";
+
 #[derive(Debug, PartialEq)]
 pub enum Source {
     Rtsp {
@@ -62,6 +65,8 @@ pub enum Source {
     Ffmpeg(FfmpegSource),
     /// A command that publishes RTSP to `{output}`.
     Exec(String),
+    /// Birdseye, encoded by the outputs.
+    Birdseye,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -125,6 +130,10 @@ impl FfmpegSource {
 pub fn parse(source: &str) -> Source {
     if let Some(command) = source.strip_prefix("exec:") {
         return Source::Exec(command.to_string());
+    }
+
+    if source == BIRDSEYE_SOURCE {
+        return Source::Birdseye;
     }
 
     let (target, options) = match source.split_once('#') {
@@ -292,6 +301,13 @@ pub async fn run(stream: Arc<Stream>) {
                     result
                 }
                 Source::Exec(command) => read_child(&stream, split_command(&command)).await,
+                Source::Birdseye => {
+                    // the outputs encode Birdseye into this stream while this
+                    // runs, which is while it has consumers
+                    let _demand = crate::output::birdseye::RestreamDemand::join();
+                    std::future::pending::<()>().await;
+                    Ok(())
+                }
             };
 
             let error = match result {

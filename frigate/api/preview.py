@@ -22,7 +22,7 @@ from frigate.api.defs.response.preview_response import (
 from frigate.api.defs.tags import Tags
 from frigate.const import BASE_DIR, CACHE_DIR, PREVIEW_FRAME_TYPE
 from frigate.models import Previews
-from frigate.output.preview import is_camera_preview_frame
+from frigate.util.preview import is_camera_preview_frame
 from frigate.util.time import get_normalized_tz_name
 
 logger = logging.getLogger(__name__)

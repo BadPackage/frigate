@@ -41,11 +41,10 @@ pub struct Upstream {
     client: Client<HttpConnector, Body>,
     pub api: String,
     pub mqtt_ws: String,
-    pub jsmpeg: String,
 }
 
 impl Upstream {
-    pub fn new(api: &str, mqtt_ws: &str, jsmpeg: &str) -> Self {
+    pub fn new(api: &str, mqtt_ws: &str) -> Self {
         let mut connector = HttpConnector::new();
         connector.set_connect_timeout(Some(Duration::from_secs(10)));
         connector.set_nodelay(true);
@@ -56,7 +55,6 @@ impl Upstream {
             client,
             api: api.to_string(),
             mqtt_ws: mqtt_ws.to_string(),
-            jsmpeg: jsmpeg.to_string(),
         }
     }
 

@@ -35,7 +35,7 @@ from frigate.api.media_auth import (
     normalize_request_path,
     split_request_uri,
 )
-from frigate.config import AuthConfig, ProxyConfig
+from frigate.config import AuthConfig, FrigateConfig, ProxyConfig
 from frigate.const import CONFIG_DIR, JWT_SECRET_ENV_VAR, PASSWORD_HASH_ALGORITHM
 from frigate.models import User
 from frigate.notices import raise_notice
@@ -791,6 +791,10 @@ def auth(request: Request):
         if deny_status is not None:
             return Response("", status_code=deny_status)
 
+        deny_status = deny_response_for_jsmpeg(original_url, role, frigate_config)
+        if deny_status is not None:
+            return Response("", status_code=deny_status)
+
         return success_response
 
     # now apply authentication
@@ -885,6 +889,10 @@ def auth(request: Request):
             return Response("", status_code=deny_status)
 
         deny_status = deny_response_for_restream(original_url, role, request)
+        if deny_status is not None:
+            return Response("", status_code=deny_status)
+
+        deny_status = deny_response_for_jsmpeg(original_url, role, frigate_config)
         if deny_status is not None:
             return Response("", status_code=deny_status)
 
@@ -1406,6 +1414,40 @@ def deny_response_for_restream(
             return 403
 
     return None
+
+
+JSMPEG_PATH = "/live/jsmpeg/"
+
+
+def deny_response_for_jsmpeg(
+    original_url: str | None, role: str | None, frigate_config: FrigateConfig
+) -> int | None:
+    """Block JSMpeg live views the role may not watch.
+
+    The stream server serves `/live/jsmpeg/<camera>` without a camera check
+    of its own. Birdseye shows every camera, so only unrestricted roles get
+    it; a restricted role gets only the cameras it is allowed.
+    """
+    if not original_url:
+        return None
+
+    path = normalize_request_path(split_request_uri(original_url)[0])
+
+    if not path.startswith(JSMPEG_PATH):
+        return None
+
+    camera = path[len(JSMPEG_PATH) :].strip("/")
+
+    if not role or not is_role_restricted(role, frigate_config):
+        return None
+
+    if camera == "birdseye":
+        return 403
+
+    allowed_cameras = User.get_allowed_cameras(
+        role, frigate_config.auth.roles, set(frigate_config.cameras.keys())
+    )
+    return None if camera in allowed_cameras else 403
 
 
 async def require_restream_access(

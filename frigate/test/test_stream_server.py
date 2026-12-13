@@ -17,6 +17,7 @@ from frigate.video.stream_server import (
     configured_streams,
     hwaccel_for,
     is_internal_stream_of,
+    output_server_config,
     record_audio_for,
     restream_name,
     server_config,
@@ -378,6 +379,48 @@ class TestSupervisorWebrtcCandidate(unittest.TestCase):
         ):
             with self.assertLogs("frigate.video.stream_server", "WARNING"):
                 assert supervisor_webrtc_candidate() is None
+
+
+class TestOutputConfig(unittest.TestCase):
+    def setUp(self) -> None:
+        self.camera = {
+            "ffmpeg": {"inputs": [{"path": "rtsp://cam/main", "roles": ["detect"]}]},
+            "detect": {"height": 720, "width": 1280},
+            "live": {"height": 361, "quality": 4},
+            "record": {"enabled": True, "preview": {"quality": "high"}},
+            "birdseye": {"order": 3, "modes": ["alerts", "motion"]},
+        }
+
+    def test_cameras_carry_their_live_preview_and_birdseye_settings(self):
+        output = output_server_config(
+            frigate_config(
+                self.camera, birdseye={"enabled": True, "width": 1280, "height": 700}
+            )
+        )
+        front = output["cameras"]["front"]
+
+        self.assertEqual((front["width"], front["height"]), (1280, 720))
+        self.assertEqual((front["live_width"], front["live_height"]), (640, 360))
+        self.assertEqual(front["live_quality"], 4)
+        self.assertTrue(front["record"])
+        self.assertEqual(front["preview_qmax"], 25)
+        self.assertEqual(front["birdseye_modes"], ["alerts", "motion"])
+        self.assertEqual(front["birdseye_order"], 3)
+        # the canvas is fitted to a supported aspect ratio
+        self.assertEqual(
+            (output["birdseye"]["width"], output["birdseye"]["height"]), (1280, 720)
+        )
+
+    def test_disabled_and_replay_cameras_have_no_outputs(self):
+        self.camera["enabled"] = False
+        output = output_server_config(frigate_config(self.camera))
+        self.assertEqual(output["cameras"], {})
+
+    def test_the_birdseye_restream_is_encoded_by_the_session(self):
+        config = frigate_config(
+            self.camera, birdseye={"enabled": True, "restream": True}
+        )
+        self.assertEqual(configured_streams(config)["birdseye"], ["birdseye:"])
 
 
 if __name__ == "__main__":

@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from frigate.output.preview import PREVIEW_FRAME_TYPE, get_most_recent_preview_frame
+from frigate.util.preview import PREVIEW_FRAME_TYPE, get_most_recent_preview_frame
 
 
 class TestPreviewLoader(unittest.TestCase):
@@ -14,7 +14,7 @@ class TestPreviewLoader(unittest.TestCase):
         self.preview_dir = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.preview_dir, ignore_errors=True)
         cache_dir_patch = patch(
-            "frigate.output.preview.PREVIEW_CACHE_DIR", self.preview_dir
+            "frigate.util.preview.PREVIEW_CACHE_DIR", self.preview_dir
         )
         cache_dir_patch.start()
         self.addCleanup(cache_dir_patch.stop)

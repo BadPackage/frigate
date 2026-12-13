@@ -33,20 +33,28 @@ from frigate.comms.zmq_proxy import SOCKET_PUB
 from frigate.config import CameraConfig, FrigateConfig
 from frigate.config.classification import AudioTranscriptionModelEnum, ModelSizeEnum
 from frigate.const import (
-    BIRDSEYE_PIPE,
+    BASE_DIR,
     CACHE_DIR,
+    CLIPS_DIR,
     FFMPEG_HWACCEL_NVIDIA,
     FFMPEG_HWACCEL_VAAPI,
+    INSTALL_DIR,
     MODEL_CACHE_DIR,
+    REPLAY_CAMERA_PREFIX,
     STREAM_TYPE_SUB,
 )
 from frigate.detectors.enrichment_client import enrichment_socket_path
-from frigate.ffmpeg_presets import parse_preset_hardware_acceleration_encode
 from frigate.object_detection.base import onnxruntime_library
+from frigate.util.birdseye import get_canvas_shape
 from frigate.util.builtin import get_ffmpeg_arg_list, get_record_segment_time
 from frigate.util.config import resolve_ffmpeg_path
 from frigate.util.env import substitute_frigate_vars
 from frigate.util.live_streams import generated_transcode_streams
+from frigate.util.preview import (
+    PREVIEW_QMAX,
+    PREVIEW_QUALITY_BIT_RATES,
+    PREVIEW_QUALITY_WEBP,
+)
 from frigate.util.services import is_restricted_restream_source
 
 logger = logging.getLogger(__name__)
@@ -59,6 +67,7 @@ CONTROL_SOCKET = os.environ.get(
 )
 STATS_PATH = os.path.join(SHM_DIR, "frigate_stream.json")
 GENAI_TIMEOUT = 120.0
+BIRDSEYE_SOURCE = "birdseye:"
 
 # streams made for camera inputs that aren't restreams; the server neither
 # lists nor serves them, since their sources hold the camera's credentials
@@ -224,18 +233,9 @@ def configured_streams(config: FrigateConfig) -> dict[str, list[str]]:
         streams.setdefault(name, [source])
 
     if config.birdseye.restream:
-        birdseye = config.birdseye
-        pipe_input = (
-            f"-f rawvideo -pix_fmt yuv420p -video_size "
-            f"{birdseye.width}x{birdseye.height} -r 10 -i {BIRDSEYE_PIPE}"
-        )
-        command = parse_preset_hardware_acceleration_encode(
-            config.ffmpeg.ffmpeg_path,
-            config.ffmpeg.hwaccel_args,
-            pipe_input,
-            "-rtsp_transport tcp -f rtsp {output}",
-        )
-        streams["birdseye"] = [f"exec:{command}"]
+        # the session encodes the canvas into this stream while it has
+        # consumers
+        streams["birdseye"] = [BIRDSEYE_SOURCE]
 
     return streams
 
@@ -486,6 +486,68 @@ def server_config(config: FrigateConfig) -> dict[str, Any]:
             "onnxruntime": onnxruntime_library(),
         },
         "transcription": transcription_server_config(config),
+        "output": output_server_config(config),
+    }
+
+
+def birdseye_logo() -> str | None:
+    """A custom logo in the media folder wins over Frigate's own."""
+    for path in (
+        os.path.join(BASE_DIR, "custom.png"),
+        os.path.join(INSTALL_DIR, "frigate/images/birdseye.png"),
+    ):
+        if os.path.exists(path):
+            return path
+
+    return None
+
+
+def output_server_config(config: FrigateConfig) -> dict[str, Any]:
+    """What the session's outputs (JSMpeg, previews, Birdseye) need to know,
+    sent again whenever it changes."""
+    birdseye = config.birdseye
+    width, height = get_canvas_shape(birdseye.width, birdseye.height)
+    cameras: dict[str, Any] = {}
+
+    for name, camera in config.cameras.items():
+        if not camera.enabled_in_config or name.startswith(REPLAY_CAMERA_PREFIX):
+            continue
+
+        frame_height, frame_width = camera.frame_shape
+        live_height = camera.live.height // 2 * 2
+        quality = camera.record.preview.quality
+        cameras[name] = {
+            "enabled": bool(camera.enabled),
+            "width": frame_width,
+            "height": frame_height,
+            "live_width": int(live_height * frame_width / frame_height) // 2 * 2,
+            "live_height": live_height,
+            "live_quality": camera.live.quality,
+            "record": bool(camera.record.enabled),
+            "preview_webp_quality": PREVIEW_QUALITY_WEBP[quality],
+            "preview_bit_rate": PREVIEW_QUALITY_BIT_RATES[quality],
+            "preview_qmax": PREVIEW_QMAX[quality],
+            "stationary_threshold": camera.detect.stationary.threshold,
+            "birdseye": bool(camera.birdseye.enabled),
+            "birdseye_modes": [mode.value for mode in camera.birdseye.modes],
+            "birdseye_order": camera.birdseye.order,
+        }
+
+    return {
+        "clips_dir": CLIPS_DIR,
+        "birdseye": {
+            "enabled": bool(birdseye.enabled),
+            "restream": bool(birdseye.restream),
+            "width": width,
+            "height": height,
+            "quality": birdseye.quality,
+            "inactivity_threshold": float(birdseye.inactivity_threshold),
+            "scaling_factor": float(birdseye.layout.scaling_factor),
+            "max_cameras": birdseye.layout.max_cameras,
+            "idle_heartbeat_fps": float(birdseye.idle_heartbeat_fps),
+            "logo": birdseye_logo(),
+        },
+        "cameras": cameras,
     }
 
 
@@ -596,6 +658,15 @@ class StreamServer:
             self._streams.pop(name, None)
             self._startup["streams"].pop(name, None)
             self._send({"command": "remove_stream", "name": name})
+
+    def set_output(self, output: dict[str, Any]) -> None:
+        """Send the outputs' config if it changed; a new session gets it too."""
+        with self._lock:
+            if self._startup.get("output") == output:
+                return
+
+            self._startup["output"] = output
+            self._send({"command": "output", "config": output})
 
     def reconnect(self, name: str) -> None:
         with self._lock:
