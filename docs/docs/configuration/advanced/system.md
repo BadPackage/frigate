@@ -61,14 +61,14 @@ logger:
 
 ### `environment_vars`
 
-This section sets environment variables in the Frigate process for those unable to modify the environment of the container, like within Home Assistant OS. It's meant for process settings such as `LIBVA_DRIVER_NAME` or the TensorFlow thread counts below. Docker users should set environment variables in their `docker run` command (`-e LIBVA_DRIVER_NAME=i965`) or `docker-compose.yml` file (`environment:` section) instead. Values set here are stored in plain text in your config file, so credentials belong in `secrets.yaml`, Docker environment variables, or Docker secrets instead.
+This section sets environment variables in the Frigate process for those unable to modify the environment of the container, like within Home Assistant OS. It's meant for process settings such as `LIBVA_DRIVER_NAME`. Docker users should set environment variables in their `docker run` command (`-e LIBVA_DRIVER_NAME=i965`) or `docker-compose.yml` file (`environment:` section) instead. Values set here are stored in plain text in your config file, so credentials belong in `secrets.yaml`, Docker environment variables, or Docker secrets instead.
 
 Besides `FRIGATE_` names, only these are accepted, and a variable already set in the container environment keeps its container value:
 
 - `LIBVA_DRIVER_NAME` and `HSA_OVERRIDE_GFX_VERSION`
-- `TF_INTRA_OP_PARALLELISM_THREADS`, `TF_INTER_OP_PARALLELISM_THREADS`, `TF_DATASET_THREAD_POOL_SIZE`, and `SHM_MAX_FRAMES`
+- `SHM_MAX_FRAMES`
 - `USE_FP16` and `HF_HUB_OFFLINE`
-- `HF_ENDPOINT`, `GITHUB_ENDPOINT`, `GITHUB_RAW_ENDPOINT`, and `TF_KERAS_MOBILENET_V2_WEIGHTS_URL` (an `http://` or `https://` URL)
+- `HF_ENDPOINT`, `GITHUB_ENDPOINT`, and `GITHUB_RAW_ENDPOINT` (an `http://` or `https://` URL)
 
 Any other name is ignored with a warning and must be set in the container environment.
 
@@ -92,34 +92,6 @@ Names prefixed with `FRIGATE_` can also be referenced elsewhere in your configur
 ```yaml
 environment_vars:
   LIBVA_DRIVER_NAME: radeonsi
-```
-
-</TabItem>
-</ConfigTabs>
-
-#### TensorFlow Thread Configuration
-
-If you encounter thread creation errors during classification model training, you can limit TensorFlow's thread usage:
-
-<ConfigTabs>
-<TabItem value="ui">
-
-Navigate to <NavPath path="Settings > System > Environment variables" /> and add the following variables:
-
-| Variable                          | Description                                    |
-| --------------------------------- | ---------------------------------------------- |
-| `TF_INTRA_OP_PARALLELISM_THREADS` | Threads within operations (`0` = use default)  |
-| `TF_INTER_OP_PARALLELISM_THREADS` | Threads between operations (`0` = use default) |
-| `TF_DATASET_THREAD_POOL_SIZE`     | Data pipeline threads (`0` = use default)      |
-
-</TabItem>
-<TabItem value="yaml">
-
-```yaml
-environment_vars:
-  TF_INTRA_OP_PARALLELISM_THREADS: "2" # Threads within operations (0 = use default)
-  TF_INTER_OP_PARALLELISM_THREADS: "2" # Threads between operations (0 = use default)
-  TF_DATASET_THREAD_POOL_SIZE: "2" # Data pipeline threads (0 = use default)
 ```
 
 </TabItem>

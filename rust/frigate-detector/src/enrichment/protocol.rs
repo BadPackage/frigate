@@ -3,6 +3,10 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::classify::{
+    ClassifyLoadParams, ClassifyLoadResult, ClassifyPredictParams, ClassifyPredictResult,
+    ClassifyTrainParams, ClassifyTrainResult,
+};
 use crate::face::{
     FaceConfigureParams, FaceConfigureResult, FaceDetectCropResult, FaceMatchResult,
     FaceProcessShmParams, FaceProcessShmResult,
@@ -104,6 +108,12 @@ pub(super) enum Request {
         threshold: f32,
     },
     FaceClearGallery,
+    ClassifyLoad(ClassifyLoadParams),
+    ClassifyUnload {
+        name: String,
+    },
+    ClassifyPredict(ClassifyPredictParams),
+    ClassifyTrain(ClassifyTrainParams),
     WhisperTranscribeWav {
         #[serde(default)]
         language: Option<String>,
@@ -177,6 +187,21 @@ pub(super) enum ResponseHeader {
         ok: bool,
         #[serde(flatten)]
         result: FaceDetectCropResult,
+    },
+    ClassifyLoad {
+        ok: bool,
+        #[serde(flatten)]
+        result: ClassifyLoadResult,
+    },
+    ClassifyPredict {
+        ok: bool,
+        #[serde(flatten)]
+        result: ClassifyPredictResult,
+    },
+    ClassifyTrain {
+        ok: bool,
+        #[serde(flatten)]
+        result: ClassifyTrainResult,
     },
     WhisperTranscribeWav {
         ok: bool,

@@ -10,9 +10,6 @@ cryptography == 50.0.*
 pathvalidate == 3.3.*
 markupsafe == 3.0.*
 python-multipart == 0.0.34
-# Classification Model Training
-tensorflow == 2.22.* ; platform_machine == 'aarch64'
-tensorflow-cpu == 2.22.* ; platform_machine == 'x86_64'
 # General
 onvif-zeep-async == 4.3.*
 paho-mqtt == 2.2.*
@@ -53,5 +50,3 @@ pywebpush == 2.5.*
 h2 == 4.4.*
 # Prometheus metrics
 prometheus-client == 0.26.*
-# TFLite (LiteRT is the renamed tflite_runtime, which stopped at Python 3.12)
-ai-edge-litert == 2.4.*

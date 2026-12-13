@@ -117,7 +117,7 @@ pub(super) fn decode_image_bytes_to_rgb(bytes: &[u8]) -> Result<Image, String> {
     Ok(Image::from_data(w as usize, h as usize, 3, rgb.into_raw()))
 }
 
-pub(super) fn open_image_file_to_rgb(path: &Path) -> Result<Image, String> {
+pub(crate) fn open_image_file_to_rgb(path: &Path) -> Result<Image, String> {
     let dyn_img =
         image::open(path).map_err(|e| format!("failed to open image {}: {e}", path.display()))?;
     let rgb = dyn_img.to_rgb8();
@@ -125,14 +125,14 @@ pub(super) fn open_image_file_to_rgb(path: &Path) -> Result<Image, String> {
     Ok(Image::from_data(w as usize, h as usize, 3, rgb.into_raw()))
 }
 
-pub(super) struct ShmCropReader {
+pub(crate) struct ShmCropReader {
     dir: PathBuf,
     frames: Frames,
     ledgers: HashMap<String, (u64, Mmap)>,
 }
 
 impl ShmCropReader {
-    pub(super) fn new(dir: PathBuf) -> Self {
+    pub(crate) fn new(dir: PathBuf) -> Self {
         Self {
             frames: Frames::new(&dir),
             dir,
@@ -191,7 +191,7 @@ impl ShmCropReader {
         None
     }
 
-    pub(super) fn read_crop(
+    pub(crate) fn read_crop(
         &mut self,
         shm_name: Option<&str>,
         camera: Option<&str>,

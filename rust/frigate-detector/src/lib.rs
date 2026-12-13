@@ -4,6 +4,7 @@
 
 pub mod log;
 
+pub mod classify;
 pub mod config;
 pub mod decode;
 pub mod engine;

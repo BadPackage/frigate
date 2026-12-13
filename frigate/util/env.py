@@ -177,9 +177,6 @@ _URL = re.compile(r"https?://\S+")
 # Anything else, such as LD_PRELOAD, can load code into Frigate or its children.
 _ALLOWED_ENV_VARS: dict[str, re.Pattern[str]] = {
     "LIBVA_DRIVER_NAME": re.compile(r"[A-Za-z0-9_]+"),
-    "TF_INTRA_OP_PARALLELISM_THREADS": _INT,
-    "TF_INTER_OP_PARALLELISM_THREADS": _INT,
-    "TF_DATASET_THREAD_POOL_SIZE": _INT,
     "SHM_MAX_FRAMES": _INT,
     "USE_FP16": _WORD,
     "HF_HUB_OFFLINE": _WORD,
@@ -187,7 +184,6 @@ _ALLOWED_ENV_VARS: dict[str, re.Pattern[str]] = {
     "HF_ENDPOINT": _URL,
     "GITHUB_ENDPOINT": _URL,
     "GITHUB_RAW_ENDPOINT": _URL,
-    "TF_KERAS_MOBILENET_V2_WEIGHTS_URL": _URL,
 }
 
 # Auth reads it from os.environ; every other FRIGATE_ name only feeds substitution.

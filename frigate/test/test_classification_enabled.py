@@ -1,24 +1,12 @@
 """Tests that disabled custom classification models are not registered or run."""
 
-import sys
 import unittest
 from unittest.mock import MagicMock
 
-# Mock TFLite before importing the maintainer / classification modules
-_MOCK_MODULES = [
-    "tflite_runtime",
-    "tflite_runtime.interpreter",
-    "ai_edge_litert",
-    "ai_edge_litert.interpreter",
-]
-for mod in _MOCK_MODULES:
-    if mod not in sys.modules:
-        sys.modules[mod] = MagicMock()
-
-from frigate.data_processing.real_time.custom_classification import (  # noqa: E402
+from frigate.data_processing.real_time.custom_classification import (
     CustomObjectClassificationProcessor,
 )
-from frigate.embeddings.maintainer import EmbeddingMaintainer  # noqa: E402
+from frigate.embeddings.maintainer import EmbeddingMaintainer
 
 
 class TestCustomClassificationEnabledGating(unittest.TestCase):

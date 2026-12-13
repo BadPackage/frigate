@@ -649,6 +649,100 @@ class EnrichmentClient:
     def face_clear_gallery(self) -> None:
         self._rpc({"op": "face_clear_gallery"}, retry_on_stale=True)
 
+    def classify_load(
+        self,
+        name: str,
+        kind: str,
+        path: str,
+        *,
+        backbone_path: str | None = None,
+        device: str = "CPU",
+    ) -> int:
+        """Load a classification model; returns its class count."""
+        header, _ = self._rpc(
+            {
+                "op": "classify_load",
+                "name": name,
+                "kind": kind,
+                "path": path,
+                "backbone_path": backbone_path,
+                "device": device,
+            },
+            timeout=self.load_timeout,
+            retry_on_stale=True,
+        )
+        return int(header["classes"])
+
+    def classify_unload(self, name: str) -> None:
+        self._rpc({"op": "classify_unload", "name": name}, retry_on_stale=True)
+
+    def classify_predict(
+        self,
+        name: str,
+        *,
+        bbox: tuple[int, int, int, int] | list[int] = (0, 0, 0, 0),
+        width: int = 0,
+        height: int = 0,
+        shm_name: str | None = None,
+        camera: str | None = None,
+        frame_time: float | None = None,
+        raw_rgb: np.ndarray | None = None,
+    ) -> np.ndarray | None:
+        """Class probabilities for a crop of a shared memory frame, or for an
+        RGB crop; None when the frame is gone or the crop is empty."""
+        header: dict[str, Any] = {"op": "classify_predict", "name": name}
+        payloads: list[memoryview] | None = None
+
+        if raw_rgb is not None:
+            crop = np.ascontiguousarray(raw_rgb, dtype=np.uint8)
+            view = memoryview(crop).cast("B")
+            payloads = [view]
+            header.update(
+                raw_rgb_bytes=len(view),
+                crop_width=int(crop.shape[1]),
+                crop_height=int(crop.shape[0]),
+            )
+        else:
+            header.update(
+                shm_name=shm_name,
+                camera=camera,
+                frame_time=frame_time,
+                width=int(width),
+                height=int(height),
+                bbox=[int(v) for v in bbox],
+            )
+
+        resp, _ = self._rpc(header, payloads=payloads, retry_on_stale=False)
+
+        if resp.get("status") != "ok":
+            return None
+
+        return np.asarray(resp["probs"], dtype=np.float64)
+
+    def classify_train(
+        self,
+        dataset_dir: str,
+        model_dir: str,
+        backbone_path: str,
+        *,
+        device: str = "CPU",
+        timeout: float = 3600.0,
+    ) -> list[str]:
+        """Train a custom classification head; returns the class names in
+        output order."""
+        header, _ = self._rpc(
+            {
+                "op": "classify_train",
+                "dataset_dir": dataset_dir,
+                "model_dir": model_dir,
+                "backbone_path": backbone_path,
+                "device": device,
+            },
+            timeout=timeout,
+            retry_on_stale=True,
+        )
+        return [str(c) for c in header["classes"]]
+
     def whisper_transcribe_wav(
         self,
         wav_bytes: bytes | bytearray | memoryview,
