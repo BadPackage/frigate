@@ -35,7 +35,6 @@ docker run -e FRIGATE_MEMRAY_MODULES="frigate.embeddings" \
 
 Frigate processes are named using a module-based naming scheme. Common module names include:
 
-- `frigate.review_segment_manager` - Review segment processing
 - `frigate.recording_manager` - Recording management
 - `frigate.capture` - Camera capture processes (all cameras with this module name)
 - `frigate.output` - Output processing
