@@ -13,6 +13,7 @@ pub use align::{
     FACE_TEMPLATE, FACE_TEMPLATE_SIZE, Similarity2D, align_face, estimate_similarity_lmeds,
 };
 pub use crop::i420_crop_to_rgb;
+pub(crate) use crop::{ShmCropReader, open_image_file_to_rgb};
 pub use detect::{
     CROP_PADDING, FaceDetection, NMS_THRESHOLD, RawDetection, SCRFD_ANCHORS_PER_POINT,
     SCRFD_INPUT_SIZE, SCRFD_STRIDES, box_area, decode_scrfd, nms_boxes, pad_rgb_black,

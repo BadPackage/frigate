@@ -119,6 +119,28 @@ RUN --mount=type=bind,from=uv,source=/uv,target=/usr/local/bin/uv \
     && rm -rf /tmp/1.tflite /tmp/uv-python /tmp/uv-cache \
     && chmod a+r /rootfs/cpu_audio_model.onnx
 
+FROM wget AS classification-models
+ARG BIRD_TFLITE_SHA256=350fcd8cf1df1560060d464595dfed8b174b05792788052896004848d9ad04f9
+ARG BIRD_LABELS_SHA256=a16108dfe3f8daff015b87a97ab6a17e717b9b1bccd719f6d8f747746d7b9277
+ARG MOBILENET_V2_WEIGHTS_SHA256=df1c3db1d0d9193719c4c70f707c56f7021f999f825bdc57454c275cf6def19f
+RUN --mount=type=bind,from=uv,source=/uv,target=/usr/local/bin/uv \
+    --mount=type=bind,source=docker/main/build_classification_models.py,target=/deps/build_classification_models.py \
+    mkdir -p /rootfs \
+    && wget -qO /tmp/bird.tflite https://raw.githubusercontent.com/google-coral/test_data/master/mobilenet_v2_1.0_224_inat_bird_quant.tflite \
+    && echo "$BIRD_TFLITE_SHA256  /tmp/bird.tflite" | sha256sum -c - \
+    && wget -qO /rootfs/bird_labelmap.txt https://raw.githubusercontent.com/google-coral/test_data/master/inat_bird_labels.txt \
+    && echo "$BIRD_LABELS_SHA256  /rootfs/bird_labelmap.txt" | sha256sum -c - \
+    && wget -qO /tmp/mobilenet_v2.h5 https://storage.googleapis.com/tensorflow/keras-applications/mobilenet_v2/mobilenet_v2_weights_tf_dim_ordering_tf_kernels_0.35_224_no_top.h5 \
+    && echo "$MOBILENET_V2_WEIGHTS_SHA256  /tmp/mobilenet_v2.h5" | sha256sum -c - \
+    && export UV_PYTHON_INSTALL_DIR=/tmp/uv-python UV_CACHE_DIR=/tmp/uv-cache \
+    && build() { uv run --no-project --python 3.14 \
+        --with onnx==1.23.2 --with tflite==2.18.0 --with flatbuffers==25.12.19 --with numpy==2.5.5 --with h5py==3.16.0 \
+        python /deps/build_classification_models.py "$@"; } \
+    && build bird /tmp/bird.tflite /rootfs/bird_model.onnx \
+    && build backbone /tmp/mobilenet_v2.h5 /rootfs/classification_backbone.onnx \
+    && rm -rf /tmp/bird.tflite /tmp/mobilenet_v2.h5 /tmp/uv-python /tmp/uv-cache \
+    && chmod a+r /rootfs/*
+
 FROM wget AS models
 
 RUN wget -qO yolox_nano.onnx https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_nano.onnx \
@@ -187,6 +209,7 @@ COPY --from=sqlite-vec /usr/local/lib/ /usr/local/lib/
 COPY --from=s6-overlay /rootfs/ /
 COPY --from=models /rootfs/ /
 COPY --from=audio-model /rootfs/ /
+COPY --from=classification-models /rootfs/ /
 COPY --from=rust /rootfs/ /
 COPY docker/main/rootfs/ /
 
@@ -218,19 +241,6 @@ ENV PYTHONWARNINGS="ignore:::numpy.core.getlimits"
 
 # Disable ONNX Runtime's usage telemetry to Microsoft
 ENV ORT_DISABLE_TELEMETRY=1
-
-# TensorFlow C++ logging suppression (must be set before import)
-# TF_CPP_MIN_LOG_LEVEL: 0=all, 1=INFO+, 2=WARNING+, 3=ERROR+ (we use 3 for errors only)
-ENV TF_CPP_MIN_LOG_LEVEL=3
-# Suppress verbose logging from TensorFlow C++ code
-ENV TF_CPP_MIN_VLOG_LEVEL=3
-# Disable oneDNN optimization messages ("optimized with oneDNN...")
-ENV TF_ENABLE_ONEDNN_OPTS=0
-# Suppress AutoGraph verbosity during conversion
-ENV AUTOGRAPH_VERBOSITY=0
-# Google Logging (GLOG) suppression for TensorFlow components
-ENV GLOG_minloglevel=3
-ENV GLOG_logtostderr=0
 
 ENV PATH="/usr/local/python/current/bin:${PATH}"
 

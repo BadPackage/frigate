@@ -16,69 +16,46 @@ from frigate.comms.embeddings_updater import EmbeddingsRequestEnum, EmbeddingsRe
 from frigate.comms.inter_process import InterProcessRequestor
 from frigate.config import FfmpegConfig
 from frigate.const import (
+    CLASSIFICATION_BACKBONE_PATH,
     CLIPS_DIR,
     MODEL_CACHE_DIR,
-    PROCESS_PRIORITY_LOW,
     STREAM_TYPE_MAIN,
     UPDATE_MODEL_STATE,
 )
-from frigate.log import redirect_output_to_logger, suppress_stderr_during
+from frigate.detectors.enrichment_client import EnrichmentError, get_enrichment_client
 from frigate.models import Event, Recordings, ReviewSegment
 from frigate.types import ModelStatusTypesEnum
-from frigate.util.downloader import ModelDownloader
 from frigate.util.file import get_event_thumbnail_bytes, load_event_snapshot_image
 from frigate.util.image import (
     calculate_region,
     get_image_from_recording,
     relative_box_to_absolute,
 )
-from frigate.util.process import FrigateProcess
 from frigate.util.recording_coverage import recording_overlap
 
-BATCH_SIZE = 16
-EPOCHS = 50
-LEARNING_RATE = 0.001
 TRAINING_METADATA_FILE = ".training_metadata.json"
-CLASSIFICATION_INPUT_SIZE = (224, 224)
+# A trained model's head, run by frigate-detector on the shared backbone
+MODEL_HEAD_FILE = "model.head"
+# A model trained before as TFLite; frigate-detector reads its head
+LEGACY_MODEL_FILE = "model.tflite"
 
 logger = logging.getLogger(__name__)
 
 
-def resize_classification_image(image: np.ndarray) -> np.ndarray:
-    """Resize an image to the classification model input size.
+CLASSIFICATION_INPUT_SIZE = (224, 224)
 
-    Training and inference both need to use this, otherwise the model is
-    trained on different pixels than the ones it is later run on.
-    """
+
+def resize_classification_image(image: np.ndarray) -> np.ndarray:
+    """Resize an image to the classification model input size."""
     return cv2.resize(image, CLASSIFICATION_INPUT_SIZE)
 
 
-def prepare_training_dataset(dataset_dir: str, output_dir: str) -> None:
-    """Write a copy of the dataset that is resized the same way as inference.
-
-    The dataset holds crops at their original size. Keras would resize them
-    with nearest neighbor while inference uses cv2, so the images are resized
-    here and Keras is given images that are already the model input size.
-    """
-    for class_name in os.listdir(dataset_dir):
-        class_dir = os.path.join(dataset_dir, class_name)
-
-        if not os.path.isdir(class_dir):
-            continue
-
-        output_class_dir = os.path.join(output_dir, class_name)
-        os.makedirs(output_class_dir, exist_ok=True)
-
-        for file in os.listdir(class_dir):
-            img = cv2.imread(os.path.join(class_dir, file))
-
-            if img is None:
-                continue
-
-            output_path = os.path.join(output_class_dir, file)
-
-            if not cv2.imwrite(output_path, resize_classification_image(img)):
-                raise OSError(f"Failed to write training image {output_path}")
+def has_trained_model(model_dir: str) -> bool:
+    """Whether a custom classification model directory holds a trained model."""
+    return any(
+        os.path.exists(os.path.join(model_dir, name))
+        for name in (MODEL_HEAD_FILE, LEGACY_MODEL_FILE)
+    )
 
 
 def write_training_metadata(model_name: str, image_count: int) -> None:
@@ -169,177 +146,31 @@ def get_dataset_image_count(model_name: str) -> int:
     return total_count
 
 
-class ClassificationTrainingProcess(FrigateProcess):
-    def __init__(self, model_name: str) -> None:
-        self.BASE_WEIGHT_URL = os.environ.get(
-            "TF_KERAS_MOBILENET_V2_WEIGHTS_URL",
-            "",
+def train_classification_model(model_name: str) -> bool:
+    """Train a custom classification model on its dataset in frigate-detector.
+
+    frigate-detector writes the model's head; its labelmap and the training
+    metadata are written here once that succeeded.
+    """
+    model_name = model_name.strip()
+    dataset_dir = os.path.join(CLIPS_DIR, model_name, "dataset")
+    model_dir = os.path.join(MODEL_CACHE_DIR, model_name)
+
+    try:
+        classes = get_enrichment_client().classify_train(
+            dataset_dir, model_dir, CLASSIFICATION_BACKBONE_PATH
         )
-        model_name = model_name.strip()
-        super().__init__(
-            stop_event=None,
-            priority=PROCESS_PRIORITY_LOW,
-            name=f"model_training:{model_name}",
-        )
-        self.model_name = model_name
+    except (OSError, EOFError, EnrichmentError) as err:
+        logger.error("Training failed for %s: %s", model_name, err)
+        return False
 
-    def run(self) -> None:
-        self.pre_run_setup()
-        success = self.__train_classification_model()
-        exit(0 if success else 1)
+    with open(os.path.join(model_dir, "labelmap.txt"), "w") as f:
+        for class_name in classes:
+            f.write(f"{class_name}\n")
 
-    def __generate_representative_dataset_factory(self, dataset_dir: str):
-        def generate_representative_dataset():
-            image_paths = []
-            for root, dirs, files in os.walk(dataset_dir):
-                for file in files:
-                    if file.lower().endswith((".jpg", ".jpeg", ".png")):
-                        image_paths.append(os.path.join(root, file))
-
-            for path in image_paths[:300]:
-                img = cv2.imread(path)
-                img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
-                img = resize_classification_image(img)
-                img_array = np.array(img, dtype=np.float32) / 255.0
-                img_array = img_array[None, ...]
-                yield [img_array]
-
-        return generate_representative_dataset
-
-    @redirect_output_to_logger(logger, logging.DEBUG)
-    def __train_classification_model(self) -> bool:
-        """Train a classification model."""
-        try:
-            # import in the function so that tensorflow is not initialized multiple times
-            import tensorflow as tf
-            from tensorflow.keras import layers, models, optimizers
-            from tensorflow.keras.applications import MobileNetV2
-            from tensorflow.keras.preprocessing.image import ImageDataGenerator
-
-            dataset_dir = os.path.join(CLIPS_DIR, self.model_name, "dataset")
-            model_dir = os.path.join(MODEL_CACHE_DIR, self.model_name)
-            os.makedirs(model_dir, exist_ok=True)
-
-            num_classes = len(
-                [
-                    d
-                    for d in os.listdir(dataset_dir)
-                    if os.path.isdir(os.path.join(dataset_dir, d))
-                ]
-            )
-
-            if num_classes < 2:
-                logger.error(
-                    f"Training failed for {self.model_name}: Need at least 2 classes, found {num_classes}"
-                )
-                return False
-
-            weights_path = "imagenet"
-            # Download MobileNetV2 weights if not present
-            if self.BASE_WEIGHT_URL:
-                weights_path = os.path.join(
-                    MODEL_CACHE_DIR, "MobileNet", "mobilenet_v2_weights.h5"
-                )
-                if not os.path.exists(weights_path):
-                    logger.info("Downloading MobileNet V2 weights file")
-                    ModelDownloader.download_from_url(
-                        self.BASE_WEIGHT_URL, weights_path
-                    )
-
-            # Start with imagenet base model with 35% of channels in each layer
-            base_model = MobileNetV2(
-                input_shape=(224, 224, 3),
-                include_top=False,
-                weights=weights_path,
-                alpha=0.35,
-            )
-            base_model.trainable = False  # Freeze pre-trained layers
-
-            model = models.Sequential(
-                [
-                    base_model,
-                    layers.GlobalAveragePooling2D(),
-                    layers.Dense(128, activation="relu"),
-                    layers.Dropout(0.3),
-                    layers.Dense(num_classes, activation="softmax"),
-                ]
-            )
-
-            model.compile(
-                optimizer=optimizers.Adam(learning_rate=LEARNING_RATE),
-                loss="categorical_crossentropy",
-                metrics=["accuracy"],
-            )
-
-            # create training set, resized the same way as inference
-            with tempfile.TemporaryDirectory() as training_dir:
-                prepare_training_dataset(dataset_dir, training_dir)
-                datagen = ImageDataGenerator(rescale=1.0 / 255, validation_split=0.2)
-                train_gen = datagen.flow_from_directory(
-                    training_dir,
-                    target_size=CLASSIFICATION_INPUT_SIZE,
-                    batch_size=BATCH_SIZE,
-                    class_mode="categorical",
-                    subset="training",
-                )
-
-                total_images = train_gen.samples
-                logger.debug(
-                    f"Training {self.model_name}: {total_images} images across {num_classes} classes"
-                )
-
-                # write labelmap
-                class_indices = train_gen.class_indices
-                index_to_class = {v: k for k, v in class_indices.items()}
-                sorted_classes = [index_to_class[i] for i in range(len(index_to_class))]
-                with open(os.path.join(model_dir, "labelmap.txt"), "w") as f:
-                    for class_name in sorted_classes:
-                        f.write(f"{class_name}\n")
-
-                # train the model
-                logger.debug(f"Training {self.model_name} for {EPOCHS} epochs...")
-                model.fit(train_gen, epochs=EPOCHS, verbose=0)
-
-            logger.debug(f"Converting {self.model_name} to TFLite...")
-
-            # convert model to tflite
-            # Suppress stderr during conversion to avoid LLVM debug output
-            # (fully_quantize, inference_type, MLIR optimization messages, etc)
-            with suppress_stderr_during("tflite_conversion"):
-                converter = tf.lite.TFLiteConverter.from_keras_model(model)
-                converter.optimizations = [tf.lite.Optimize.DEFAULT]
-                converter.representative_dataset = (
-                    self.__generate_representative_dataset_factory(dataset_dir)
-                )
-                converter.target_spec.supported_ops = [
-                    tf.lite.OpsSet.TFLITE_BUILTINS_INT8
-                ]
-                converter.inference_input_type = tf.uint8
-                converter.inference_output_type = tf.uint8
-                tflite_model = converter.convert()
-
-            # write model
-            model_path = os.path.join(model_dir, "model.tflite")
-            with open(model_path, "wb") as f:
-                f.write(tflite_model)
-
-            # verify model file was written successfully
-            if not os.path.exists(model_path) or os.path.getsize(model_path) == 0:
-                logger.error(
-                    f"Training failed for {self.model_name}: Model file was not created or is empty"
-                )
-                return False
-
-            # write training metadata with image count
-            dataset_image_count = get_dataset_image_count(self.model_name)
-            write_training_metadata(self.model_name, dataset_image_count)
-
-            logger.info(f"Finished training {self.model_name}")
-            return True
-
-        except Exception as e:
-            logger.exception(f"Training failed for {self.model_name}: {e}")
-            return False
+    write_training_metadata(model_name, get_dataset_image_count(model_name))
+    logger.info("Finished training %s", model_name)
+    return True
 
 
 def kickoff_model_training(
@@ -355,17 +186,7 @@ def kickoff_model_training(
         },
     )
 
-    # run training in sub process so that
-    # tensorflow will free CPU / GPU memory
-    # upon training completion
-    training_process = ClassificationTrainingProcess(model_name)
-    training_process.start()
-    training_process.join()
-
-    # check if training succeeded by examining the exit code
-    training_success = training_process.exitcode == 0
-
-    if training_success:
+    if train_classification_model(model_name):
         # reload model and mark training as complete
         embeddingRequestor.send_data(
             EmbeddingsRequestEnum.reload_classification_model.value,
@@ -379,9 +200,6 @@ def kickoff_model_training(
             },
         )
     else:
-        logger.error(
-            f"Training subprocess failed for {model_name} (exit code: {training_process.exitcode})"
-        )
         # mark training as failed so UI shows error state
         # don't reload the model since it failed
         requestor.send_data(

@@ -5,6 +5,7 @@ use ort::environment::Environment;
 
 use super::ort_backend::OrtBackend;
 use super::store::{ModelRunner, ModelStore, SessionBackend, SessionStore};
+use crate::classify::ClassifyEngine;
 use crate::config::ProviderOptions;
 use crate::face::FaceEngine;
 use crate::semantic::SemanticEngine;
@@ -21,6 +22,7 @@ pub struct EnrichmentRegistry {
     pub(super) store: Arc<dyn ModelStore>,
     pub(super) semantic: SemanticEngine,
     pub(super) face: FaceEngine,
+    pub(super) classify: ClassifyEngine,
     pub(super) whisper: Arc<dyn WhisperBackend>,
 }
 
@@ -51,7 +53,8 @@ impl EnrichmentRegistry {
         Self {
             store,
             semantic: SemanticEngine::new(runner.clone()),
-            face: FaceEngine::new(runner, shm_dir),
+            face: FaceEngine::new(runner.clone(), shm_dir.clone()),
+            classify: ClassifyEngine::new(runner, shm_dir),
             whisper,
         }
     }

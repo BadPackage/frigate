@@ -161,6 +161,22 @@ fn dispatch(
             registry.face.clear_gallery();
             (ResponseHeader::Ok { ok: true }, Vec::new())
         }
+        Request::ClassifyLoad(params) => respond(registry.classify.load(params), |result| {
+            ResponseHeader::ClassifyLoad { ok: true, result }
+        }),
+        Request::ClassifyUnload { name } => {
+            registry.classify.unload(&name);
+            (ResponseHeader::Ok { ok: true }, Vec::new())
+        }
+        Request::ClassifyPredict(params) => {
+            let raw_rgb = read_payload(stream, params.raw_rgb_bytes, "raw RGB")?;
+            respond(registry.classify.predict(params, &raw_rgb), |result| {
+                ResponseHeader::ClassifyPredict { ok: true, result }
+            })
+        }
+        Request::ClassifyTrain(params) => respond(registry.classify.train(params), |result| {
+            ResponseHeader::ClassifyTrain { ok: true, result }
+        }),
         Request::WhisperTranscribeWav {
             language,
             device,

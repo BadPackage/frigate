@@ -1,6 +1,5 @@
 """Tests for DeferredRealtimeProcessorApi."""
 
-import sys
 import time
 import unittest
 from typing import Any
@@ -9,19 +8,7 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 
 from frigate.data_processing.real_time.api import DeferredRealtimeProcessorApi
-
-# Mock TFLite before importing classification module
-_MOCK_MODULES = [
-    "tflite_runtime",
-    "tflite_runtime.interpreter",
-    "ai_edge_litert",
-    "ai_edge_litert.interpreter",
-]
-for mod in _MOCK_MODULES:
-    if mod not in sys.modules:
-        sys.modules[mod] = MagicMock()
-
-from frigate.data_processing.real_time.custom_classification import (  # noqa: E402
+from frigate.data_processing.real_time.custom_classification import (
     CustomObjectClassificationProcessor,
 )
 
@@ -161,9 +148,7 @@ class TestCustomObjectClassificationDeferred(unittest.TestCase):
             proc = CustomObjectClassificationProcessor(
                 config, model_config, publisher, requestor, metrics
             )
-        proc.interpreter = None
-        proc.tensor_input_details = [{"index": 0}]
-        proc.tensor_output_details = [{"index": 0}]
+        proc.classifier = None
         proc.labelmap = {0: "labrador", 1: "poodle", 2: "none"}
         return proc
 
@@ -183,9 +168,9 @@ class TestCustomObjectClassificationDeferred(unittest.TestCase):
         self.assertNotIn("obj1", proc.classification_history)
 
     def test_drain_results_empty_when_no_model(self):
-        """With no interpreter, process_frame saves training images but emits no results."""
+        """With no trained model, process_frame saves training images but emits no results."""
         proc = self._make_processor()
-        proc.interpreter = None
+        proc.classifier = None
 
         frame = np.zeros((150, 100), dtype=np.uint8)
         obj_data = {

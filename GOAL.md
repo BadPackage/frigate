@@ -31,6 +31,11 @@
   - Fast playback: hls.js forward buffer scales with the rate but is capped at 60 MB (30 MB behind), under the SourceBuffer quota; a stall above 1x with media buffered (the decoder can't keep up, as with 4K at 16x), or any stall from 4x up, switches to keyframes-only segments (`keyframes=1` in `vod/package.rs`, each keyframe stretched to the next) until the rate drops; the auto quality governor measures bandwidth against the bitrate times the playback rate
   - Camera sessions: Frigate connects to `/tmp/frigate-stream/control.sock`; each connection runs a `frigate-stream session` child (crash isolation, ports and children released when it ends)
   - Removed: `build_nginx.sh`, the nginx Dockerfile stage, nginx confs/templates, tempio, certsync
+- **TensorFlow & LiteRT dropped** (no ML runtime left in Python):
+  - `build_classification_models.py` builds both models at image build: Google's uint8 bird classifier as an ONNX QDQ graph (normalized scores identical to TFLite) and the frozen MobileNetV2-0.35 backbone from the Keras weights (within 4e-5 of Keras); both ship in the image, nothing downloads at runtime
+  - `frigate-detector` `classify/`: bird and custom classification over RPC (`classify_load`/`predict`/`train`), crops read from `/dev/shm` or sent as RGB; one backbone session for every custom model, each model only a small head (`model.head`); heads of old `model.tflite` models are read from the flatbuffer and run on the shared backbone (within 0.002 of the Keras float model)
+  - Training: features computed once, then the 128-unit head trained with Adam in Rust on every dataset image (Keras held 20% back and never used it); `ClassificationTrainingProcess` gone
+  - Removed `tensorflow`, `tensorflow-cpu`, `ai-edge-litert`, the TF/GLOG env vars, TF log filters and dead stderr helpers, the `TF_*` `environment_vars` and `TF_KERAS_MOBILENET_V2_WEIGHTS_URL`
 - **Real-camera verification** (2026-12-13): the whole app tested clean on the user's cameras, including the RTX 4060
 - **Code health**:
   - `av.rs` range-checks FFmpeg pixel/sample format values before converting them to Rust enums (no UB on formats newer than the bindings)
@@ -38,13 +43,7 @@
 
 ## Next Steps
 
-### 1. Drop TensorFlow & LiteRT (zero ML runtimes in Python)
-- **Bird classification (`bird.py`)**: TFLite -> ONNX (`mobilenet_v2_1.0_224_inat_bird_quant`, extending `build_audio_model.py` pattern), run in `frigate-detector` with zero-copy `/dev/shm` crop
-- **Custom classification inference (`custom_classification.py`)**: ONE shared frozen MobileNetV2-0.35 ONNX backbone in `frigate-detector` + per-model compact head weights (`classify_load`/`unload`/`predict_shm`), zero-copy `/dev/shm` crop; old `.tflite` models keep loading
-- **Custom classification training (`util/classification.py`)**: extract 1280-D features once via shared MobileNetV2 ONNX + pure-Rust Adam 2-layer MLP trainer (`1280 -> 128 ReLU -> Dropout 0.3 -> C Softmax`) in `frigate-detector` (`classify_train`), preserving `UPDATE_MODEL_STATE`, `labelmap.txt`, `.training_metadata.json`; this also removes `ClassificationTrainingProcess`
-- **Cleanup**: remove `tensorflow`, `tensorflow-cpu`, `ai-edge-litert` from `docker/main/requirements-wheels.txt`; remove TF/GLOG env vars from `docker/main/Dockerfile` and TF/TFLite log filters from `frigate/log.py`; update classification tests; scan `frigate/` imports against the image for transitive wheels that disappear
-
-### 2. Fold recording, review and output into existing services
+### 1. Fold recording, review and output into existing services
 Three Python processes go away without adding a new one: each part moves to the service that already holds its inputs. Media work goes to `frigate-stream` and bookkeeping goes to the main Python process. Python stays the only SQLite writer until the control plane itself moves to Rust.
 
 | Today | Moves to | Removes |
@@ -53,23 +52,23 @@ Three Python processes go away without adding a new one: each part moves to the 
 | `frigate.recording_manager` (`record/maintainer.py`) | segment facts and faststart MP4s from `frigate-stream`; keep/drop and DB rows as a main-process thread | one Python process; one `ffprobe` and one `ffmpeg -c copy` spawn per kept segment per stream |
 | `frigate.output` (`output/`) | `frigate-stream` | one Python process, the 8082 WS server, the JSMpeg/Birdseye/preview `ffmpeg` children, the Birdseye FIFO + `exec:` restream `ffmpeg`, the shared-memory frame read-back in Python |
 
-**2.0 Baseline** (before any change, on the test host): RSS and CPU per process, process count, `ffmpeg`/`ffprobe` spawns over 10 min, API p95 latency (for example `/api/review` and `/api/events`). Each later step reports against it.
+**1.0 Baseline** (before any change, on the test host): RSS and CPU per process, process count, `ffmpeg`/`ffprobe` spawns over 10 min, API p95 latency (for example `/api/review` and `/api/events`). Each later step reports against it.
 
-**2.1 Shared thread guard** (`frigate/util/`): runs a maintainer thread, logs a crash with its traceback and restarts it with backoff. It takes over the watchdog's job for anything moved into the main process; without it a crashed thread dies silently. Unit test it.
+**1.1 Shared thread guard** (`frigate/util/`): runs a maintainer thread, logs a crash with its traceback and restarts it with backoff. It takes over the watchdog's job for anything moved into the main process; without it a crashed thread dies silently. Unit test it.
 
-**2.2 Review into the main process**
+**1.2 Review into the main process**
 - Start `ReviewSegmentMaintainer` from `app.py` under the guard; drop `ReviewProcess` (`review/review.py`), its watchdog spec and `processes["review_segment"]`; check the System page copes with the missing key
 - Keep its ZMQ detection subscription: audio detections (`frigate-stream`) and `EmbeddingMaintainer` publish on the same proxy, so an in-process feed from `TrackedObjectProcessor` alone would miss them
 - Done when: review tests pass, review segments, thumbnails and MQTT `reviews` match the baseline on the host, API p95 within baseline
 
-**2.3 Recording**
+**1.3 Recording**
 1. Move `RecordingMaintainer` into the main process under the guard (it is already a thread; `record/record.py` only wraps it with its own DB handle). Drop `RecordProcess`, its watchdog spec and `processes["recording"]`
 2. Segment reports: when `record.rs` closes a segment it sends camera, stream type, cache path, start, duration, video/audio codec, audio rate, audio duration and keyframes as a structured line on the session's control connection (Python already reads that connection's lines in `StreamServer._forward_logs`). The maintainer takes these from a queue instead of `get_video_properties` (`record/maintainer.py:614`); `ffprobe` stays only for a cache file with no report (lost report, leftover from before a restart)
 3. Faststart at close: `record.rs` writes `moov` before `mdat` (rewrite within the tmpfs cache at close) and sets `creation_time`, so keeping a segment is a file copy instead of `ffmpeg -c copy -movflags +faststart` (`move_segment`, `record/maintainer.py:978`). Check the VOD packager, exports and `motion_search.py` on the new layout
 - Done when: zero `ffprobe`/`ffmpeg` spawns from recording over 10 min, `Recordings` rows (start chains, durations, keyframes, audio fields) match the baseline, playback and exports work
 - Later, once proven: retention decisions and the cross-filesystem copy into `frigate-stream`
 
-**2.4 Output into `frigate-stream`** (Birdseye last, it is the largest port)
+**1.4 Output into `frigate-stream`** (Birdseye last, it is the largest port)
 1. Activity feed: `frigate-stream` subscribes to the detection proxy's video topic (JSON `<topic> <payload>`, `ipc.rs` already talks to the proxy). The frame name is `{camera}_frame{slot}` (`frigate-detector` `track/camera.rs:545`), a slot `frigate-stream` owns; it skips a frame whose slot time no longer matches, as `SharedMemoryFrameManager.get` does
 2. JSMpeg: serve `/live/jsmpeg/<camera>` WebSockets directly instead of proxying to 8082; same per-camera access as `output/ws_auth.py` (Birdseye only for unrestricted roles) through the existing `/auth` check. mpeg1video through libavcodec (`-q` from config, no B-frames, output size from `camera.live`) in an MPEG-TS stream, the encoder alive only while a viewer is connected (as today). Then drop `upstream.jsmpeg` in `http/`
 3. Previews: port `PreviewRecorder` (write rate 1 fps, 2 fps with an active car, motion gating, offline and disabled-camera frames) writing WebP frames under the same names in `cache/preview_frames` (hidden name, then rename; the API, exports and review descriptions read them), plus the restart holdover move (`move_preview_frames`). Encode the hourly preview MP4 in process with the camera's hwaccel encoder, then request the `Previews` row through the same IPC request the dispatcher handles today. Check the FFmpeg build has a WebP encoder; else encode with the `image` crate
@@ -77,27 +76,27 @@ Three Python processes go away without adding a new one: each part moves to the 
 5. Remove `OutputProcess` and `output/{output,camera,birdseye}.py`; move the preview helpers the API imports (`is_camera_preview_frame`, `get_most_recent_preview_frame`) to `frigate/util/`. Port the moved Python tests to Rust tests (layout, preview write rate, access)
 - Done when: no `ffmpeg` runs while nobody watches, JSMpeg and Birdseye e2e specs pass, the Birdseye restream plays over RTSP and in HA, preview scrubbing and review descriptions work
 
-**2.5 Measure** against 2.0, record the result in Done
+**1.5 Measure** against 1.0, record the result in Done
 
 **Risks**
 - Main process load: review thumbnails (cv2 convert, resize, WebP) and recording bookkeeping now share the GIL with the API. If p95 regresses, move the review and recording threads together into one helper process (still two fewer processes)
-- Upstream sync: `frigate/output/` and `frigate/record/maintainer.py` stop tracking upstream; port their upstream fixes by hand (see step 5)
+- Upstream sync: `frigate/output/` and `frigate/record/maintainer.py` stop tracking upstream; port their upstream fixes by hand (see step 4)
 
-### 3. Process & footprint polish
+### 2. Process & footprint polish
 - Evaluate folding the remaining lightweight `EmbeddingMaintainer` DB/GenAI glue into the main Python process once all local ML lives in `frigate-detector` (one fewer Python process + RSS)
 - Measure real container image size, idle RSS, active RSS, and GPU VRAM vs stock Frigate (`standard`, `cuda`, `rocm`)
 - On-demand `ffmpeg` spawns in `api/media.py`, `record/export.py`, `jobs/` are fine as they are (user-triggered)
 
-### 4. Media stack hardening (ongoing)
+### 3. Media stack hardening (ongoing)
 The fork owns its RTSP, WebRTC, MP4 and FFmpeg FFI code now, so camera quirks are its bug tail:
 - Long soak: 24h+ latency stability, VRAM stability, camera restarts and network drops
 - Collect camera samples (RTSP SDPs, odd timestamps, H.265, audio codecs) as regression fixtures for `rtsp.rs`, `mp4.rs` and the depacketizers
 - `retina` is pinned to `=0.4.22` for its hidden `Depacketizer`/`testutil::DepacketizeBuf`; check each retina release and re-test before bumping. `ort` stays on the newest RC (no stable 2.0 exists)
 
-### 5. Upstream sync
+### 4. Upstream sync
 `rust-stream` is 734 files away from `dev` (merge base 2026-12-05). Fetch and merge upstream `dev` on a regular cadence (for example weekly) so conflicts stay small, especially in `frigate/record/`, `frigate/video/`, `frigate/api/` and `web/`.
 
-### 6. Container verification
+### 5. Container verification
 - Build and test Docker images (`standard`, `cuda`, `rocm`)
 - Run full container `python3 -u -m frigate.test` and full-repo `mypy`
 

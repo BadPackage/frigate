@@ -1,4 +1,4 @@
-"""Real time processor that works with classification tflite models."""
+"""Real time processors that run custom classification models."""
 
 import datetime
 import logging
@@ -15,24 +15,43 @@ from frigate.comms.inter_process import InterProcessRequestor
 from frigate.config import FrigateConfig
 from frigate.config.classification import CustomClassificationConfig
 from frigate.const import CLIPS_DIR, MODEL_CACHE_DIR
-from frigate.log import suppress_stderr_during
+from frigate.data_processing.common.classifier import RemoteClassifier
 from frigate.util.builtin import EventsPerSecond, load_labels
-from frigate.util.classification import resize_classification_image
+from frigate.util.classification import has_trained_model
 from frigate.util.file import trim_oldest_files
-from frigate.util.image import calculate_region, write_image
+from frigate.util.image import calculate_region, write_image, yuv_crop_to_rgb
 from frigate.util.object import box_overlaps
 
 from ..types import DataProcessorMetrics
 from .api import DeferredRealtimeProcessorApi
 
-try:
-    from tflite_runtime.interpreter import Interpreter
-except ModuleNotFoundError:
-    from ai_edge_litert.interpreter import Interpreter
-
 logger = logging.getLogger(__name__)
 
 MAX_OBJECT_CLASSIFICATIONS = 16
+
+
+def load_custom_classifier(
+    classifier: RemoteClassifier | None, model_dir: str
+) -> tuple[RemoteClassifier | None, dict[int, str]]:
+    """Load, reload or drop a custom model's classifier as its files say.
+
+    Returns the classifier, None when the model is not trained, and its labels.
+    """
+    labelmap_path = os.path.join(model_dir, "labelmap.txt")
+
+    if not has_trained_model(model_dir) or not os.path.exists(labelmap_path):
+        if classifier is not None:
+            classifier.unload()
+
+        return None, {}
+
+    if classifier is None:
+        name = f"custom:{os.path.basename(model_dir)}"
+        classifier = RemoteClassifier(name, "custom", model_dir)
+
+    # Loading again reads a retrained model from disk
+    classifier.load()
+    return classifier, load_labels(labelmap_path, prefill=0, indexed=False)
 
 
 class CustomStateClassificationProcessor(DeferredRealtimeProcessorApi):
@@ -52,9 +71,7 @@ class CustomStateClassificationProcessor(DeferredRealtimeProcessorApi):
         self.requestor = requestor
         self.model_dir = os.path.join(MODEL_CACHE_DIR, self.model_config.name)
         self.train_dir = os.path.join(CLIPS_DIR, self.model_config.name, "train")
-        self.interpreter: Interpreter | None = None
-        self.tensor_input_details: list[dict[str, Any]] | None = None
-        self.tensor_output_details: list[dict[str, Any]] | None = None
+        self.classifier: RemoteClassifier | None = None
         self.labelmap: dict[int, str] = {}
         self.classifications_per_second = EventsPerSecond()
         self.state_history: dict[str, dict[str, Any]] = {}
@@ -69,26 +86,12 @@ class CustomStateClassificationProcessor(DeferredRealtimeProcessorApi):
         self.__build_detector()
 
     def __build_detector(self) -> None:
-        model_path = os.path.join(self.model_dir, "model.tflite")
-        labelmap_path = os.path.join(self.model_dir, "labelmap.txt")
-
-        if not os.path.exists(model_path) or not os.path.exists(labelmap_path):
-            self.interpreter = None
-            self.tensor_input_details = None
-            self.tensor_output_details = None
-            self.labelmap = {}
+        self.classifier, self.labelmap = load_custom_classifier(
+            self.classifier, self.model_dir
+        )
+        if self.classifier is None:
             return
 
-        # Suppress TFLite delegate creation messages that bypass Python logging
-        with suppress_stderr_during("tflite_interpreter_init"):
-            self.interpreter = Interpreter(
-                model_path=model_path,
-                num_threads=2,
-            )
-            self.interpreter.allocate_tensors()
-        self.tensor_input_details = self.interpreter.get_input_details()
-        self.tensor_output_details = self.interpreter.get_output_details()
-        self.labelmap = load_labels(labelmap_path, prefill=0, indexed=False)
         self._forget_unknown_states()
         self.classifications_per_second.start()
 
@@ -255,8 +258,8 @@ class CustomStateClassificationProcessor(DeferredRealtimeProcessorApi):
         if not should_run:
             return
 
-        rgb = cv2.cvtColor(frame, cv2.COLOR_YUV2RGB_I420)
-        height, width = rgb.shape[:2]
+        height = frame.shape[0] * 2 // 3
+        width = frame.shape[1]
 
         # Convert normalized crop coordinates to pixel values
         x1 = int(camera_config.crop[0] * width)
@@ -276,24 +279,22 @@ class CustomStateClassificationProcessor(DeferredRealtimeProcessorApi):
             )
             return
 
-        cropped_frame = rgb[y1:y2, x1:x2]
+        cropped_frame = yuv_crop_to_rgb(frame, (x1, y1, x2, y2))
 
-        try:
-            resized_frame = resize_classification_image(cropped_frame)
-        except Exception:
-            logger.warning("Failed to resize image for state classification")
+        if cropped_frame.size == 0:
+            logger.warning("Empty crop for state classification on %s", camera)
             return
 
         # Copy for training image saves on worker thread
         crop_bgr = cv2.cvtColor(cropped_frame, cv2.COLOR_RGB2BGR)
 
-        self._enqueue_task(("classify", camera, now, resized_frame, crop_bgr))
+        self._enqueue_task(("classify", camera, now, cropped_frame, crop_bgr))
 
     def _process_task(self, task: Any) -> None:
         kind = task[0]
         if kind == "classify":
-            _, camera, timestamp, resized_frame, crop_bgr = task
-            self._classify_state(camera, timestamp, resized_frame, crop_bgr)
+            _, camera, timestamp, crop_rgb, crop_bgr = task
+            self._classify_state(camera, timestamp, crop_rgb, crop_bgr)
         elif kind == "reload":
             self.__build_detector()
 
@@ -301,11 +302,11 @@ class CustomStateClassificationProcessor(DeferredRealtimeProcessorApi):
         self,
         camera: str,
         timestamp: float,
-        resized_frame: np.ndarray,
+        crop_rgb: np.ndarray,
         crop_bgr: np.ndarray,
     ) -> None:
-        if self.interpreter is None:
-            # When interpreter is None, always save (score is 0.0, which is < 1.0)
+        if self.classifier is None:
+            # Without a trained model, always save (score is 0.0, which is < 1.0)
             if self._should_save_image(camera, "unknown", 0.0):
                 save_attempts = (
                     self.model_config.save_attempts
@@ -323,15 +324,11 @@ class CustomStateClassificationProcessor(DeferredRealtimeProcessorApi):
                 )
             return
 
-        if not self.tensor_input_details or not self.tensor_output_details:
+        res = self.classifier.predict_rgb(crop_rgb)
+
+        if res is None:
             return
 
-        input = np.expand_dims(resized_frame, axis=0)
-        self.interpreter.set_tensor(self.tensor_input_details[0]["index"], input)
-        self.interpreter.invoke()
-        res: np.ndarray = self.interpreter.get_tensor(
-            self.tensor_output_details[0]["index"]
-        )[0]
         probs = res / res.sum(axis=0)
         logger.debug(
             f"{self.model_config.name} Ran state classification with probabilities: {probs}"
@@ -424,11 +421,9 @@ class CustomObjectClassificationProcessor(DeferredRealtimeProcessorApi):
 
         self.model_dir = os.path.join(MODEL_CACHE_DIR, self.model_config.name)
         self.train_dir = os.path.join(CLIPS_DIR, self.model_config.name, "train")
-        self.interpreter: Interpreter | None = None
+        self.classifier: RemoteClassifier | None = None
         self.sub_label_publisher = sub_label_publisher
         self.requestor = requestor
-        self.tensor_input_details: list[dict[str, Any]] | None = None
-        self.tensor_output_details: list[dict[str, Any]] | None = None
         self.classification_history: dict[str, list[tuple[str, float, float]]] = {}
         self.labelmap: dict[int, str] = {}
         self.classifications_per_second = EventsPerSecond()
@@ -441,26 +436,9 @@ class CustomObjectClassificationProcessor(DeferredRealtimeProcessorApi):
         self.__build_detector()
 
     def __build_detector(self) -> None:
-        model_path = os.path.join(self.model_dir, "model.tflite")
-        labelmap_path = os.path.join(self.model_dir, "labelmap.txt")
-
-        if not os.path.exists(model_path) or not os.path.exists(labelmap_path):
-            self.interpreter = None
-            self.tensor_input_details = None
-            self.tensor_output_details = None
-            self.labelmap = {}
-            return
-
-        # Suppress TFLite delegate creation messages that bypass Python logging
-        with suppress_stderr_during("tflite_interpreter_init"):
-            self.interpreter = Interpreter(
-                model_path=model_path,
-                num_threads=2,
-            )
-            self.interpreter.allocate_tensors()
-        self.tensor_input_details = self.interpreter.get_input_details()
-        self.tensor_output_details = self.interpreter.get_output_details()
-        self.labelmap = load_labels(labelmap_path, prefill=0, indexed=False)
+        self.classifier, self.labelmap = load_custom_classifier(
+            self.classifier, self.model_dir
+        )
 
     def __update_metrics(self, duration: float) -> None:
         self.classifications_per_second.update()
@@ -586,27 +564,24 @@ class CustomObjectClassificationProcessor(DeferredRealtimeProcessorApi):
             1.0,
         )
 
-        rgb = cv2.cvtColor(frame, cv2.COLOR_YUV2RGB_I420)
-        crop = rgb[y:y2, x:x2]
+        crop = yuv_crop_to_rgb(frame, (x, y, x2, y2))
 
-        try:
-            resized_crop = resize_classification_image(crop)
-        except Exception:
-            logger.warning("Failed to resize image for object classification")
+        if crop.size == 0:
+            logger.warning("Empty crop for object classification of %s", object_id)
             return
 
         # Copy crop for training images (will be used on worker thread)
         crop_bgr = cv2.cvtColor(crop, cv2.COLOR_RGB2BGR)
 
         self._enqueue_task(
-            ("classify", object_id, obj_data["camera"], now, resized_crop, crop_bgr)
+            ("classify", object_id, obj_data["camera"], now, crop, crop_bgr)
         )
 
     def _process_task(self, task: Any) -> None:
         kind = task[0]
         if kind == "classify":
-            _, object_id, camera, timestamp, resized_crop, crop_bgr = task
-            self._classify_object(object_id, camera, timestamp, resized_crop, crop_bgr)
+            _, object_id, camera, timestamp, crop_rgb, crop_bgr = task
+            self._classify_object(object_id, camera, timestamp, crop_rgb, crop_bgr)
         elif kind == "expire":
             _, object_id = task
             if object_id in self.classification_history:
@@ -619,10 +594,10 @@ class CustomObjectClassificationProcessor(DeferredRealtimeProcessorApi):
         object_id: str,
         camera: str,
         timestamp: float,
-        resized_crop: np.ndarray,
+        crop_rgb: np.ndarray,
         crop_bgr: np.ndarray,
     ) -> None:
-        if self.interpreter is None:
+        if self.classifier is None:
             save_attempts = (
                 self.model_config.save_attempts
                 if self.model_config.save_attempts is not None
@@ -646,15 +621,11 @@ class CustomObjectClassificationProcessor(DeferredRealtimeProcessorApi):
             self.classification_history[object_id].append(("unknown", 0.0, timestamp))
             return
 
-        if not self.tensor_input_details or not self.tensor_output_details:
+        res = self.classifier.predict_rgb(crop_rgb)
+
+        if res is None:
             return
 
-        input = np.expand_dims(resized_crop, axis=0)
-        self.interpreter.set_tensor(self.tensor_input_details[0]["index"], input)
-        self.interpreter.invoke()
-        res: np.ndarray = self.interpreter.get_tensor(
-            self.tensor_output_details[0]["index"]
-        )[0]
         probs = res / res.sum(axis=0)
         logger.debug(
             f"{self.model_config.name} Ran object classification with probabilities: {probs}"

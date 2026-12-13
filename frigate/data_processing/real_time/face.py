@@ -25,7 +25,7 @@ from frigate.data_processing.common.face.recognizer import FaceRecognizer
 from frigate.types import TrackedObjectUpdateTypesEnum
 from frigate.util.builtin import EventsPerSecond, InferenceSpeed
 from frigate.util.file import trim_oldest_files
-from frigate.util.image import area, write_image
+from frigate.util.image import area, write_image, yuv_crop_to_rgb
 from frigate.util.path import safe_join, sanitize_path_component
 
 from ..types import DataProcessorMetrics
@@ -36,62 +36,6 @@ logger = logging.getLogger(__name__)
 
 MAX_FACES_ATTEMPTS_AFTER_REC = 6
 MAX_FACE_ATTEMPTS = 12
-
-
-def _extract_yuv_crop_rgb(
-    frame: np.ndarray, bbox: tuple[int, int, int, int] | list[int]
-) -> np.ndarray:
-    """Convert only the requested bounding box of an in-memory I420 frame to RGB."""
-    if frame.ndim == 3 and frame.shape[2] == 3:
-        h, w = frame.shape[:2]
-        x1 = max(0, min(int(bbox[0]), w))
-        y1 = max(0, min(int(bbox[1]), h))
-        x2 = max(0, min(int(bbox[2]), w))
-        y2 = max(0, min(int(bbox[3]), h))
-        if x2 <= x1 or y2 <= y1:
-            return np.empty((0, 0, 3), dtype=np.uint8)
-        return np.ascontiguousarray(frame[y1:y2, x1:x2, ::-1])
-
-    frame_h = frame.shape[0] * 2 // 3
-    frame_w = frame.shape[1]
-    x1 = max(0, min(int(bbox[0]), frame_w))
-    y1 = max(0, min(int(bbox[1]), frame_h))
-    x2 = max(0, min(int(bbox[2]), frame_w))
-    y2 = max(0, min(int(bbox[3]), frame_h))
-    if x2 <= x1 or y2 <= y1:
-        return np.empty((0, 0, 3), dtype=np.uint8)
-
-    # Align outward to even coordinates so the sliced I420 sub-planes stay valid.
-    ex1 = x1 & ~1
-    ey1 = y1 & ~1
-    ex2 = min(frame_w, (x2 + 1) & ~1)
-    ey2 = min(frame_h, (y2 + 1) & ~1)
-    ew = ex2 - ex1
-    eh = ey2 - ey1
-    if ew < 2 or eh < 2:
-        return np.empty((0, 0, 3), dtype=np.uint8)
-
-    flat = frame.ravel()
-    y_len = frame_w * frame_h
-    uv_w = frame_w // 2
-    uv_h = frame_h // 2
-    uv_len = uv_w * uv_h
-
-    y_plane = flat[:y_len].reshape((frame_h, frame_w))[ey1:ey2, ex1:ex2]
-    u_plane = flat[y_len : y_len + uv_len].reshape((uv_h, uv_w))[
-        ey1 // 2 : ey2 // 2, ex1 // 2 : ex2 // 2
-    ]
-    v_plane = flat[y_len + uv_len : y_len + 2 * uv_len].reshape((uv_h, uv_w))[
-        ey1 // 2 : ey2 // 2, ex1 // 2 : ex2 // 2
-    ]
-
-    sub_i420 = np.concatenate(
-        [y_plane.reshape(-1), u_plane.reshape(-1), v_plane.reshape(-1)]
-    ).reshape((eh * 3 // 2, ew))
-    rgb = cv2.cvtColor(sub_i420, cv2.COLOR_YUV2RGB_I420)
-    dx = x1 - ex1
-    dy = y1 - ey1
-    return np.ascontiguousarray(rgb[dy : dy + (y2 - y1), dx : dx + (x2 - x1)])
 
 
 class FaceRealTimeProcessor(RealTimeProcessorApi):
@@ -258,7 +202,7 @@ class FaceRealTimeProcessor(RealTimeProcessorApi):
         else:
             # Non-SHM in-memory frame (for example in unit tests): convert only
             # the requested crop instead of the entire frame.
-            crop_rgb = _extract_yuv_crop_rgb(frame, bbox)
+            crop_rgb = yuv_crop_to_rgb(frame, bbox)
             if crop_rgb.size == 0:
                 logger.debug("Empty face crop for %s", id)
                 return

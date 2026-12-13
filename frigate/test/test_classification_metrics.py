@@ -1,28 +1,16 @@
 """Tests for custom classification speed and rate metrics."""
 
-import sys
 import unittest
 from multiprocessing import Manager
 from unittest.mock import MagicMock, patch
 
-# Mock TFLite before importing the maintainer / classification modules
-_MOCK_MODULES = [
-    "tflite_runtime",
-    "tflite_runtime.interpreter",
-    "ai_edge_litert",
-    "ai_edge_litert.interpreter",
-]
-for mod in _MOCK_MODULES:
-    if mod not in sys.modules:
-        sys.modules[mod] = MagicMock()
-
-from frigate.data_processing.real_time.custom_classification import (  # noqa: E402
+from frigate.data_processing.real_time.custom_classification import (
     CustomObjectClassificationProcessor,
     CustomStateClassificationProcessor,
 )
-from frigate.data_processing.types import DataProcessorMetrics  # noqa: E402
-from frigate.embeddings.maintainer import EmbeddingMaintainer  # noqa: E402
-from frigate.stats.util import embeddings_stats  # noqa: E402
+from frigate.data_processing.types import DataProcessorMetrics
+from frigate.embeddings.maintainer import EmbeddingMaintainer
+from frigate.stats.util import embeddings_stats
 
 
 class TestClassificationMetrics(unittest.TestCase):

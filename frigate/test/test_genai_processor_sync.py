@@ -4,27 +4,15 @@ Covers creating post processors when GenAI is enabled at runtime, and the
 per-camera gating those processors apply once they exist.
 """
 
-import sys
 import threading
 import unittest
 from unittest.mock import MagicMock, patch
 
-# Mock TFLite before importing the maintainer
-_MOCK_MODULES = [
-    "tflite_runtime",
-    "tflite_runtime.interpreter",
-    "ai_edge_litert",
-    "ai_edge_litert.interpreter",
-]
-for mod in _MOCK_MODULES:
-    if mod not in sys.modules:
-        sys.modules[mod] = MagicMock()
-
-from frigate.config.camera.review import ImageSourceEnum  # noqa: E402
+from frigate.config.camera.review import ImageSourceEnum
 
 # imported from the maintainer to avoid tripping the circular import between
 # the maintainer and the processor modules
-from frigate.embeddings.maintainer import (  # noqa: E402
+from frigate.embeddings.maintainer import (
     EmbeddingMaintainer,
     ObjectDescriptionProcessor,
     PostProcessDataEnum,

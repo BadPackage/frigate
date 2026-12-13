@@ -1,10 +1,8 @@
 """Handle processing images to classify birds."""
 
 import logging
-import os
 from typing import Any
 
-import cv2
 import numpy as np
 
 from frigate.comms.event_metadata_updater import (
@@ -12,19 +10,30 @@ from frigate.comms.event_metadata_updater import (
     EventMetadataTypeEnum,
 )
 from frigate.config import FrigateConfig
-from frigate.const import MODEL_CACHE_DIR
-from frigate.log import suppress_stderr_during
+from frigate.const import BIRD_LABELMAP_PATH, BIRD_MODEL_PATH
+from frigate.data_processing.common.classifier import RemoteClassifier
 from frigate.util.image import calculate_region
 
 from ..types import DataProcessorMetrics
 from .api import RealTimeProcessorApi
 
-try:
-    from tflite_runtime.interpreter import Interpreter
-except ModuleNotFoundError:
-    from ai_edge_litert.interpreter import Interpreter
-
 logger = logging.getLogger(__name__)
+
+# The labelmap's "background" class
+NO_BIRD_ID = 964
+
+
+def load_bird_labels(path: str) -> dict[int, str]:
+    """Common names from the iNaturalist labelmap, `id  Latin (Common)`."""
+    labels: dict[int, str] = {}
+
+    with open(path) as f:
+        for i, line in enumerate(f):
+            start = line.find("(")
+            end = line.find(")")
+            labels[i] = line[start + 1 : end]
+
+    return labels
 
 
 class BirdRealTimeProcessor(RealTimeProcessorApi):
@@ -35,81 +44,13 @@ class BirdRealTimeProcessor(RealTimeProcessorApi):
         metrics: DataProcessorMetrics,
     ):
         super().__init__(config, metrics)
-        self.interpreter: Interpreter | None = None
         self.sub_label_publisher = sub_label_publisher
-        self.tensor_input_details: list[dict[str, Any]] | None = None
-        self.tensor_output_details: list[dict[str, Any]] | None = None
         self.detected_birds: dict[str, float] = {}
-        self.labelmap: dict[int, str] = {}
-
-        GITHUB_RAW_ENDPOINT = os.environ.get(
-            "GITHUB_RAW_ENDPOINT", "https://raw.githubusercontent.com"
-        )
-        download_path = os.path.join(MODEL_CACHE_DIR, "bird")
-        self.model_files = {
-            "bird.tflite": f"{GITHUB_RAW_ENDPOINT}/google-coral/test_data/master/mobilenet_v2_1.0_224_inat_bird_quant.tflite",
-            "birdmap.txt": f"{GITHUB_RAW_ENDPOINT}/google-coral/test_data/master/inat_bird_labels.txt",
-        }
-
-        if not all(
-            os.path.exists(os.path.join(download_path, n))
-            for n in self.model_files.keys()
-        ):
-            # conditionally import ModelDownloader
-            from frigate.util.downloader import ModelDownloader
-
-            self.downloader = ModelDownloader(
-                model_name="bird",
-                download_path=download_path,
-                file_names=list(self.model_files.keys()),
-                download_func=self.__download_models,
-                complete_func=self.__build_detector,
-            )
-            self.downloader.ensure_model_files()
-        else:
-            self.__build_detector()
-
-    def __download_models(self, path: str) -> None:
-        try:
-            file_name = os.path.basename(path)
-
-            # conditionally import ModelDownloader
-            from frigate.util.downloader import ModelDownloader
-
-            ModelDownloader.download_from_url(self.model_files[file_name], path)
-        except Exception as e:
-            logger.error(f"Failed to download {path}: {e}")
-
-    def __build_detector(self) -> None:
-        # Suppress TFLite delegate creation messages that bypass Python logging
-        with suppress_stderr_during("tflite_interpreter_init"):
-            self.interpreter = Interpreter(
-                model_path=os.path.join(MODEL_CACHE_DIR, "bird/bird.tflite"),
-                num_threads=2,
-            )
-            self.interpreter.allocate_tensors()
-        self.tensor_input_details = self.interpreter.get_input_details()
-        self.tensor_output_details = self.interpreter.get_output_details()
-
-        i = 0
-
-        with open(os.path.join(MODEL_CACHE_DIR, "bird/birdmap.txt")) as f:
-            line = f.readline()
-            while line:
-                start = line.find("(")
-                end = line.find(")")
-                self.labelmap[i] = line[start + 1 : end]
-                i += 1
-                line = f.readline()
+        self.labelmap = load_bird_labels(BIRD_LABELMAP_PATH)
+        self.classifier = RemoteClassifier("bird", "model", BIRD_MODEL_PATH)
+        self.classifier.load()
 
     def process_frame(self, obj_data: dict[str, Any], frame: np.ndarray) -> None:
-        if (
-            not self.interpreter
-            or not self.tensor_input_details
-            or not self.tensor_output_details
-        ):
-            return
-
         if obj_data["label"] != "bird":
             return
 
@@ -129,33 +70,19 @@ class BirdRealTimeProcessor(RealTimeProcessorApi):
             1.0,
         )
 
-        rgb = cv2.cvtColor(frame, cv2.COLOR_YUV2RGB_I420)
-        input = rgb[
-            y:y2,
-            x:x2,
-        ]
+        res = self.classifier.predict_frame(frame, (x, y, x2, y2), obj_data)
 
-        if input.shape != (224, 224):
-            try:
-                input = cv2.resize(input, (224, 224))
-            except Exception:
-                logger.warning("Failed to resize image for bird classification")
-                return
+        if res is None:
+            return
 
-        input = np.expand_dims(input, axis=0)
-        self.interpreter.set_tensor(self.tensor_input_details[0]["index"], input)
-        self.interpreter.invoke()
-        res: np.ndarray = self.interpreter.get_tensor(
-            self.tensor_output_details[0]["index"]
-        )[0]
         probs = res / res.sum(axis=0)
         best_id = int(np.argmax(probs))
 
-        if best_id == 964:
+        if best_id == NO_BIRD_ID:
             logger.debug("No bird classification was detected.")
             return
 
-        score = round(probs[best_id], 2)
+        score = round(float(probs[best_id]), 2)
 
         if score < self.config.classification.bird.threshold:
             logger.debug(f"Score {score} is not above required threshold")
