@@ -110,7 +110,9 @@ The best detection accuracy comes from a model trained on images that look like 
 
 # Running detection
 
-Each of a model's devices runs in a dedicated `frigate-detector` process, and every camera assigned to the model sends its detection requests to those processes in turn. The detector's log lines appear in Frigate's log under `frigate.detector.<device>`, and its inference speed on the <NavPath path="Health and Metrics > System" /> page.
+Each of a model's devices runs in a dedicated `frigate-detector` process. Every camera assigned to the model is tracked by one of those processes, the one tracking the fewest cameras when the camera starts: a thread in it takes the camera's frames from the stream server, detects motion, runs the model on the regions that need it and tracks the objects it finds, then hands them to Frigate. The detector's log lines appear in Frigate's log under `frigate.detector.<device>`, and its inference speed on the <NavPath path="Health and Metrics > System" /> page, where each camera's detect CPU is the CPU use of its thread.
+
+If a detector process exits, Frigate starts it again and gives it its cameras back. Their tracked objects start over, as they do when Frigate restarts.
 
 ## CPU
 

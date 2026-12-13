@@ -122,10 +122,10 @@ onvif:
 ```
 
 ```yaml
-go2rtc:
+restream:
   rtsp:
-    username: "{FRIGATE_GO2RTC_RTSP_USERNAME}"
-    password: "{FRIGATE_GO2RTC_RTSP_PASSWORD}"
+    username: "{FRIGATE_RESTREAM_RTSP_USERNAME}"
+    password: "{FRIGATE_RESTREAM_RTSP_PASSWORD}"
 ```
 
 ```yaml

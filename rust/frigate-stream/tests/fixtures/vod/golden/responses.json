@@ -1,0 +1,727 @@
+{
+ "bframes/index-v1-a1.m3u8": {
+  "content_type": "application/vnd.apple.mpegurl",
+  "sha256": "3bc431f1bdb68f4ffe29969722c2ae71691d35afb739715ca8a37a60c9cc28fa",
+  "status": 200
+ },
+ "bframes/init-c99-v1-x3.mp4": {
+  "content_type": "text/html",
+  "sha256": null,
+  "status": 400
+ },
+ "bframes/init-v1-a1-x3.mp4": {
+  "content_type": "video/mp4",
+  "sha256": "1803bfb9d52372f5ceb71c842b8a3f768006ac9e00d9bf08f1030f6810584b72",
+  "status": 200
+ },
+ "bframes/master.m3u8": {
+  "content_type": "application/vnd.apple.mpegurl",
+  "sha256": "c54b420a9ad599d9545169ecb780f10ac0e16e92bb81ed04941826b5c99c9eb2",
+  "status": 200
+ },
+ "bframes/nothing.txt": {
+  "content_type": "text/html",
+  "sha256": null,
+  "status": 400
+ },
+ "bframes/seg-1-v1-a1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "c35f8db814f581c5f0960c5cff3bd2bf10b65223a3c5f40587e61bdd0b7646a3",
+  "status": 200
+ },
+ "bframes/seg-2-v1-a1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "d626650c2d3575b86a0079f315bbc506d26ce5e2c22eacbc77e4719320c5133c",
+  "status": 200
+ },
+ "bframes/seg-3-v1-a1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "2a73b05ed431e7e44a82bcca771701699510f79f831236096e6d6ae68eba3358",
+  "status": 200
+ },
+ "bframes/seg-999-v1-a1-x3.m4s": {
+  "content_type": "text/html",
+  "sha256": null,
+  "status": 404
+ },
+ "clip_from/index-v1-a1.m3u8": {
+  "content_type": "application/vnd.apple.mpegurl",
+  "sha256": "3d91bfdae0f38b588fb7cb6a333e7be0de9cceed2866b2959d1da00fabfbaa0b",
+  "status": 200
+ },
+ "clip_from/init-c99-v1-x3.mp4": {
+  "content_type": "text/html",
+  "sha256": null,
+  "status": 400
+ },
+ "clip_from/init-v1-a1-x3.mp4": {
+  "content_type": "video/mp4",
+  "sha256": "f712b6cdf0a3eaaa4494d7a903126b1bc3cb958c67dd58c3e07f38a2cbe7ab39",
+  "status": 200
+ },
+ "clip_from/master.m3u8": {
+  "content_type": "application/vnd.apple.mpegurl",
+  "sha256": "b64a0ff6b26f2bc7573a1dbc4ff21bb3c59615e91b071869e3edc0a272bf3c03",
+  "status": 200
+ },
+ "clip_from/nothing.txt": {
+  "content_type": "text/html",
+  "sha256": null,
+  "status": 400
+ },
+ "clip_from/seg-1-v1-a1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "f1ea434ad231958558f5436ad2e917663bd4b890dd41f9f0b61d1bafd59cd9f5",
+  "status": 200
+ },
+ "clip_from/seg-2-v1-a1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "69bdb814efe21c35e6187c8580578439e55b7ff177f66a912603f7ad41d5be74",
+  "status": 200
+ },
+ "clip_from/seg-3-v1-a1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "b6b42075602d0b0bb884d45364439b1be36616e64384fe17f4e5c0aee6bf90a0",
+  "status": 200
+ },
+ "clip_from/seg-999-v1-a1-x3.m4s": {
+  "content_type": "text/html",
+  "sha256": null,
+  "status": 404
+ },
+ "continuous/index-v1-a1.m3u8": {
+  "content_type": "application/vnd.apple.mpegurl",
+  "sha256": "fdd793251f5b3ef15ee0fe4630548759357f354d8c83ea14bfa78fd264e8d36f",
+  "status": 200
+ },
+ "continuous/init-c99-v1-x3.mp4": {
+  "content_type": "text/html",
+  "sha256": null,
+  "status": 400
+ },
+ "continuous/init-v1-a1-x3.mp4": {
+  "content_type": "video/mp4",
+  "sha256": "a11d7c54af3a00df3505a97b67ae13e87c2617e1c2b74eee508e2a0660f6085a",
+  "status": 200
+ },
+ "continuous/master.m3u8": {
+  "content_type": "application/vnd.apple.mpegurl",
+  "sha256": "b64a0ff6b26f2bc7573a1dbc4ff21bb3c59615e91b071869e3edc0a272bf3c03",
+  "status": 200
+ },
+ "continuous/nothing.txt": {
+  "content_type": "text/html",
+  "sha256": null,
+  "status": 400
+ },
+ "continuous/seg-1-v1-a1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "46d6a273cdc0fa816113e3e9e5b5d613ccece3b2225e5ea5ed9a2a06e108778e",
+  "status": 200
+ },
+ "continuous/seg-2-v1-a1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "7b191789165c3ff5b03321ad670893e0605e870117fdb594d40e4d97a904d128",
+  "status": 200
+ },
+ "continuous/seg-3-v1-a1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "5084107073e36938ec730b3946629f4c609c7eaae46460a8d280f58b7d301096",
+  "status": 200
+ },
+ "continuous/seg-4-v1-a1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "6d09939e2d9f5c343046f27fd0876e2ec4ffbb6ef6712c6ee4370e5cda6e239e",
+  "status": 200
+ },
+ "continuous/seg-5-v1-a1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "8e62b4e8bb83b6846b7a1982cc541bcc33e0621a3b877c099680ef05a6453559",
+  "status": 200
+ },
+ "continuous/seg-6-v1-a1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "241f02e43ed6f705e565b93c6f19d0469f40147ecfd82fbbc8ac6e0cb4bde559",
+  "status": 200
+ },
+ "continuous/seg-999-v1-a1-x3.m4s": {
+  "content_type": "text/html",
+  "sha256": null,
+  "status": 404
+ },
+ "continuous_whole/index-v1-a1.m3u8": {
+  "content_type": "application/vnd.apple.mpegurl",
+  "sha256": "7f023cc0f3b8f010eec0e1ec9834ab713c8a834f6181a5ecadb6ab9a43c145a1",
+  "status": 200
+ },
+ "continuous_whole/init-c99-v1-x3.mp4": {
+  "content_type": "text/html",
+  "sha256": null,
+  "status": 400
+ },
+ "continuous_whole/init-v1-a1-x3.mp4": {
+  "content_type": "video/mp4",
+  "sha256": "94bb3753a3c175751e100639917669d61001ad79a4214c77a5036721b28adfd7",
+  "status": 200
+ },
+ "continuous_whole/master.m3u8": {
+  "content_type": "application/vnd.apple.mpegurl",
+  "sha256": "b64a0ff6b26f2bc7573a1dbc4ff21bb3c59615e91b071869e3edc0a272bf3c03",
+  "status": 200
+ },
+ "continuous_whole/nothing.txt": {
+  "content_type": "text/html",
+  "sha256": null,
+  "status": 400
+ },
+ "continuous_whole/seg-1-v1-a1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "dd7b84612bc5e85b304db7bfae5ad50b3d7380540e5f795b9b69d833644ae524",
+  "status": 200
+ },
+ "continuous_whole/seg-4-v1-a1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "8a088c735d9e5f6be3292a4b95c1528ca6356de5f9202c5156dd72d4f4413910",
+  "status": 200
+ },
+ "continuous_whole/seg-5-v1-a1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "74b1470d54163707281bf46d24bf54c48462757c86c6bf77a2ede47b94d2d90e",
+  "status": 200
+ },
+ "continuous_whole/seg-6-v1-a1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "293e6bbc3508e014c0093da0fa7ad1520feb1ba24f2d56818dc1e2e29159ec5c",
+  "status": 200
+ },
+ "continuous_whole/seg-999-v1-a1-x3.m4s": {
+  "content_type": "text/html",
+  "sha256": null,
+  "status": 404
+ },
+ "forced_discontinuity/index-v1-a1.m3u8": {
+  "content_type": "application/vnd.apple.mpegurl",
+  "sha256": "8df58ab796c9544bed031203859d86246b0f5ceab9260b26788a53c1e4de0308",
+  "status": 200
+ },
+ "forced_discontinuity/init-c1-v1-a1-x3.mp4": {
+  "content_type": "video/mp4",
+  "sha256": "ce6088a738424d80985bedbbe3e3fed3cf30cddc0b6c4938bd5e93bcedd54292",
+  "status": 200
+ },
+ "forced_discontinuity/init-c2-v1-a1-x3.mp4": {
+  "content_type": "video/mp4",
+  "sha256": "ce6088a738424d80985bedbbe3e3fed3cf30cddc0b6c4938bd5e93bcedd54292",
+  "status": 200
+ },
+ "forced_discontinuity/init-c3-v1-a1-x3.mp4": {
+  "content_type": "video/mp4",
+  "sha256": "ce6088a738424d80985bedbbe3e3fed3cf30cddc0b6c4938bd5e93bcedd54292",
+  "status": 200
+ },
+ "forced_discontinuity/init-c99-v1-x3.mp4": {
+  "content_type": "text/html",
+  "sha256": null,
+  "status": 400
+ },
+ "forced_discontinuity/master.m3u8": {
+  "content_type": "application/vnd.apple.mpegurl",
+  "sha256": "b64a0ff6b26f2bc7573a1dbc4ff21bb3c59615e91b071869e3edc0a272bf3c03",
+  "status": 200
+ },
+ "forced_discontinuity/nothing.txt": {
+  "content_type": "text/html",
+  "sha256": null,
+  "status": 400
+ },
+ "forced_discontinuity/seg-1-v1-a1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "7b8ec4afe5435422fe5600eafdcb2ece4a8ade4c2d87d6a5684c1f840d0b7706",
+  "status": 200
+ },
+ "forced_discontinuity/seg-2-v1-a1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "5261b9696bd29261dec4969bf05ab240807063726c452c0f275f4cbce4dbef50",
+  "status": 200
+ },
+ "forced_discontinuity/seg-3-v1-a1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "86e97e0c54169e5d7eeab3268e911a91b6e05ebf53bbbd47d0524438ddb4629c",
+  "status": 200
+ },
+ "forced_discontinuity/seg-4-v1-a1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "56ce29158b7400715cefd61174b0629216bddac656fbfd986637a31b49024937",
+  "status": 200
+ },
+ "forced_discontinuity/seg-5-v1-a1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "88311a530dec7383106ab1f2b9f7f682479bb6e6aa5ce77d6f29d948bf2cc62a",
+  "status": 200
+ },
+ "forced_discontinuity/seg-6-v1-a1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "9e9e93fd8c8e967f25eebb23d35f70827d3cc55468b931a6e97f4fb2567d4660",
+  "status": 200
+ },
+ "forced_discontinuity/seg-999-v1-a1-x3.m4s": {
+  "content_type": "text/html",
+  "sha256": null,
+  "status": 400
+ },
+ "hevc/index-v1-a1.m3u8": {
+  "content_type": "application/vnd.apple.mpegurl",
+  "sha256": "966b69fc708f8108fc752efcc39ecb93c62d83c29743a69caef8515949cc92c8",
+  "status": 200
+ },
+ "hevc/init-c99-v1-x3.mp4": {
+  "content_type": "text/html",
+  "sha256": null,
+  "status": 400
+ },
+ "hevc/init-v1-a1-x3.mp4": {
+  "content_type": "video/mp4",
+  "sha256": "3dce7f1082988dc2d80777a25860ef0d600de0bb25a0c76873a5b22e8c92acf6",
+  "status": 200
+ },
+ "hevc/master.m3u8": {
+  "content_type": "application/vnd.apple.mpegurl",
+  "sha256": "4d73ad3562302074f60293fe9a7d6a7985f7ae20fafe99c283ebf5b63a296065",
+  "status": 200
+ },
+ "hevc/nothing.txt": {
+  "content_type": "text/html",
+  "sha256": null,
+  "status": 400
+ },
+ "hevc/seg-1-v1-a1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "4e40adf63914ed1bb12967013fc35d6fdc25d2d428418d3027c194d40569cde6",
+  "status": 200
+ },
+ "hevc/seg-2-v1-a1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "d809bea5d48fe6d949c2f61f258ae0e49a595740c964d8b8132340afdc9941dd",
+  "status": 200
+ },
+ "hevc/seg-3-v1-a1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "31b6bb4ed57e19f06c11e5de1b98dc23a06912cb2c075df029e2519ef951cb3e",
+  "status": 200
+ },
+ "hevc/seg-999-v1-a1-x3.m4s": {
+  "content_type": "text/html",
+  "sha256": null,
+  "status": 404
+ },
+ "mixed_audio/index-v1.m3u8": {
+  "content_type": "application/vnd.apple.mpegurl",
+  "sha256": "78535b3784261e3320ab1da753be7e000c2dbbe48082767f79db23497c185775",
+  "status": 200
+ },
+ "mixed_audio/init-c99-v1-x3.mp4": {
+  "content_type": "text/html",
+  "sha256": null,
+  "status": 400
+ },
+ "mixed_audio/init-v1-x3.mp4": {
+  "content_type": "video/mp4",
+  "sha256": "087fdd2ab49d6b756d770fc75b25b885ffe7b5c38fcd2a1e928503111726729d",
+  "status": 200
+ },
+ "mixed_audio/master.m3u8": {
+  "content_type": "application/vnd.apple.mpegurl",
+  "sha256": "4cad858142c12a25b1a5932c587dee086474e8931859a3d451234ab6e9d9642d",
+  "status": 200
+ },
+ "mixed_audio/nothing.txt": {
+  "content_type": "text/html",
+  "sha256": null,
+  "status": 400
+ },
+ "mixed_audio/seg-1-v1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "cd0c67065acdf0a8917d6e23fb038bf0701397b253dbc19f249159b8dd35c6b1",
+  "status": 200
+ },
+ "mixed_audio/seg-2-v1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "9cf82ad7c38e489ff50746a8712a31bbcb8ceb583064608422ba516e6c0bb17e",
+  "status": 200
+ },
+ "mixed_audio/seg-3-v1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "d6a1131043c575928998c9441836a57cb6c1cbbb516f52465ab7388191395966",
+  "status": 200
+ },
+ "mixed_audio/seg-4-v1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "4550a40d05a017f19445d666b78a08febee892fe9d752ea71349271d633240c7",
+  "status": 200
+ },
+ "mixed_audio/seg-5-v1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "c5420294138416203aa5c2729743ab6f51b10b076a99678d86d730a5e1177460",
+  "status": 200
+ },
+ "mixed_audio/seg-999-v1-a1-x3.m4s": {
+  "content_type": "text/html",
+  "sha256": null,
+  "status": 404
+ },
+ "mixed_codec/index-v1-a1.m3u8": {
+  "content_type": "application/vnd.apple.mpegurl",
+  "sha256": "8df58ab796c9544bed031203859d86246b0f5ceab9260b26788a53c1e4de0308",
+  "status": 200
+ },
+ "mixed_codec/init-c1-v1-a1-x3.mp4": {
+  "content_type": "video/mp4",
+  "sha256": "ce6088a738424d80985bedbbe3e3fed3cf30cddc0b6c4938bd5e93bcedd54292",
+  "status": 200
+ },
+ "mixed_codec/init-c2-v1-a1-x3.mp4": {
+  "content_type": "video/mp4",
+  "sha256": "6063e531748e2b7b4e58e739fd893a282d5bf70633ff958e04f6761ace09c1ea",
+  "status": 200
+ },
+ "mixed_codec/init-c3-v1-a1-x3.mp4": {
+  "content_type": "video/mp4",
+  "sha256": "ce6088a738424d80985bedbbe3e3fed3cf30cddc0b6c4938bd5e93bcedd54292",
+  "status": 200
+ },
+ "mixed_codec/init-c99-v1-x3.mp4": {
+  "content_type": "text/html",
+  "sha256": null,
+  "status": 400
+ },
+ "mixed_codec/master.m3u8": {
+  "content_type": "application/vnd.apple.mpegurl",
+  "sha256": "b64a0ff6b26f2bc7573a1dbc4ff21bb3c59615e91b071869e3edc0a272bf3c03",
+  "status": 200
+ },
+ "mixed_codec/nothing.txt": {
+  "content_type": "text/html",
+  "sha256": null,
+  "status": 400
+ },
+ "mixed_codec/seg-1-v1-a1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "7b8ec4afe5435422fe5600eafdcb2ece4a8ade4c2d87d6a5684c1f840d0b7706",
+  "status": 200
+ },
+ "mixed_codec/seg-2-v1-a1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "5261b9696bd29261dec4969bf05ab240807063726c452c0f275f4cbce4dbef50",
+  "status": 200
+ },
+ "mixed_codec/seg-3-v1-a1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "86e97e0c54169e5d7eeab3268e911a91b6e05ebf53bbbd47d0524438ddb4629c",
+  "status": 200
+ },
+ "mixed_codec/seg-4-v1-a1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "56ce29158b7400715cefd61174b0629216bddac656fbfd986637a31b49024937",
+  "status": 200
+ },
+ "mixed_codec/seg-5-v1-a1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "48344bd3fbf8672d41709f7249ed2f45bc7ca53baa30ec05b511c19cf8be2b9f",
+  "status": 200
+ },
+ "mixed_codec/seg-6-v1-a1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "9e9e93fd8c8e967f25eebb23d35f70827d3cc55468b931a6e97f4fb2567d4660",
+  "status": 200
+ },
+ "mixed_codec/seg-999-v1-a1-x3.m4s": {
+  "content_type": "text/html",
+  "sha256": null,
+  "status": 400
+ },
+ "no_audio/index-v1.m3u8": {
+  "content_type": "application/vnd.apple.mpegurl",
+  "sha256": "c665eaae89890f78b24e71d7cc0af6230f86a7ae0746d18c09881beb9a707d4f",
+  "status": 200
+ },
+ "no_audio/init-c99-v1-x3.mp4": {
+  "content_type": "text/html",
+  "sha256": null,
+  "status": 400
+ },
+ "no_audio/init-v1-x3.mp4": {
+  "content_type": "video/mp4",
+  "sha256": "6bb65b8091f12faaaeda970daaffd5b2014cdd460a54234dcb8e4bf2062027c0",
+  "status": 200
+ },
+ "no_audio/master.m3u8": {
+  "content_type": "application/vnd.apple.mpegurl",
+  "sha256": "4cad858142c12a25b1a5932c587dee086474e8931859a3d451234ab6e9d9642d",
+  "status": 200
+ },
+ "no_audio/nothing.txt": {
+  "content_type": "text/html",
+  "sha256": null,
+  "status": 400
+ },
+ "no_audio/seg-1-v1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "8c2c78267f7094e702fc84b0135155c52da1a6b74a9270d9fe715c3195eeaf67",
+  "status": 200
+ },
+ "no_audio/seg-2-v1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "8ca7a49e965e4629156e94abb55c3e972607441254ad2a154b3bc20694bbf2e4",
+  "status": 200
+ },
+ "no_audio/seg-3-v1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "7a4c6a19598b2af87d313c07c2cf627f05fbc3108a90b34d5cc601285ec61903",
+  "status": 200
+ },
+ "no_audio/seg-4-v1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "531dcee63642cbf12cef367df4d6ad449ed028d54430fac218a7124ec6fe1fbe",
+  "status": 200
+ },
+ "no_audio/seg-999-v1-a1-x3.m4s": {
+  "content_type": "text/html",
+  "sha256": null,
+  "status": 404
+ },
+ "no_audio_clip_from/index-v1.m3u8": {
+  "content_type": "application/vnd.apple.mpegurl",
+  "sha256": "dc11a591feeaad39f05f20634da6b4dd5f2672c0c021a589dfdc12b14960488a",
+  "status": 200
+ },
+ "no_audio_clip_from/init-c99-v1-x3.mp4": {
+  "content_type": "text/html",
+  "sha256": null,
+  "status": 400
+ },
+ "no_audio_clip_from/init-v1-x3.mp4": {
+  "content_type": "video/mp4",
+  "sha256": "c3fe329ab5c7cbf79b1328c7649dc31e3cd00585da27e2e919f28cd430e73eb0",
+  "status": 200
+ },
+ "no_audio_clip_from/master.m3u8": {
+  "content_type": "application/vnd.apple.mpegurl",
+  "sha256": "4cad858142c12a25b1a5932c587dee086474e8931859a3d451234ab6e9d9642d",
+  "status": 200
+ },
+ "no_audio_clip_from/nothing.txt": {
+  "content_type": "text/html",
+  "sha256": null,
+  "status": 400
+ },
+ "no_audio_clip_from/seg-1-v1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "ff31783c4cc593e6090e9a3a8411b3887f42f56e92ff0c622bfcacc7b1379bdb",
+  "status": 200
+ },
+ "no_audio_clip_from/seg-3-v1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "eabbc265660ad56aa7b4601b017bc832b447bfa55b6c4c4a6b2e683ed3789f50",
+  "status": 200
+ },
+ "no_audio_clip_from/seg-999-v1-a1-x3.m4s": {
+  "content_type": "text/html",
+  "sha256": null,
+  "status": 404
+ },
+ "short_audio/index-v1-a1.m3u8": {
+  "content_type": "application/vnd.apple.mpegurl",
+  "sha256": "f18c63cf576e931492a995fb18c4547c71c25e66b4d83cf2cf68c9b05324b844",
+  "status": 200
+ },
+ "short_audio/init-c99-v1-x3.mp4": {
+  "content_type": "text/html",
+  "sha256": null,
+  "status": 400
+ },
+ "short_audio/init-v1-a1-x3.mp4": {
+  "content_type": "video/mp4",
+  "sha256": "197100a9c6411a52bfa90e52b38ec9c89c33a14430841cfebc6155eced0f23af",
+  "status": 200
+ },
+ "short_audio/master.m3u8": {
+  "content_type": "application/vnd.apple.mpegurl",
+  "sha256": "15d25160b14ac42ba1888daf37dd2d492fb2be6ca0e5e720cce3d8cac9cc2812",
+  "status": 200
+ },
+ "short_audio/nothing.txt": {
+  "content_type": "text/html",
+  "sha256": null,
+  "status": 400
+ },
+ "short_audio/seg-1-v1-a1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "7b8ec4afe5435422fe5600eafdcb2ece4a8ade4c2d87d6a5684c1f840d0b7706",
+  "status": 200
+ },
+ "short_audio/seg-2-v1-a1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "f6833e2807e737509cc481a7696e7809f38c0b07ca716f60ef0b44889f635d3d",
+  "status": 200
+ },
+ "short_audio/seg-3-v1-a1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "d78ebeb449943796916588cfafe474f8827857692d3f5d4abbf44fdeaa453822",
+  "status": 200
+ },
+ "short_audio/seg-4-v1-a1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "10195250f1ee47b71ac35a1a6b3db4f344fc36635d040c6c84b6b7f43c44e4d7",
+  "status": 200
+ },
+ "short_audio/seg-999-v1-a1-x3.m4s": {
+  "content_type": "text/html",
+  "sha256": null,
+  "status": 404
+ },
+ "single_kf/index-v1-a1.m3u8": {
+  "content_type": "application/vnd.apple.mpegurl",
+  "sha256": "f18c63cf576e931492a995fb18c4547c71c25e66b4d83cf2cf68c9b05324b844",
+  "status": 200
+ },
+ "single_kf/init-c99-v1-x3.mp4": {
+  "content_type": "text/html",
+  "sha256": null,
+  "status": 400
+ },
+ "single_kf/init-v1-a1-x3.mp4": {
+  "content_type": "video/mp4",
+  "sha256": "9fc4133e8e6516aca4340c054e37670eddf6d7b042ed7a7b92869c0d78956d9f",
+  "status": 200
+ },
+ "single_kf/master.m3u8": {
+  "content_type": "application/vnd.apple.mpegurl",
+  "sha256": "b64a0ff6b26f2bc7573a1dbc4ff21bb3c59615e91b071869e3edc0a272bf3c03",
+  "status": 200
+ },
+ "single_kf/nothing.txt": {
+  "content_type": "text/html",
+  "sha256": null,
+  "status": 400
+ },
+ "single_kf/seg-1-v1-a1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "7b8ec4afe5435422fe5600eafdcb2ece4a8ade4c2d87d6a5684c1f840d0b7706",
+  "status": 200
+ },
+ "single_kf/seg-2-v1-a1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "5261b9696bd29261dec4969bf05ab240807063726c452c0f275f4cbce4dbef50",
+  "status": 200
+ },
+ "single_kf/seg-3-v1-a1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "86e97e0c54169e5d7eeab3268e911a91b6e05ebf53bbbd47d0524438ddb4629c",
+  "status": 200
+ },
+ "single_kf/seg-4-v1-a1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "56ce29158b7400715cefd61174b0629216bddac656fbfd986637a31b49024937",
+  "status": 200
+ },
+ "single_kf/seg-999-v1-a1-x3.m4s": {
+  "content_type": "text/html",
+  "sha256": null,
+  "status": 404
+ },
+ "single_whole/index-v1-a1.m3u8": {
+  "content_type": "application/vnd.apple.mpegurl",
+  "sha256": "078363c7285c9a5f07d9ff36663872280d07f4c66fa9663f2dbd6aef267ee35b",
+  "status": 200
+ },
+ "single_whole/init-c99-v1-x3.mp4": {
+  "content_type": "text/html",
+  "sha256": null,
+  "status": 400
+ },
+ "single_whole/init-v1-a1-x3.mp4": {
+  "content_type": "video/mp4",
+  "sha256": "9fc4133e8e6516aca4340c054e37670eddf6d7b042ed7a7b92869c0d78956d9f",
+  "status": 200
+ },
+ "single_whole/master.m3u8": {
+  "content_type": "application/vnd.apple.mpegurl",
+  "sha256": "b64a0ff6b26f2bc7573a1dbc4ff21bb3c59615e91b071869e3edc0a272bf3c03",
+  "status": 200
+ },
+ "single_whole/nothing.txt": {
+  "content_type": "text/html",
+  "sha256": null,
+  "status": 400
+ },
+ "single_whole/seg-1-v1-a1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "dd7b84612bc5e85b304db7bfae5ad50b3d7380540e5f795b9b69d833644ae524",
+  "status": 200
+ },
+ "single_whole/seg-999-v1-a1-x3.m4s": {
+  "content_type": "text/html",
+  "sha256": null,
+  "status": 404
+ },
+ "sub_main/index-v1-a1.m3u8": {
+  "content_type": "application/vnd.apple.mpegurl",
+  "sha256": "82ab537d6ce84e06de6df675c8385fff10195fc9c5855f0a4dab3ecb23e0beb7",
+  "status": 200
+ },
+ "sub_main/init-c1-v1-a1-x3.mp4": {
+  "content_type": "video/mp4",
+  "sha256": "3c03b8ccb06b098d3788a0517533a1e3c6db7e6dd4f6b14c82c7cfd4d6e43688",
+  "status": 200
+ },
+ "sub_main/init-c2-v1-a1-x3.mp4": {
+  "content_type": "video/mp4",
+  "sha256": "f17a61f57e70c3030ea1c4027e28966d9944e0066c46cb509cd7331e47deb8ec",
+  "status": 200
+ },
+ "sub_main/init-c99-v1-x3.mp4": {
+  "content_type": "text/html",
+  "sha256": null,
+  "status": 400
+ },
+ "sub_main/master.m3u8": {
+  "content_type": "application/vnd.apple.mpegurl",
+  "sha256": "b64a0ff6b26f2bc7573a1dbc4ff21bb3c59615e91b071869e3edc0a272bf3c03",
+  "status": 200
+ },
+ "sub_main/nothing.txt": {
+  "content_type": "text/html",
+  "sha256": null,
+  "status": 400
+ },
+ "sub_main/seg-1-v1-a1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "2c5afe5efc184d9191b18d7c55cd58d41adb2cf47c37610bbff823c6944c6259",
+  "status": 200
+ },
+ "sub_main/seg-2-v1-a1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "a00b477eb7d458a38a84083c850439bf415eecad121863e47d150f51d7c6b9f2",
+  "status": 200
+ },
+ "sub_main/seg-3-v1-a1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "ec25bf2a0c251a0b4c6daaa47dbe04e0fd5ac7087780be8e2f5cca4ebd989475",
+  "status": 200
+ },
+ "sub_main/seg-4-v1-a1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "49ad2aa2d5687ab49437c43add6cad9f39e0484d31ddd6a8a9d107ad480a8ff4",
+  "status": 200
+ },
+ "sub_main/seg-5-v1-a1-x3.m4s": {
+  "content_type": "video/mp4",
+  "sha256": "88311a530dec7383106ab1f2b9f7f682479bb6e6aa5ce77d6f29d948bf2cc62a",
+  "status": 200
+ },
+ "sub_main/seg-999-v1-a1-x3.m4s": {
+  "content_type": "text/html",
+  "sha256": null,
+  "status": 400
+ }
+}

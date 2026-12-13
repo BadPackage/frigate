@@ -389,7 +389,7 @@ export function hwaccelRows({
       (family) => family.key === classified.family,
     );
 
-    // a warning, not an error: the resolved config comes from go2rtc's
+    // a warning, not an error: the resolved config comes from the stream server's
     // answer while `available` comes from the device probe, and the two
     // disagree on whole platform families
     if (!present) {

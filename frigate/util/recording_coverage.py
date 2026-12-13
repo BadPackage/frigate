@@ -231,7 +231,7 @@ def stream_has_audio(intervals: list[CoverageInterval], main: bool) -> bool:
 def null_audio_glitches(intervals: list[CoverageInterval]) -> list[CoverageInterval]:
     """Treat video-only glitch rows on audio-bearing streams as no recording.
 
-    nginx-vod requires every clip in a sequence to carry the same track
+    the VOD server requires every clip in a sequence to carry the same track
     count, so a truncated video-only segment (a backend restart can flush
     a sub-second file before any audio packet landed) poisons every
     manifest that includes it. Nulling the row turns the glitch into a
@@ -329,7 +329,7 @@ class ClipPlan:
     file is served. skipped means the clip is omitted from the manifest.
 
     key_frame_durations / first_key_frame_offset_ms carry clip-relative
-    keyframe data for nginx-vod sub-file segmentation; None means no
+    keyframe data for VOD sub-file segmentation; None means no
     usable index, and the manifest declares one whole-clip segment (the
     only safe cut without keyframe knowledge).
     """
@@ -342,7 +342,7 @@ class ClipPlan:
 
 
 def sequence_needs_audio(spans: list[list[Any]]) -> bool:
-    """Whether nginx-vod will require every clip in these spans to carry audio.
+    """Whether the VOD server will require every clip in these spans to carry audio.
 
     A range mixing audio-bearing and audio-less rows is served video-only,
     and a single clip has nothing to mismatch against.
@@ -353,7 +353,7 @@ def sequence_needs_audio(spans: list[list[Any]]) -> bool:
 def plan_clip(
     row: Any, start: float, end: float, needs_audio: bool = False
 ) -> ClipPlan:
-    """Plan one nginx-vod clip for a recording row trimmed to [start, end).
+    """Plan one VOD clip for a recording row trimmed to [start, end).
 
     The single source of truth for clip realization: the vod mapping
     builder emits exactly this plan and the coverage timelines report it
@@ -378,7 +378,7 @@ def plan_clip(
     if row.end_time > end:
         duration -= int((row.end_time - end) * 1000)
 
-    # nginx-vod-module pushes clipFrom forward to the next keyframe,
+    # the VOD server pushes clipFrom forward to the next keyframe,
     # which can leave too few frames for a playable segment; snapping
     # back to the preceding keyframe always starts on a decodable frame
     if clip_from is not None:
@@ -412,7 +412,7 @@ def plan_clip(
         return ClipPlan(None, 0, True)
 
     # audio cut short by a camera dropout can end before the clip starts.
-    # nginx-vod then counts no audio track in this clip and fails the whole
+    # the VOD server then counts no audio track in this clip and fails the whole
     # sequence on the track count mismatch
     if (
         needs_audio
@@ -444,7 +444,7 @@ def _clip_key_frames(
 ) -> tuple[list[int] | None, int]:
     """Clip-relative keyframe gaps and first offset for a served range.
 
-    nginx-vod validates firstKeyFrameOffset against the clip duration,
+    the VOD server validates firstKeyFrameOffset against the clip duration,
     so offsets are clip-relative. A keyframe exactly on the clip end is
     excluded (it would declare a zero-length tail), and fewer than two
     keyframes returns (None, 0): one cut point cannot split anything.

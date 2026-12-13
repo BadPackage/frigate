@@ -1,5 +1,3 @@
-"""Tests for the database migrations."""
-
 import logging
 import os
 import tempfile
@@ -23,7 +21,6 @@ class TestDbMigrations(unittest.TestCase):
         os.remove(self.db_path)
 
     def migrate(self, name: str | None = None) -> SqliteDatabase:
-        """Run the migrations up to name, or all of them, as startup does."""
         db = SqliteDatabase(self.db_path)
         Router(db).run(name)
         return db

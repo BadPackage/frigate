@@ -1,12 +1,17 @@
-//! Frigate's object detector: runs an ONNX model with ONNX Runtime for the
-//! camera processes, on whatever execution provider the image's ONNX Runtime
-//! build offers.
+//! Frigate's object detector: tracks the cameras Frigate gives it, running an
+//! ONNX model with ONNX Runtime on whatever execution provider the image's
+//! ONNX Runtime build offers.
 
 pub mod log;
 
 pub mod config;
 pub mod decode;
 pub mod engine;
-pub mod server;
+pub mod enrichment;
+pub mod face;
+pub mod host;
+pub mod semantic;
 pub mod shm;
+pub mod track;
 pub mod transform;
+pub mod whisper;

@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -e
+
+# Ready once the control socket is up: the HTTP listeners are bound before it
+while ! test -S /tmp/frigate-stream/control.sock; do sleep 0.2; done

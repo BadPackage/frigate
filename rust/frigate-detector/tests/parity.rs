@@ -1,8 +1,3 @@
-//! The decoders against outputs recorded from Frigate's Python detectors.
-//!
-//! The fixtures come from `gen_fixtures.py`, run against the last commit that
-//! had the Python detectors.
-
 use std::path::Path;
 
 use frigate_detector::decode::{ModelType, Output, decode};

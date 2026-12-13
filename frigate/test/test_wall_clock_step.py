@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from frigate.stats.util import _monotonic_to_wall
-from frigate.video.ffmpeg import CameraWatchdog
+from frigate.video.watchdog import CameraWatchdog
 from frigate.watchdog import FrigateWatchdog
 
 
@@ -35,27 +35,24 @@ class TestDetectionStartStats(unittest.TestCase):
 class TestCameraNoFramesCheck(unittest.TestCase):
     def setUp(self):
         self.watchdog = CameraWatchdog.__new__(CameraWatchdog)
-        self.watchdog.capture_thread = MagicMock()
-        self.watchdog.capture_thread.current_frame.value = 1000.0
         self.watchdog.last_frame_value = 0.0
         self.watchdog.last_frame_change = 0.0
 
-    def test_new_frame_read_is_not_stalled(self):
-        self.assertFalse(self.watchdog._no_frames_received(50.0))
+    def test_new_frame_is_not_stalled(self):
+        self.assertFalse(self.watchdog._no_frames_received(1000.0, 50.0))
 
     def test_wall_clock_step_is_not_stalled(self):
-        self.watchdog._no_frames_received(50.0)
+        self.watchdog._no_frames_received(1000.0, 50.0)
 
-        # the capture thread stamps frames with wall clock time, which just
+        # the stream server stamps frames with wall clock time, which just
         # jumped 44 minutes forward
-        self.watchdog.capture_thread.current_frame.value = 1000.0 + 2640
-        self.assertFalse(self.watchdog._no_frames_received(51.0))
+        self.assertFalse(self.watchdog._no_frames_received(1000.0 + 2640, 51.0))
 
     def test_unchanged_frame_for_timeout_is_stalled(self):
-        self.watchdog._no_frames_received(50.0)
+        self.watchdog._no_frames_received(1000.0, 50.0)
 
-        self.assertFalse(self.watchdog._no_frames_received(70.0))
-        self.assertTrue(self.watchdog._no_frames_received(70.5))
+        self.assertFalse(self.watchdog._no_frames_received(1000.0, 70.0))
+        self.assertTrue(self.watchdog._no_frames_received(1000.0, 70.5))
 
 
 if __name__ == "__main__":

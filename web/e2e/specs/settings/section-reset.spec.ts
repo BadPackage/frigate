@@ -37,7 +37,7 @@ async function openSettings(
   );
   await page.route("**/api/config", (route) => route.fulfill({ json: config }));
   await page.route("**/api/config/raw_paths", (route) =>
-    route.fulfill({ json: { cameras: {}, go2rtc: { streams: {} } } }),
+    route.fulfill({ json: { cameras: {}, restream: { streams: {} } } }),
   );
 
   await app.goto(url);

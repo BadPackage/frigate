@@ -184,7 +184,6 @@ class ModelConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", protected_namespaces=())
 
 
-# the detector type every device string names
 DETECTOR_TYPE = "onnx"
 
 # devices the detector understands: AUTO picks the best hardware the image
@@ -194,8 +193,6 @@ DEVICE_PATTERN = r"^(AUTO|CPU|OpenVINO|Tensorrt|[0-9]+)$"
 
 
 class DetectorConfig(BaseModel):
-    """ONNX Runtime detector, running on the hardware its device names."""
-
     type: Literal["onnx"] = Field(
         default=DETECTOR_TYPE,
         title="Detector Type",

@@ -14,7 +14,6 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-import psutil
 from peewee import fn
 
 from frigate.comms.detections_updater import DetectionSubscriber, DetectionTypeEnum
@@ -341,28 +340,13 @@ class RecordingMaintainer(threading.Thread):
                         RecordingsDataTypeEnum.latest.value,
                     )
 
-        files_in_use = []
-        for process in psutil.process_iter():
-            try:
-                if process.name() != "ffmpeg":
-                    continue
-                file_list = process.open_files()
-                if file_list:
-                    for nt in file_list:
-                        if nt.path.startswith(CACHE_DIR):
-                            files_in_use.append(nt.path.split("/")[-1])
-            except psutil.Error:
-                continue
-
-        # group recordings by camera and stream type (skip in-use for validation/moving)
+        # group recordings by camera and stream type. The stream server writes
+        # each segment under a hidden name and renames it once complete, so
+        # every listed file is finished
         grouped_recordings: defaultdict[tuple[str, str], list[dict[str, Any]]] = (
             defaultdict(list)
         )
         for cache in cache_files:
-            # Skip files currently in use
-            if cache in files_in_use:
-                continue
-
             cache_path = os.path.join(CACHE_DIR, cache)
             basename = os.path.splitext(cache)[0]
             parsed = parse_cache_segment_name(basename)

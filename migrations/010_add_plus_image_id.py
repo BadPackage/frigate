@@ -1,5 +1,3 @@
-"""Peewee migrations -- 010_add_plus_image_id.py."""
-
 import peewee as pw
 
 SQL = pw.SQL

@@ -125,16 +125,15 @@ class CustomCollector:
             self.add_metric(process_fps, [camera_name], camera_stats, "process_fps")
             self.add_metric(skipped_fps, [camera_name], camera_stats, "skipped_fps")
 
-            self.add_metric_process(
-                cpu_usages_metric,
-                camera_stats,
-                camera_name,
-                "ffmpeg_pid",
-                "ffmpeg",
-                "cpu",
-                "Camera",
-                cpu_usages,
-            )
+            # the camera's threads in the shared stream server, not the process
+            try:
+                pid = str(camera_stats["ffmpeg_pid"])
+                cpu_usages_metric.add_metric(
+                    [pid, camera_name, "ffmpeg", "Camera", cpu_usages[pid]["cmdline"]],
+                    camera_stats["ffmpeg_cpu"],
+                )
+            except KeyError, TypeError, IndexError:
+                pass
             self.add_metric_process(
                 cpu_usages_metric,
                 camera_stats,
@@ -145,16 +144,21 @@ class CustomCollector:
                 "Camera",
                 cpu_usages,
             )
-            self.add_metric_process(
-                cpu_usages_metric,
-                camera_stats,
-                camera_name,
-                "pid",
-                "detect",
-                "cpu",
-                "Camera",
-                cpu_usages,
-            )
+            # the camera is tracked by a thread of its detector, so its detect
+            # cpu is the thread's; the detector's own cpu and memory are
+            # reported with the detectors
+            try:
+                pid = str(camera_stats["pid"])
+                label_values = [
+                    pid,
+                    camera_name,
+                    "detect",
+                    "Camera",
+                    cpu_usages[pid]["cmdline"],
+                ]
+                cpu_usages_metric.add_metric(label_values, camera_stats["detect_cpu"])
+            except KeyError, TypeError, IndexError:
+                pass
 
             self.add_metric_process(
                 mem_usages,
@@ -172,16 +176,6 @@ class CustomCollector:
                 camera_name,
                 "capture_pid",
                 "capture",
-                "mem",
-                "Camera",
-                cpu_usages,
-            )
-            self.add_metric_process(
-                mem_usages,
-                camera_stats,
-                camera_name,
-                "pid",
-                "detect",
                 "mem",
                 "Camera",
                 cpu_usages,

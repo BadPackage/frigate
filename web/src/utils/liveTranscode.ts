@@ -78,7 +78,7 @@ export function reconcileTranscodeStreams(
 }
 
 /**
- * Whether go2rtc serves a live stream. config.go2rtc.streams lists only the
+ * Whether the stream server serves a live stream. config.restream.streams lists only the
  * yaml streams, so transcoded streams of enabled cameras count too.
  */
 export function isRestreamedStream(
@@ -89,7 +89,7 @@ export function isRestreamedStream(
     return false;
   }
 
-  if (Object.keys(config.go2rtc.streams || {}).includes(name)) {
+  if (Object.keys(config.restream.streams || {}).includes(name)) {
     return true;
   }
 

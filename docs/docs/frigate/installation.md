@@ -47,8 +47,8 @@ The following ports are used by Frigate and can be mapped via docker as required
 | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `8971` | Authenticated UI and API access without TLS. Reverse proxies should use this port.                                                                                         |
 | `5000` | Internal unauthenticated UI and API access. Access to this port should be limited. Intended to be used within the docker network for services that integrate with Frigate. |
-| `8554` | RTSP restreaming. By default, these streams are unauthenticated. Authentication can be configured in go2rtc section of config.                                             |
-| `8555` | WebRTC connections for cameras with two-way talk support.                                                                                                                  |
+| `8554` | RTSP restreaming. By default, these streams are unauthenticated. Authentication can be configured in the restream section of config.                                       |
+| `8555` | WebRTC connections (UDP).                                                                                                                                                  |
 
 #### Common Docker Compose storage configurations
 
@@ -80,7 +80,7 @@ Frigate utilizes shared memory to store frames during processing. The default `s
 
 Frigate needs about **210MB** for **2 cameras** detecting at **720p**. If Frigate is exiting with "Bus error" messages, it is likely because you have too many high resolution cameras and you need to specify a higher shm size, using [`--shm-size`](https://docs.docker.com/engine/reference/run/#runtime-constraints-on-resources) (or [`service.shm_size`](https://docs.docker.com/compose/compose-file/compose-file-v2/#shm_size) in Docker Compose). If raising the shm size does not help, check your [process and file limits](#process-and-file-limits) as well.
 
-The Frigate container also stores logs and an nginx cache in shm, which can take up to **50MB**. The calculator below includes this, along with room for 2 cameras added while Frigate is running. Its result holds about 25 frames per camera, a little above the 20 frame minimum Frigate warns below. Frigate keeps up to 50 when there is room, which gives slow processes more time to read each frame.
+The Frigate container also stores logs in shm, which can take up to **50MB**. The calculator below includes this, along with room for 2 cameras added while Frigate is running. Its result holds about 25 frames per camera, a little above the 20 frame minimum Frigate warns below. Frigate keeps up to 50 when there is room, which gives slow processes more time to read each frame.
 
 <ShmCalculator/>
 
@@ -147,8 +147,7 @@ services:
       - "8971:8971"
       # - "5000:5000" # Internal unauthenticated access. Expose carefully.
       - "8554:8554" # RTSP feeds
-      - "8555:8555/tcp" # WebRTC over tcp
-      - "8555:8555/udp" # WebRTC over udp
+      - "8555:8555/udp" # WebRTC
     environment:
       FRIGATE_RTSP_PASSWORD: "password"
 ```
@@ -197,7 +196,6 @@ docker run -d \
   -e FRIGATE_RTSP_PASSWORD='password' \
   -p 8971:8971 \
   -p 8554:8554 \
-  -p 8555:8555/tcp \
   -p 8555:8555/udp \
   ghcr.io/blakeblackshear/frigate:stable
 ```
@@ -366,7 +364,6 @@ docker run \
   --workdir=/opt/frigate \
   -p 8971:8971 \
   -p 8554:8554 \
-  -p 8555:8555 \
   -p 8555:8555/udp \
   --label='com.qnap.qcs.network.mode=nat' \
   --label='com.qnap.qcs.gpu=False' \

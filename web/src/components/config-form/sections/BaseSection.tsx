@@ -815,7 +815,7 @@ export function ConfigSection({
             ),
           },
         );
-      } else if (response.data?.go2rtc_synced === false) {
+      } else if (response.data?.restream_synced === false) {
         toast.warning(t("toast.go2rtcSyncFailed", { ns: "views/settings" }));
       } else {
         toast.success(

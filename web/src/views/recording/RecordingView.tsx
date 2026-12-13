@@ -4,6 +4,8 @@ import DebugReplayDialog from "@/components/overlay/DebugReplayDialog";
 import ExportDialog from "@/components/overlay/ExportDialog";
 import ActionsDropdown from "@/components/overlay/ActionsDropdown";
 import PreviewPlayer from "@/components/player/PreviewPlayer";
+import LivePlayer from "@/components/player/LivePlayer";
+import useCameraLiveMode from "@/hooks/use-camera-live-mode";
 import { PreviewController } from "@/components/player/PreviewController";
 import { DynamicVideoController } from "@/components/player/dynamic/DynamicVideoController";
 import DynamicVideoPlayer from "@/components/player/dynamic/DynamicVideoPlayer";
@@ -17,7 +19,7 @@ import { usePersistence } from "@/hooks/use-persistence";
 import { useUserPersistence } from "@/hooks/use-user-persistence";
 import { useResizeObserver } from "@/hooks/resize-observer";
 import { DEFAULT_DRAWER_FEATURES, ExportMode } from "@/types/filter";
-import { FrigateConfig } from "@/types/frigateConfig";
+import { CameraConfig, FrigateConfig } from "@/types/frigateConfig";
 import { Preview } from "@/types/preview";
 import {
   MotionData,
@@ -55,7 +57,7 @@ import MobileReviewSettingsDrawer from "@/components/overlay/MobileReviewSetting
 import Logo from "@/components/Logo";
 import { Skeleton } from "@/components/ui/skeleton";
 import { FaVideo } from "react-icons/fa";
-import { VideoResolutionType } from "@/types/live";
+import { LivePlayerError, VideoResolutionType } from "@/types/live";
 import {
   ASPECT_VERTICAL_LAYOUT,
   ASPECT_WIDE_LAYOUT,
@@ -90,6 +92,14 @@ import { shareOrCopy } from "@/utils/browserUtil";
 import { createRecordingReviewUrl } from "@/utils/recordingReviewUrl";
 
 const DATA_REFRESH_TIME = 600000; // 10 minutes
+
+// While live, the timeline keeps re-aligning its handlebar near the top on
+// its own; only a jump further back than this is the user leaving live.
+const LIVE_EXIT_THRESHOLD = 120;
+// The live end of the timeline: a drag released this close to its newest end
+// goes live, and a drag that started live stays live until it moves further
+// back than this. Zoomed out, a timeline segment is the unit instead.
+const LIVE_ZONE = 15;
 
 type RecordingViewProps = {
   startCamera: string;
@@ -178,7 +188,7 @@ export function RecordingView({
 
   // timeline
 
-  const [recording] = useOverlayState<RecordingStartingPoint>(
+  const [recording, setRecording] = useOverlayState<RecordingStartingPoint>(
     "recording",
     undefined,
     false,
@@ -261,7 +271,26 @@ export function RecordingView({
     Math.floor(startTime),
   );
 
-  // move to next clip
+  // live: the end of the timeline. The recording player stays mounted but
+  // paused underneath, so leaving live resumes recordings without a reload.
+
+  const [isLive, setIsLive] = useState(false);
+  const [windowVisible, setWindowVisible] = useState(
+    document.visibilityState === "visible",
+  );
+
+  // the main live stream is playing; until then the paused recording stays
+  // on screen under it instead of a black frame
+  const [liveShowing, setLiveShowing] = useState(false);
+
+  const enterLive = useCallback(() => {
+    mainControllerRef.current?.pause();
+    setLiveShowing(false);
+    setIsLive(true);
+    setCurrentTime(timeRange.before);
+  }, [timeRange.before]);
+
+  // move to next clip, or on to live after the newest recording
 
   const onClipEnded = useCallback(() => {
     if (!mainControllerRef.current) {
@@ -270,8 +299,10 @@ export function RecordingView({
 
     if (selectedRangeIdx < chunkedTimeRange.length - 1) {
       setSelectedRangeIdx(selectedRangeIdx + 1);
+    } else {
+      enterLive();
     }
-  }, [selectedRangeIdx, chunkedTimeRange]);
+  }, [selectedRangeIdx, chunkedTimeRange, enterLive]);
 
   // visibility tracking for refreshing stale data
 
@@ -279,15 +310,18 @@ export function RecordingView({
 
   useEffect(() => {
     const handleVisibilityChange = () => {
+      setWindowVisible(document.visibilityState === "visible");
+
       if (document.visibilityState === "visible") {
         const now = Date.now();
         const timeSinceLastVisible = now - lastVisibilityTime.current;
 
-        // Only refresh if user was away for a while
-        // and the video is not currently playing
+        // Only refresh if user was away for a while and the video is not
+        // currently playing; a reload would also drop a live view
         if (
           timeSinceLastVisible >= DATA_REFRESH_TIME &&
           refreshData &&
+          !isLive &&
           mainControllerRef.current &&
           !mainControllerRef.current.isPlaying()
         ) {
@@ -305,7 +339,7 @@ export function RecordingView({
     return () => {
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-  }, [refreshData]);
+  }, [refreshData, isLive]);
 
   // scrubbing and timeline state
 
@@ -375,6 +409,7 @@ export function RecordingView({
       if (!currentTimeRange) {
         return;
       }
+      setIsLive(false);
       setCurrentTime(time);
 
       if (currentTimeRange.after <= time && currentTimeRange.before >= time) {
@@ -428,6 +463,10 @@ export function RecordingView({
   }, [navigate, recording?.navigationSource]);
 
   useEffect(() => {
+    if (isLive) {
+      return;
+    }
+
     if (!scrubbing && !selectingRange) {
       if (Math.abs(currentTime - playerTime) > 10) {
         if (
@@ -456,9 +495,81 @@ export function RecordingView({
       }
     }
     // we only want to seek when current time doesn't match the player update
-    // time, and once more on the way out of a range selection
+    // time, and once more on the way out of a range selection or live
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentTime, scrubbing, selectingRange]);
+  }, [currentTime, scrubbing, selectingRange, isLive]);
+
+  const [timelineSegment, setTimelineSegment] = useState(30);
+  const liveZone = Math.max(LIVE_ZONE, timelineSegment);
+
+  const setTimelineTime = useCallback(
+    (value: React.SetStateAction<number>) => {
+      const next = typeof value === "function" ? value(currentTime) : value;
+
+      // the handlebar echoes the time it was given after every render; as
+      // a write it could only undo a newer one, such as going live
+      if (next === currentTime) {
+        return;
+      }
+
+      if (isLive) {
+        const zone = scrubbing ? liveZone : LIVE_EXIT_THRESHOLD;
+        if (timeRange.before - next < zone) {
+          return;
+        }
+
+        setIsLive(false);
+      }
+
+      setCurrentTime(next);
+    },
+    [currentTime, isLive, scrubbing, liveZone, timeRange.before],
+  );
+
+  // a release flushes the drag's last position after it ends the drag, so
+  // the decision waits for the render that has both
+  const wasScrubbingRef = useRef(false);
+
+  useEffect(() => {
+    const released = wasScrubbingRef.current && !scrubbing;
+    wasScrubbingRef.current = scrubbing;
+
+    if (released && !isLive && timeRange.before - currentTime < liveZone) {
+      enterLive();
+    }
+    // only the end of a drag decides
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scrubbing]);
+
+  const toggleLive = useCallback(() => {
+    if (!isLive) {
+      enterLive();
+      return;
+    }
+
+    const now = Date.now() / 1000;
+    const target = now - 30;
+
+    if (recording && refreshData && now - timeRange.before > 30) {
+      setRecording(
+        { ...recording, camera: mainCamera, startTime: target },
+        true,
+      );
+      refreshData();
+      return;
+    }
+
+    manuallySetCurrentTime(Math.min(target, timeRange.before - 30), true);
+  }, [
+    isLive,
+    enterLive,
+    recording,
+    refreshData,
+    timeRange.before,
+    setRecording,
+    mainCamera,
+    manuallySetCurrentTime,
+  ]);
 
   const [fullResolution, setFullResolution] = useState<VideoResolutionType>({
     width: 0,
@@ -530,6 +641,79 @@ export function RecordingView({
     },
     [currentTime, allowedCameras],
   );
+
+  // resolved before going live, so the players start on the stream and
+  // technology they end on instead of switching once the WebRTC check is in
+  const liveCameras = useMemo<CameraConfig[]>(() => {
+    if (!config) {
+      return [];
+    }
+
+    return effectiveCameras
+      .filter((cam) => cam != "birdseye")
+      .map((cam) => config.cameras[cam])
+      .filter((cam): cam is CameraConfig => cam != undefined);
+  }, [config, effectiveCameras]);
+
+  const liveStreams = useMemo(() => {
+    const streams: { [cameraName: string]: string } = {};
+    liveCameras.forEach((cam) => {
+      streams[cam.name] = Object.values(cam.live.streams || {})[0] || "";
+    });
+    return streams;
+  }, [liveCameras]);
+
+  const {
+    preferredLiveModes,
+    setPreferredLiveModes,
+    resetPreferredLiveMode,
+    webRTCUsableStates,
+  } = useCameraLiveMode(liveCameras, windowVisible, liveStreams);
+
+  const onLiveError = useCallback(
+    (cameraName: string, error: LivePlayerError) => {
+      setPreferredLiveModes((prevModes) => {
+        const newModes = { ...prevModes };
+        if (
+          (error === "mse-decode" || error === "mse-codec") &&
+          webRTCUsableStates[cameraName]
+        ) {
+          newModes[cameraName] = "webrtc";
+        } else {
+          newModes[cameraName] = "jsmpeg";
+        }
+        return newModes;
+      });
+    },
+    [setPreferredLiveModes, webRTCUsableStates],
+  );
+
+  const renderLivePlayer = (cam: string, main: boolean) => {
+    const cameraConfig = config?.cameras[cam];
+
+    if (!cameraConfig) {
+      return null;
+    }
+
+    return (
+      <LivePlayer
+        key={cam}
+        className={cn("size-full", (!main || liveShowing) && "bg-black")}
+        cameraConfig={cameraConfig}
+        streamName={liveStreams[cam] ?? ""}
+        preferredLiveMode={preferredLiveModes[cam] ?? "mse"}
+        windowVisible={windowVisible && (main || visiblePreviews.includes(cam))}
+        showStillWithoutActivity={!main}
+        useWebGL={false}
+        playInBackground={false}
+        setFullResolution={main ? setFullResolution : undefined}
+        onClick={main ? undefined : () => onSelectCamera(cam)}
+        onError={(e) => onLiveError(cam, e)}
+        onResetLiveMode={() => resetPreferredLiveMode(cam)}
+        onLiveReadyChange={main ? setLiveShowing : undefined}
+      />
+    );
+  };
 
   // fullscreen
 
@@ -743,15 +927,25 @@ export function RecordingView({
             </Button>
             <Button
               className="flex items-center gap-2.5 rounded-lg"
-              aria-label="Go to the main camera live view"
+              aria-label={
+                isLive
+                  ? t("recordings.backToRecordings")
+                  : t("recordings.goLive")
+              }
+              variant={isLive ? "select" : "default"}
               size="sm"
-              onClick={() => {
-                navigate(`/#${mainCamera}`);
-              }}
+              onClick={toggleLive}
             >
-              <FaVideo className="size-5 text-secondary-foreground" />
+              <FaVideo
+                className={cn(
+                  "size-5",
+                  isLive
+                    ? "text-selected-foreground"
+                    : "text-secondary-foreground",
+                )}
+              />
               {isDesktop && (
-                <div className="text-primary">
+                <div className={isLive ? "" : "text-primary"}>
                   {t("menu.live.title", { ns: "common" })}
                 </div>
               )}
@@ -1015,17 +1209,32 @@ export function RecordingView({
                   </GenAISummaryDialog>
                 )}
 
+                {isLive && (
+                  <div className="absolute inset-0 z-30">
+                    {renderLivePlayer(mainCamera, true)}
+                    <div className="pointer-events-none absolute top-2 left-2 z-40 rounded-md bg-danger px-2 py-0.5 text-xs font-medium text-white uppercase">
+                      {t("recordings.live")}
+                    </div>
+                  </div>
+                )}
+
                 <DynamicVideoPlayer
-                  className={grow}
+                  className={cn(grow, isLive && liveShowing && "invisible")}
                   camera={mainCamera}
                   timeRange={currentTimeRange}
                   cameraPreviews={allPreviews ?? []}
                   startTimestamp={playbackStart}
                   hotKeys={
-                    exportMode != "select" && debugReplayMode != "select"
+                    !isLive &&
+                    exportMode != "select" &&
+                    debugReplayMode != "select"
                   }
                   fullscreen={fullscreen}
                   onTimestampUpdate={(timestamp) => {
+                    if (isLive) {
+                      return;
+                    }
+
                     setPlayerTime(timestamp);
                     setCurrentTime(timestamp);
                     Object.values(previewRefs.current ?? {}).forEach((prev) =>
@@ -1081,21 +1290,25 @@ export function RecordingView({
                               aspectRatio: getCameraAspect(cam),
                             }}
                           >
-                            <PreviewPlayer
-                              previewRef={previewRef}
-                              className="size-full"
-                              camera={cam}
-                              timeRange={currentTimeRange}
-                              cameraPreviews={allPreviews ?? []}
-                              startTime={startTime}
-                              isScrubbing={scrubbing}
-                              isVisible={visiblePreviews.includes(cam)}
-                              onControllerReady={(controller) => {
-                                previewRefs.current[cam] = controller;
-                                controller.scrubToTimestamp(startTime);
-                              }}
-                              onClick={() => onSelectCamera(cam)}
-                            />
+                            {isLive ? (
+                              renderLivePlayer(cam, false)
+                            ) : (
+                              <PreviewPlayer
+                                previewRef={previewRef}
+                                className="size-full"
+                                camera={cam}
+                                timeRange={currentTimeRange}
+                                cameraPreviews={allPreviews ?? []}
+                                startTime={startTime}
+                                isScrubbing={scrubbing}
+                                isVisible={visiblePreviews.includes(cam)}
+                                onControllerReady={(controller) => {
+                                  previewRefs.current[cam] = controller;
+                                  controller.scrubToTimestamp(startTime);
+                                }}
+                                onClick={() => onSelectCamera(cam)}
+                              />
+                            )}
                           </div>
                         </TooltipTrigger>
                         <TooltipContent className="smart-capitalize">
@@ -1128,9 +1341,10 @@ export function RecordingView({
                   ? debugReplayRange
                   : undefined
             }
-            setCurrentTime={setCurrentTime}
+            setCurrentTime={setTimelineTime}
             manuallySetCurrentTime={manuallySetCurrentTime}
             setScrubbing={setScrubbing}
+            onSegmentDurationChange={setTimelineSegment}
             setExportRange={
               debugReplayMode == "timeline"
                 ? setDebugReplayRange
@@ -1159,6 +1373,7 @@ type TimelineProps = {
   setCurrentTime: React.Dispatch<React.SetStateAction<number>>;
   manuallySetCurrentTime: (time: number, force: boolean) => void;
   setScrubbing: React.Dispatch<React.SetStateAction<boolean>>;
+  onSegmentDurationChange?: (seconds: number) => void;
   setExportRange: React.Dispatch<React.SetStateAction<TimeRange | undefined>>;
   onAnalysisOpen: (open: boolean) => void;
 };
@@ -1176,6 +1391,7 @@ function Timeline({
   setCurrentTime,
   manuallySetCurrentTime,
   setScrubbing,
+  onSegmentDurationChange,
   setExportRange,
   onAnalysisOpen,
 }: TimelineProps) {
@@ -1189,6 +1405,12 @@ function Timeline({
     segmentDuration: 30,
     timestampSpread: 15,
   });
+
+  // the top of the timeline reaches to within half a segment of its newest
+  // end, so how near counts as the end depends on the zoom
+  useEffect(() => {
+    onSegmentDurationChange?.(zoomSettings.segmentDuration);
+  }, [zoomSettings.segmentDuration, onSegmentDurationChange]);
 
   const possibleZoomLevels: ZoomLevel[] = useMemo(
     () => [

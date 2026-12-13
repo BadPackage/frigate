@@ -55,6 +55,29 @@ def cpu_average(cpu_usages: dict[str, Any], pid: int | None) -> float | None:
         return None
 
 
+def stream_cpu_usage(camera_stats: dict[str, Any]) -> float | None:
+    """CPU use of a camera's threads in the stream server."""
+    try:
+        return float(camera_stats["ffmpeg_cpu"])
+    except KeyError, TypeError, ValueError:
+        return None
+
+
+def detect_cpu_usage(
+    camera_stats: dict[str, Any], cpu_usages: dict[str, Any]
+) -> float | None:
+    """A camera's detection thread CPU use, falling back to its detector process."""
+    detect_cpu = camera_stats.get("detect_cpu")
+
+    if detect_cpu is not None and detect_cpu != "":
+        try:
+            return float(detect_cpu)
+        except TypeError, ValueError:
+            return None
+
+    return cpu_average(cpu_usages, camera_stats.get("pid"))
+
+
 class EpisodeTracker:
     """Finds cameras whose value stays over a threshold long enough for a notice."""
 
@@ -285,18 +308,30 @@ class StatsEmitter(threading.Thread):
             if self.dropped_frames.update({"all": max(dropped, default=0.0)}, now):
                 raise_notice("object_processing_behind")
 
-            # high ffmpeg and detect CPU
-            for tracker, kind, pid_key in (
-                (self.ffmpeg_cpu, "ffmpeg_high_cpu", "ffmpeg_pid"),
-                (self.detect_cpu, "detect_high_cpu", "pid"),
-            ):
-                averages = {
-                    camera: cpu_average(cpu_usages, camera_stats.get(pid_key))
-                    for camera, camera_stats in cameras.items()
-                }
+            # high stream and detect CPU
+            ffmpeg_averages = {
+                camera: stream_cpu_usage(camera_stats)
+                for camera, camera_stats in cameras.items()
+            }
 
-                for camera in tracker.update(averages, now):
-                    raise_notice(kind, scope=camera, params={"cpu": averages[camera]})
+            for camera in self.ffmpeg_cpu.update(ffmpeg_averages, now):
+                raise_notice(
+                    "ffmpeg_high_cpu",
+                    scope=camera,
+                    params={"cpu": ffmpeg_averages[camera]},
+                )
+
+            detect_averages = {
+                camera: detect_cpu_usage(camera_stats, cpu_usages)
+                for camera, camera_stats in cameras.items()
+            }
+
+            for camera in self.detect_cpu.update(detect_averages, now):
+                raise_notice(
+                    "detect_high_cpu",
+                    scope=camera,
+                    params={"cpu": detect_averages[camera]},
+                )
 
         # shm too small for the cameras
         self._update_shm_notice(stats["service"]["storage"]["/dev/shm"])

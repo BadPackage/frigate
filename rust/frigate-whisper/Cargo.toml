@@ -1,0 +1,15 @@
+[package]
+name = "frigate-whisper"
+description = "Shared Whisper ONNX transcription, Silero VAD, WAV decoding, and streaming policy for Frigate"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-24"] }
+realfft = "3.5.1"
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.11.3"
+tokenizers = { version = "0.23.2", default-features = false, features = ["fancy-regex"] }
+ureq = "3"

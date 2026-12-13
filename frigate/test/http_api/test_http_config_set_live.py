@@ -21,7 +21,7 @@ STREAMS_PATH = "cameras.front_door.live.streams"
 class TestConfigSetLiveStreams(BaseTestHttp):
     def setUp(self):
         super().setUp(models=[Event, Recordings, ReviewSegment])
-        self.minimal_config["go2rtc"] = {
+        self.minimal_config["restream"] = {
             "streams": {
                 "front_main": ["rtsp://10.0.0.1:554/main"],
                 "front_sub": ["rtsp://10.0.0.1:554/sub"],
@@ -135,7 +135,7 @@ class TestConfigSetLiveStreams(BaseTestHttp):
 
     @patch("frigate.api.app.sync_transcode_streams", return_value=True)
     @patch("frigate.api.app.find_config_file")
-    def test_enabling_transcode_syncs_go2rtc(self, mock_find_config, mock_sync):
+    def test_enabling_transcode_syncs_restream(self, mock_find_config, mock_sync):
         path = self._write_config_file()
         mock_find_config.return_value = path
 
@@ -150,7 +150,7 @@ class TestConfigSetLiveStreams(BaseTestHttp):
         )
 
         self.assertEqual(resp.status_code, 200)
-        self.assertTrue(resp.json()["go2rtc_synced"])
+        self.assertTrue(resp.json()["restream_synced"])
         mock_sync.assert_called_once_with(
             {},
             {
@@ -170,4 +170,4 @@ class TestConfigSetLiveStreams(BaseTestHttp):
 
         self.assertEqual(resp.status_code, 200)
         self.assertTrue(resp.json()["success"])
-        self.assertFalse(resp.json()["go2rtc_synced"])
+        self.assertFalse(resp.json()["restream_synced"])

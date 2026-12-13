@@ -38,3 +38,17 @@ class TestDetectorStuckNotice(unittest.TestCase):
             watchdog._check_detectors()
 
         raise_notice.assert_not_called()
+
+    def test_stopped_shared_detectors_restart_frigate_once(self):
+        det_a = MagicMock()
+        det_a.detection_start = 0.0
+        det_a.is_alive.return_value = False
+        det_b = MagicMock()
+        det_b.detection_start = 0.0
+        det_b.is_alive.return_value = False
+        watchdog = FrigateWatchdog({"onnx:0": det_a, "onnx:1": det_b}, MagicMock())
+
+        with patch("frigate.watchdog.restart_frigate") as restart:
+            watchdog._check_detectors()
+
+        restart.assert_called_once()

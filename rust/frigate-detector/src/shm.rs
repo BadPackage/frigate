@@ -1,4 +1,5 @@
-//! Shared memory the detector reads frames from and writes its stats to.
+//! Shared memory the trackers read frames from and the detector writes its
+//! stats to.
 //!
 //! Python's SharedMemory segments are files in /dev/shm on Linux, so they are
 //! mapped as files. Tests point the directory somewhere else.
@@ -11,7 +12,6 @@ use std::ptr;
 
 use memmap2::{Mmap, MmapMut};
 
-/// The cameras' detection input segments, mapped on first use.
 pub struct Frames {
     dir: PathBuf,
     maps: HashMap<String, (u64, Mmap)>,
@@ -25,7 +25,8 @@ impl Frames {
         }
     }
 
-    /// The segment of `camera`, holding at least `len` bytes.
+    /// The segment `camera` (a frame slot's name), holding at least `len`
+    /// bytes.
     ///
     /// A camera removed and added again may get a new, larger segment under
     /// the same name, so the mapping is redone when the file changes.
@@ -47,8 +48,8 @@ impl Frames {
         if stale {
             let file = File::open(&path)
                 .map_err(|e| format!("can't open the frame segment {}: {e}", path.display()))?;
-            // SAFETY: the camera process writes the segment only while it
-            // waits for this detector's reply, so it doesn't change under us
+            // SAFETY: the stream server writes a slot again only after it went
+            // round all the camera's slots, long after its frame was tracked
             let map = unsafe { Mmap::map(&file) }
                 .map_err(|e| format!("can't map {}: {e}", path.display()))?;
             self.maps.insert(camera.to_string(), (inode, map));
@@ -94,7 +95,6 @@ pub struct Stats {
 pub const STATS_SIZE: usize = 16;
 
 impl Stats {
-    /// Map the stats file, or keep the stats to ourselves without one.
     pub fn open(path: Option<&Path>) -> Result<Self, String> {
         let map = match path {
             None => None,
@@ -132,12 +132,10 @@ impl Stats {
         }
     }
 
-    /// A detection started at `start` (see [`monotonic`]).
     pub fn start(&mut self, start: f64) {
         self.write(0, start);
     }
 
-    /// The detection finished after `seconds`.
     pub fn finish(&mut self, seconds: f64) -> f64 {
         let average = match self.average {
             None => seconds,
@@ -169,7 +167,6 @@ mod tests {
         assert_eq!(frames.get("front", 12).unwrap(), &[1u8; 12]);
         assert!(frames.get("front", 13).is_err());
 
-        // recreated larger under the same name
         std::fs::remove_file(dir.join("front")).unwrap();
         std::fs::write(dir.join("front"), [2u8; 24]).unwrap();
         assert_eq!(frames.get("front", 24).unwrap(), &[2u8; 24]);

@@ -58,6 +58,8 @@ type LivePlayerProps = {
   onMicrophoneError?: (error: TwoWayTalkError) => void;
   onResetLiveMode?: () => void;
   onLiveAspectChange?: (aspectRatio: number | undefined) => void;
+  // whether the stream is playing, as opposed to loading or showing a still
+  onLiveReadyChange?: (ready: boolean) => void;
 };
 
 export default function LivePlayer({
@@ -87,6 +89,7 @@ export default function LivePlayer({
   onMicrophoneError,
   onResetLiveMode,
   onLiveAspectChange,
+  onLiveReadyChange,
 }: LivePlayerProps) {
   const { t } = useTranslation(["components/player"]);
 
@@ -162,6 +165,10 @@ export default function LivePlayer({
   useEffect(() => {
     onLiveAspectChange?.(liveReady ? liveAspect : undefined);
   }, [liveReady, liveAspect, onLiveAspectChange]);
+
+  useEffect(() => {
+    onLiveReadyChange?.(liveReady);
+  }, [liveReady, onLiveReadyChange]);
 
   // The card can be a different shape than the picture (a bucketed tile, or a
   // still whose detect aspect differs from the stream), so overlays that are

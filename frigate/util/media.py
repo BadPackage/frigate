@@ -942,7 +942,7 @@ async def get_playback_index(path: str) -> tuple[list[int] | None, float | None]
     """Get the video keyframe offsets (ms from segment start) and audio length of an mp4.
 
     Runs at record time so playback never needs to probe. The audio length
-    is the summed duration of the audio samples. nginx-vod ignores edit
+    is the summed duration of the audio samples. the VOD server ignores edit
     lists, so it plays late-starting audio from zero and also counts the
     AAC priming frame ffprobe drops, which puts this sum at or one frame
     below its measure. Returns (None, None) if ffprobe fails, so the caller
@@ -981,7 +981,7 @@ def parse_playback_index(output: str) -> tuple[list[int], float]:
     """Parse ffprobe packet CSV (codec_type,stream_index,pts_time,duration_time,flags).
 
     Only the first video and first audio stream count, matching the tracks
-    nginx-vod serves.
+    the VOD server serves.
     """
     keyframes: dict[int, list[int]] = {}
     audio: dict[int, float] = {}

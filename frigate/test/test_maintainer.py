@@ -50,39 +50,36 @@ class TestMaintainer(unittest.IsolatedAsyncioTestCase):
 
         with patch("os.listdir", return_value=files):
             with patch("os.path.isfile", return_value=True):
-                with patch(
-                    "frigate.record.maintainer.psutil.process_iter", return_value=[]
-                ):
-                    with patch("frigate.record.maintainer.logger.warning") as warn:
-                        # Mock validate_and_move_segment to avoid further logic.
-                        # The requestor is real when another test imported the
-                        # maintainer first, and it would block on a reply.
-                        maintainer.validate_and_move_segment = AsyncMock()
-                        maintainer.requestor = MagicMock()
+                with patch("frigate.record.maintainer.logger.warning") as warn:
+                    # Mock validate_and_move_segment to avoid further logic.
+                    # The requestor is real when another test imported the
+                    # maintainer first, and it would block on a reply.
+                    maintainer.validate_and_move_segment = AsyncMock()
+                    maintainer.requestor = MagicMock()
 
-                        try:
-                            await maintainer.move_files()
-                        except ValueError as e:
-                            if "not enough values to unpack" in str(e):
-                                self.fail("move_files() crashed on bad filename!")
-                            raise e
-                        except Exception:
-                            # Ignore other errors (like DB connection) as we only care about the unpack crash
-                            pass
+                    try:
+                        await maintainer.move_files()
+                    except ValueError as e:
+                        if "not enough values to unpack" in str(e):
+                            self.fail("move_files() crashed on bad filename!")
+                        raise e
+                    except Exception:
+                        # Ignore other errors (like DB connection) as we only care about the unpack crash
+                        pass
 
-                        # The bad filename is encountered in multiple loops, but should only warn once.
-                        matching = [
-                            c
-                            for c in warn.call_args_list
-                            if c.args
-                            and isinstance(c.args[0], str)
-                            and "Skipping unexpected files in cache" in c.args[0]
-                        ]
-                        self.assertEqual(
-                            1,
-                            len(matching),
-                            f"Expected a single warning for unexpected files, got {len(matching)}",
-                        )
+                    # The bad filename is encountered in multiple loops, but should only warn once.
+                    matching = [
+                        c
+                        for c in warn.call_args_list
+                        if c.args
+                        and isinstance(c.args[0], str)
+                        and "Skipping unexpected files in cache" in c.args[0]
+                    ]
+                    self.assertEqual(
+                        1,
+                        len(matching),
+                        f"Expected a single warning for unexpected files, got {len(matching)}",
+                    )
 
     async def test_ended_review_stays_eligible_through_post_capture(self):
         config = MagicMock(spec=FrigateConfig)
@@ -118,12 +115,7 @@ class TestMaintainer(unittest.IsolatedAsyncioTestCase):
                 name = segment_start.strftime("%Y%m%d%H%M%S%z")
                 Path(cache_dir, f"test_cam@{name}.mp4").touch()
 
-                with (
-                    patch("frigate.record.maintainer.CACHE_DIR", cache_dir),
-                    patch(
-                        "frigate.record.maintainer.psutil.process_iter", return_value=[]
-                    ),
-                ):
+                with patch("frigate.record.maintainer.CACHE_DIR", cache_dir):
                     await maintainer.move_files()
 
             reviews = maintainer.validate_and_move_segment.call_args.args[1]

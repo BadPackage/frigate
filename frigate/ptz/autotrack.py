@@ -9,13 +9,7 @@ from collections import deque
 from multiprocessing.synchronize import Event as MpEvent
 from typing import Any
 
-import cv2
 import numpy as np
-from norfair.camera_motion import (
-    HomographyTransformationGetter,
-    MotionEstimator,
-    TranslationTransformationGetter,
-)
 
 from frigate.camera import PTZMetrics
 from frigate.comms.dispatcher import Dispatcher
@@ -28,8 +22,6 @@ from frigate.config.camera.updater import (
 from frigate.const import (
     AUTOTRACKING_MAX_AREA_RATIO,
     AUTOTRACKING_MAX_MOVE_METRICS,
-    AUTOTRACKING_MOTION_MAX_POINTS,
-    AUTOTRACKING_MOTION_MIN_DISTANCE,
     AUTOTRACKING_ZOOM_EDGE_THRESHOLD,
     AUTOTRACKING_ZOOM_IN_HYSTERESIS,
     AUTOTRACKING_ZOOM_OUT_HYSTERESIS,
@@ -38,7 +30,7 @@ from frigate.ptz.onvif import OnvifController
 from frigate.track.tracked_object import TrackedObject
 from frigate.util.builtin import update_yaml_file_bulk
 from frigate.util.config import find_config_file
-from frigate.util.image import SharedMemoryFrameManager, intersection_over_union
+from frigate.util.image import intersection_over_union
 
 logger = logging.getLogger(__name__)
 
@@ -56,132 +48,6 @@ def ptz_moving_at_frame_time(frame_time, ptz_start_time, ptz_stop_time):
     return (ptz_start_time != 0.0 and frame_time > ptz_start_time) and (
         ptz_stop_time == 0.0 or (ptz_start_time <= frame_time <= ptz_stop_time)
     )
-
-
-def transform_is_finite(coord_transformations) -> bool:
-    """Return True if a norfair coordinate transform contains only finite values.
-
-    A near-singular homography (common when the motion estimator can't find
-    enough stable features during zoom on a low-texture scene) can produce
-    inf/nan matrix entries. norfair accumulates the homography across frames, so
-    a single bad transform poisons every subsequent one and propagates nan into
-    the tracker's distance function, crashing the camera process.
-    """
-    for attr in ("homography_matrix", "inverse_homography_matrix", "movement_vector"):
-        value = getattr(coord_transformations, attr, None)
-        if value is not None and not np.all(np.isfinite(value)):
-            return False
-    return True
-
-
-class PtzMotionEstimator:
-    def __init__(self, config: CameraConfig, ptz_metrics: PTZMetrics) -> None:
-        self.frame_manager = SharedMemoryFrameManager()
-        self.norfair_motion_estimator = None
-        self.camera_config = config
-        self.coord_transformations = None
-        self.ptz_metrics = ptz_metrics
-        self.ptz_metrics.reset.set()
-        logger.debug(f"{config.name}: Motion estimator init")
-
-    def motion_estimator(
-        self,
-        detections: list[tuple[Any, Any, Any, Any, Any, Any]],
-        frame_name: str,
-        frame_time: float,
-        camera: str | None,
-    ):
-        # If we've just started up or returned to our preset, reset motion estimator for new tracking session
-        if self.ptz_metrics.reset.is_set():
-            self.ptz_metrics.reset.clear()
-
-            # homography is nice (zooming) but slow, translation is pan/tilt only but fast.
-            if (
-                self.camera_config.onvif.autotracking.zooming
-                != ZoomingModeEnum.disabled
-            ):
-                logger.debug(f"{camera}: Motion estimator reset - homography")
-                transformation_type = HomographyTransformationGetter()
-            else:
-                logger.debug(f"{camera}: Motion estimator reset - translation")
-                transformation_type = TranslationTransformationGetter()
-
-            self.norfair_motion_estimator = MotionEstimator(
-                transformations_getter=transformation_type,
-                min_distance=AUTOTRACKING_MOTION_MIN_DISTANCE,
-                max_points=AUTOTRACKING_MOTION_MAX_POINTS,
-            )
-
-            self.coord_transformations = None
-
-        if ptz_moving_at_frame_time(
-            frame_time,
-            self.ptz_metrics.start_time.value,
-            self.ptz_metrics.stop_time.value,
-        ):
-            logger.debug(
-                f"{camera}: Motion estimator running - frame time: {frame_time}"
-            )
-
-            yuv_frame = self.frame_manager.get(
-                frame_name, self.camera_config.frame_shape_yuv, frame_time
-            )
-
-            if yuv_frame is None:
-                self.coord_transformations = None
-                return None
-
-            frame = cv2.cvtColor(yuv_frame, cv2.COLOR_YUV2GRAY_I420)
-
-            # mask out detections for better motion estimation
-            mask = np.ones(frame.shape[:2], frame.dtype)
-
-            detection_boxes = [x[2] for x in detections]
-            for detection in detection_boxes:
-                x1, y1, x2, y2 = detection
-                mask[y1:y2, x1:x2] = 0
-
-            # merge camera config motion mask with detections. Norfair function needs 0,1 mask
-            mask = np.bitwise_and(mask, self.camera_config.motion.rasterized_mask).clip(
-                max=1
-            )
-
-            # Norfair estimator function needs color so it can convert it right back to gray
-            frame = cv2.cvtColor(frame, cv2.COLOR_GRAY2BGRA)
-
-            try:
-                self.coord_transformations = self.norfair_motion_estimator.update(
-                    frame, mask
-                )
-            except Exception:
-                # sometimes opencv can't find enough features in the image to find homography, so catch this error
-                # https://github.com/tryolabs/norfair/pull/278
-                logger.warning(
-                    f"Autotracker: motion estimator couldn't get transformations for {camera} at frame time {frame_time}"
-                )
-                self.coord_transformations = None
-
-            # A degenerate homography can yield non-finite transform values that
-            # norfair would accumulate and feed to the tracker as nan estimates.
-            # Drop the bad transform and request a reset so the estimator rebuilds
-            # a fresh reference frame instead of poisoning every following frame.
-            if self.coord_transformations is not None and not transform_is_finite(
-                self.coord_transformations
-            ):
-                logger.warning(
-                    f"Autotracker: motion estimator produced a non-finite transform for {camera} at frame time {frame_time}, resetting"
-                )
-                self.coord_transformations = None
-                self.ptz_metrics.reset.set()
-
-            try:
-                logger.debug(
-                    f"{camera}: Motion estimator transformation: {self.coord_transformations.rel_to_abs([[0, 0]])}"
-                )
-            except Exception:
-                pass
-
-        return self.coord_transformations
 
 
 class PtzAutoTracker(threading.Thread):

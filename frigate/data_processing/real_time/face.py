@@ -4,6 +4,7 @@ import base64
 import datetime
 import json
 import logging
+import mmap
 import os
 import shutil
 from typing import Any
@@ -37,6 +38,62 @@ MAX_FACES_ATTEMPTS_AFTER_REC = 6
 MAX_FACE_ATTEMPTS = 12
 
 
+def _extract_yuv_crop_rgb(
+    frame: np.ndarray, bbox: tuple[int, int, int, int] | list[int]
+) -> np.ndarray:
+    """Convert only the requested bounding box of an in-memory I420 frame to RGB."""
+    if frame.ndim == 3 and frame.shape[2] == 3:
+        h, w = frame.shape[:2]
+        x1 = max(0, min(int(bbox[0]), w))
+        y1 = max(0, min(int(bbox[1]), h))
+        x2 = max(0, min(int(bbox[2]), w))
+        y2 = max(0, min(int(bbox[3]), h))
+        if x2 <= x1 or y2 <= y1:
+            return np.empty((0, 0, 3), dtype=np.uint8)
+        return np.ascontiguousarray(frame[y1:y2, x1:x2, ::-1])
+
+    frame_h = frame.shape[0] * 2 // 3
+    frame_w = frame.shape[1]
+    x1 = max(0, min(int(bbox[0]), frame_w))
+    y1 = max(0, min(int(bbox[1]), frame_h))
+    x2 = max(0, min(int(bbox[2]), frame_w))
+    y2 = max(0, min(int(bbox[3]), frame_h))
+    if x2 <= x1 or y2 <= y1:
+        return np.empty((0, 0, 3), dtype=np.uint8)
+
+    # Align outward to even coordinates so the sliced I420 sub-planes stay valid.
+    ex1 = x1 & ~1
+    ey1 = y1 & ~1
+    ex2 = min(frame_w, (x2 + 1) & ~1)
+    ey2 = min(frame_h, (y2 + 1) & ~1)
+    ew = ex2 - ex1
+    eh = ey2 - ey1
+    if ew < 2 or eh < 2:
+        return np.empty((0, 0, 3), dtype=np.uint8)
+
+    flat = frame.ravel()
+    y_len = frame_w * frame_h
+    uv_w = frame_w // 2
+    uv_h = frame_h // 2
+    uv_len = uv_w * uv_h
+
+    y_plane = flat[:y_len].reshape((frame_h, frame_w))[ey1:ey2, ex1:ex2]
+    u_plane = flat[y_len : y_len + uv_len].reshape((uv_h, uv_w))[
+        ey1 // 2 : ey2 // 2, ex1 // 2 : ex2 // 2
+    ]
+    v_plane = flat[y_len + uv_len : y_len + 2 * uv_len].reshape((uv_h, uv_w))[
+        ey1 // 2 : ey2 // 2, ex1 // 2 : ex2 // 2
+    ]
+
+    sub_i420 = np.concatenate(
+        [y_plane.reshape(-1), u_plane.reshape(-1), v_plane.reshape(-1)]
+    ).reshape((eh * 3 // 2, ew))
+    rgb = cv2.cvtColor(sub_i420, cv2.COLOR_YUV2RGB_I420)
+    dx = x1 - ex1
+    dy = y1 - ey1
+    return np.ascontiguousarray(rgb[dy : dy + (y2 - y1), dx : dx + (x2 - x1)])
+
+
 class FaceRealTimeProcessor(RealTimeProcessorApi):
     def __init__(
         self,
@@ -58,12 +115,17 @@ class FaceRealTimeProcessor(RealTimeProcessorApi):
         self.face_detector = FaceDetector(
             model_size=self.face_config.model_size,
             device=self.face_config.device,
-            on_ready=self.faces_per_second.start,
+            on_ready=self._on_detector_ready,
         )
 
         self.label_map: dict[int, str] = {}
         self.recognizer = FaceRecognizer(self.config, self.face_detector)
         self.recognizer.build()
+
+    def _on_detector_ready(self) -> None:
+        self.faces_per_second.start()
+        if hasattr(self, "recognizer"):
+            self.recognizer.build()
 
     CONFIG_UPDATE_TOPIC = "config/face_recognition"
 
@@ -80,6 +142,7 @@ class FaceRealTimeProcessor(RealTimeProcessorApi):
             if camera_config.face_recognition.min_area == previous_min_area:
                 camera_config.face_recognition.min_area = payload.min_area
 
+        self.recognizer.reconfigure()
         logger.debug("Face recognition config updated dynamically")
 
     def __update_metrics(self, duration: float) -> None:
@@ -87,12 +150,12 @@ class FaceRealTimeProcessor(RealTimeProcessorApi):
         self.inference_speed.update(duration)
 
     def process_frame(self, obj_data: dict[str, Any], frame: np.ndarray) -> None:
-        """Look for faces in image."""
+        """Look for faces in image via zero-copy Rust enrichment RPC."""
         self.metrics.face_rec_fps.value = self.faces_per_second.eps()
         camera = obj_data["camera"]
 
         if not self.config.cameras[camera].face_recognition.enabled:
-            logger.debug(f"Face recognition disabled for camera {camera}, skipping")
+            logger.debug("Face recognition disabled for camera %s, skipping", camera)
             return
 
         start = datetime.datetime.now().timestamp()
@@ -100,14 +163,15 @@ class FaceRealTimeProcessor(RealTimeProcessorApi):
 
         # don't run for non person objects
         if obj_data.get("label") != "person":
-            logger.debug("Not processing face for a non person object.")
+            logger.debug("Not processing face for a non person object")
             return
 
         # don't overwrite sub label for objects that have a sub label
         # that is not a face
         if obj_data.get("sub_label") and id not in self.person_face_history:
             logger.debug(
-                f"Not processing face due to existing sub label: {obj_data.get('sub_label')}."
+                "Not processing face due to existing sub label: %s",
+                obj_data.get("sub_label"),
             )
             return
 
@@ -119,60 +183,34 @@ class FaceRealTimeProcessor(RealTimeProcessorApi):
             # if we are at max attempts after rec and we have a rec
             if obj_data.get("sub_label"):
                 logger.debug(
-                    "Not processing due to hitting max attempts after true recognition."
+                    "Not processing due to hitting max attempts after true recognition"
                 )
                 return
 
             # if we don't have a rec and are at max attempts
             if len(self.person_face_history[id]) >= MAX_FACE_ATTEMPTS:
-                logger.debug("Not processing due to hitting max rec attempts.")
+                logger.debug("Not processing due to hitting max rec attempts")
                 return
 
-        face: dict[str, Any] | None = None
-        face_box: tuple[int, int, int, int]
-
-        # the face is aligned from the image around it, so the warp has real
-        # pixels to pull in where a tilted face meets the edge of its box
-        search_image: np.ndarray
-        landmarks: tuple[tuple[float, float], ...]
+        camera_min_area = self.config.cameras[camera].face_recognition.min_area
 
         if self.requires_face_detection:
-            logger.debug("Running manual face detection.")
+            logger.debug("Running manual face detection")
             person_box = obj_data.get("box")
 
             if not person_box:
-                logger.debug(f"No person box available for {id}")
+                logger.debug("No person box available for %s", id)
                 return
 
-            bgr = cv2.cvtColor(frame, cv2.COLOR_YUV2BGR_I420)
-            left, top, right, bottom = person_box
-            person = bgr[top:bottom, left:right]
-            detection = self.face_detector.detect(
-                person, self.face_config.detection_threshold
-            )
-
-            if detection is None:
-                logger.debug("Detected no faces for person object.")
-                return
-
-            face_box = detection.face
-            face_frame = person[face_box[1] : face_box[3], face_box[0] : face_box[2]]
-            search_image = person
-            landmarks = detection.landmarks
-
-            # check that face is correct size
-            if area(face_box) < self.config.cameras[camera].face_recognition.min_area:
-                logger.debug(
-                    f"Detected face that is smaller than the min_area {face} < {self.config.cameras[camera].face_recognition.min_area}"
-                )
-                return
-
+            mode = "manual"
+            bbox = person_box
         else:
             # don't run for object without attributes
             if not obj_data.get("current_attributes"):
-                logger.debug("No attributes to parse.")
+                logger.debug("No attributes to parse")
                 return
 
+            face: dict[str, Any] | None = None
             attributes: list[dict[str, Any]] = obj_data.get("current_attributes", [])
             for attr in attributes:
                 if attr.get("label") != "face":
@@ -181,78 +219,120 @@ class FaceRealTimeProcessor(RealTimeProcessorApi):
                 if face is None or attr.get("score", 0.0) > face.get("score", 0.0):
                     face = attr
 
-            # no faces detected in this frame
             if not face:
-                logger.debug(f"No face attributes found for {id}")
+                logger.debug("No face attributes found for %s", id)
                 return
 
             attr_box = face.get("box")
 
-            # check that face is valid
-            if (
-                not attr_box
-                or area(attr_box)
-                < self.config.cameras[camera].face_recognition.min_area
-            ):
-                logger.debug(f"Invalid face box {face}")
+            if not attr_box or area(attr_box) < camera_min_area:
+                logger.debug("Invalid face box %s", face)
                 return
 
-            face_box = attr_box
+            mode = "attribute"
+            bbox = attr_box
 
-            bgr = cv2.cvtColor(frame, cv2.COLOR_YUV2BGR_I420)
-            face_frame = bgr[
-                max(0, face_box[1]) : min(frame.shape[0], face_box[3]),
-                max(0, face_box[0]) : min(frame.shape[1], face_box[2]),
-            ]
+        return_crop = bool(self.config.face_recognition.save_attempts)
+        shm_name: str | None = obj_data.get("frame_name")
+        frame_time: float | None = obj_data.get("frame_time")
+        frame_base: Any = frame.base
+        is_shm_backed = shm_name is not None or (
+            isinstance(frame_base, (mmap.mmap, memoryview)) and frame_time is not None
+        )
 
-            if face_frame.size == 0:
-                logger.debug(f"Empty face crop for {id}")
+        if is_shm_backed:
+            frame_w = int(frame.shape[1])
+            frame_h = int(frame.shape[0]) * 2 // 3
+            rpc_res = self.recognizer.process_shm(
+                bbox=bbox,
+                width=frame_w,
+                height=frame_h,
+                mode=mode,
+                detection_threshold=self.face_config.detection_threshold,
+                min_area=camera_min_area,
+                shm_name=shm_name,
+                camera=camera,
+                frame_time=frame_time,
+                return_crop=return_crop,
+            )
+        else:
+            # Non-SHM in-memory frame (for example in unit tests): convert only
+            # the requested crop instead of the entire frame.
+            crop_rgb = _extract_yuv_crop_rgb(frame, bbox)
+            if crop_rgb.size == 0:
+                logger.debug("Empty face crop for %s", id)
                 return
-
-            # the object model has no landmarks, so the face detector finds
-            # them in the attribute box
-            detection = self.face_detector.detect_in_crop(
-                face_frame, self.face_config.detection_threshold
+            rpc_res = self.recognizer.process_shm(
+                bbox=bbox,
+                width=0,
+                height=0,
+                mode=mode,
+                detection_threshold=self.face_config.detection_threshold,
+                min_area=camera_min_area,
+                return_crop=return_crop,
+                raw_rgb=crop_rgb.tobytes(),
+                crop_width=int(crop_rgb.shape[1]),
+                crop_height=int(crop_rgb.shape[0]),
             )
 
-            if detection is None:
-                logger.debug("Detected no face in the face attribute box.")
-                return
-
-            search_image = face_frame
-            landmarks = detection.landmarks
-
-        if face_frame.size == 0:
-            logger.debug(f"Empty face crop for {id}")
+        if rpc_res is None:
+            logger.debug("Face recognizer is not ready yet for %s", id)
             return
 
-        issue = self.recognizer.quality_issue(search_image, landmarks)
+        result, crop_payload = rpc_res
+        status = result.get("status")
 
-        if issue is not None:
+        if status == "frame_missing":
+            logger.debug("Frame no longer available in SHM for %s", id)
+            return
+
+        if status == "no_face":
+            logger.debug("Detected no faces for person object %s", id)
+            return
+
+        if status == "too_small":
+            logger.debug(
+                "Detected face smaller than min_area %s < %s",
+                result.get("face_area"),
+                camera_min_area,
+            )
+            return
+
+        if status == "quality_issue":
             # a face too poor to recognize says nothing about who it is, so it
             # is not counted as an attempt
-            logger.debug(f"Skipping face for {id}, it is {issue}")
+            logger.debug("Skipping face for %s, it is %s", id, result.get("reason"))
             return
 
-        res = self.recognizer.classify(search_image, landmarks)
-
-        if not res:
-            logger.debug(f"Face recognizer returned no result for {id}")
+        if status != "ok":
+            logger.debug("Face recognizer returned no result for %s (%s)", id, status)
             self.__update_metrics(datetime.datetime.now().timestamp() - start)
             return
 
-        sub_label, score = res
+        sub_label = str(result["face_name"])
+        score = float(result["score"])
+        face_area = int(result.get("face_area") or 0)
 
         if score <= self.face_config.unknown_score:
             sub_label = "unknown"
 
         logger.debug(
-            f"Detected best face for person as: {sub_label} with probability {score}"
+            "Detected best face for person as: %s with probability %s",
+            sub_label,
+            score,
         )
 
-        self.write_face_attempt(
-            face_frame, id, datetime.datetime.now().timestamp(), sub_label, score
-        )
+        if return_crop and crop_payload:
+            crop_w = int(result.get("crop_width") or 0)
+            crop_h = int(result.get("crop_height") or 0)
+            if crop_w > 0 and crop_h > 0 and len(crop_payload) == crop_w * crop_h * 3:
+                crop_rgb = np.frombuffer(crop_payload, dtype=np.uint8).reshape(
+                    (crop_h, crop_w, 3)
+                )
+                face_bgr = np.ascontiguousarray(crop_rgb[:, :, ::-1])
+                self.write_face_attempt(
+                    face_bgr, id, datetime.datetime.now().timestamp(), sub_label, score
+                )
 
         if id not in self.person_face_history:
             self.person_face_history[id] = []
@@ -262,9 +342,7 @@ class FaceRealTimeProcessor(RealTimeProcessorApi):
 
             self.camera_current_people[camera].append(id)
 
-        self.person_face_history[id].append(
-            (sub_label, score, face_frame.shape[0] * face_frame.shape[1])
-        )
+        self.person_face_history[id].append((sub_label, score, face_area))
         (weighted_sub_label, weighted_score) = self.weighted_average(
             self.person_face_history[id]
         )
@@ -298,27 +376,22 @@ class FaceRealTimeProcessor(RealTimeProcessorApi):
             self.recognizer.clear()
             return {"success": True, "message": "Face classifier cleared."}
         elif topic == EmbeddingsRequestEnum.recognize_face.value:
-            img = cv2.imdecode(
-                np.frombuffer(base64.b64decode(request_data["image"]), dtype=np.uint8),
-                cv2.IMREAD_COLOR,
-            )
+            raw_bytes = base64.b64decode(request_data["image"])
+            res = self.recognizer.recognize_image(raw_bytes, threshold=0.5)
 
-            if img is None:
-                return {"message": "Invalid image file.", "success": False}
-
-            # detect faces with lower confidence since we expect the face
-            # to be visible in uploaded images
-            detection = self.face_detector.detect(img, 0.5)
-
-            if detection is None:
-                return {"message": "No face was detected.", "success": False}
-
-            res = self.recognizer.classify(img, detection.landmarks)
-
-            if not res:
+            if res is None:
                 return {"success": False, "message": "No face was recognized."}
 
-            sub_label, score = res
+            status = res.get("status")
+            if status == "invalid_image":
+                return {"message": "Invalid image file.", "success": False}
+            if status == "no_face":
+                return {"message": "No face was detected.", "success": False}
+            if not res.get("found"):
+                return {"success": False, "message": "No face was recognized."}
+
+            sub_label = str(res["face_name"])
+            score = float(res["score"])
 
             if score <= self.face_config.unknown_score:
                 sub_label = "unknown"
@@ -330,27 +403,27 @@ class FaceRealTimeProcessor(RealTimeProcessorApi):
             if request_data.get("cropped"):
                 thumbnail = request_data["image"]
             else:
+                raw_bytes = base64.b64decode(request_data["image"])
+                det = self.recognizer.detect_crop(raw_bytes, threshold=0.5)
+
+                if det is None or det.get("status") == "no_face":
+                    return {
+                        "message": "No face was detected.",
+                        "success": False,
+                    }
+
+                if det.get("status") == "invalid_image":
+                    return {"message": "Invalid image file.", "success": False}
+
                 img = cv2.imdecode(
-                    np.frombuffer(
-                        base64.b64decode(request_data["image"]), dtype=np.uint8
-                    ),
+                    np.frombuffer(raw_bytes, dtype=np.uint8),
                     cv2.IMREAD_COLOR,
                 )
 
                 if img is None:
                     return {"message": "Invalid image file.", "success": False}
 
-                # detect faces with lower confidence since we expect the face
-                # to be visible in uploaded images
-                detection = self.face_detector.detect(img, 0.5)
-
-                if detection is None:
-                    return {
-                        "message": "No face was detected.",
-                        "success": False,
-                    }
-
-                face_box = detection.face
+                face_box = det["bbox"]
                 face = img[face_box[1] : face_box[3], face_box[0] : face_box[2]]
                 _, thumbnail = cv2.imencode(
                     ".webp", face, [int(cv2.IMWRITE_WEBP_QUALITY), 100]
@@ -383,27 +456,36 @@ class FaceRealTimeProcessor(RealTimeProcessorApi):
         elif topic == EmbeddingsRequestEnum.reprocess_face.value:
             current_file: str = request_data["image_file"]
             (id_time, id_rand, timestamp, _, _) = current_file.split("-")
-            img = None
             id = f"{id_time}-{id_rand}"
 
-            if current_file:
-                img = cv2.imread(current_file)
-
-            if img is None:
+            if not current_file:
                 return {
                     "message": "Invalid image file.",
                     "success": False,
                 }
 
-            res = self.recognizer.classify(img)
+            res = self.recognizer.reprocess_image(current_file, threshold=0.5)
 
-            if not res:
+            if res is None:
                 return {
                     "message": "Model is still training, please try again in a few moments.",
                     "success": False,
                 }
 
-            sub_label, score = res
+            if res.get("status") == "invalid_image":
+                return {
+                    "message": "Invalid image file.",
+                    "success": False,
+                }
+
+            if not res.get("found"):
+                return {
+                    "message": "Model is still training, please try again in a few moments.",
+                    "success": False,
+                }
+
+            sub_label = str(res["face_name"])
+            score = float(res["score"])
 
             if score <= self.face_config.unknown_score:
                 sub_label = "unknown"
@@ -439,15 +521,15 @@ class FaceRealTimeProcessor(RealTimeProcessorApi):
     def weighted_average(
         self, results_list: list[tuple[str, float, int]], max_weight: int = 4000
     ) -> tuple[str | None, float]:
-        """
-        Calculates a robust weighted average, capping the area weight and giving more weight to higher scores.
+        """Calculate a robust weighted average, capping area weight and favoring higher scores.
 
         Args:
-            results_list: A list of tuples, where each tuple contains (name, score, face_area).
+            results_list: A list of tuples containing (name, score, face_area).
             max_weight: The maximum weight to apply based on face area.
 
         Returns:
-            A tuple containing the prominent name and its weighted average score, or (None, 0.0) if the list is empty.
+            A tuple containing the prominent name and its weighted average score,
+            or (None, 0.0) if the list is empty.
         """
         if not results_list:
             return None, 0.0

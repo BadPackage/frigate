@@ -2,6 +2,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import cv2
 import numpy as np
@@ -78,3 +79,27 @@ class TestImageFiles(unittest.TestCase):
             read_image(path)
 
         self.assertEqual(sys.getrefcount(path), before)
+
+    def test_replaces_the_target_without_leaving_temp_files(self):
+        path = os.path.join(self.dir.name, "frame.webp")
+        with open(path, "wb") as f:
+            f.write(b"old")
+
+        self.assertTrue(write_image(path, self.image))
+        self.assertEqual(os.listdir(self.dir.name), ["frame.webp"])
+        np.testing.assert_array_equal(read_image(path).shape, self.image.shape)
+
+    def test_interrupted_write_keeps_the_previous_image(self):
+        path = os.path.join(self.dir.name, "frame.webp")
+        self.assertTrue(write_image(path, self.image))
+
+        with open(path, "rb") as f:
+            previous = f.read()
+
+        with patch("frigate.util.image.os.replace", side_effect=OSError("busy")):
+            self.assertFalse(write_image(path, np.zeros_like(self.image)))
+
+        with open(path, "rb") as f:
+            self.assertEqual(f.read(), previous)
+
+        self.assertEqual(os.listdir(self.dir.name), ["frame.webp"])

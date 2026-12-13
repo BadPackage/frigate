@@ -21,7 +21,7 @@ import { cn } from "@/lib/utils";
 import { Check, ChevronsUpDown } from "lucide-react";
 import type { StreamSourceMode } from "./streamSource";
 
-type Go2rtcStreamComboboxProps = {
+type RestreamComboboxProps = {
   id: string;
   value: string;
   options: string[];
@@ -29,14 +29,14 @@ type Go2rtcStreamComboboxProps = {
   onSelect: (streamName: string) => void;
 };
 
-// Searchable dropdown of existing go2rtc streams
-function Go2rtcStreamCombobox({
+// Searchable dropdown of existing restreams
+function RestreamCombobox({
   id,
   value,
   options,
   disabled,
   onSelect,
-}: Go2rtcStreamComboboxProps) {
+}: RestreamComboboxProps) {
   const { t } = useTranslation(["views/settings", "common"]);
   const [open, setOpen] = useState(false);
   const [searchValue, setSearchValue] = useState("");
@@ -190,7 +190,7 @@ export function StreamSourceSelector({
             {t("configForm.cameraInputs.sourceMode.go2rtcStreamLabel")}
           </Label>
           {hasStreams ? (
-            <Go2rtcStreamCombobox
+            <RestreamCombobox
               id={selectId}
               value={selectedStreamName}
               options={streamNames}

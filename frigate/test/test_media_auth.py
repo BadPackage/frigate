@@ -415,7 +415,7 @@ class TestDenyResponseForMediaUri(unittest.TestCase):
 
     def test_traversal_in_media_uri_denied_for_all_roles(self):
         # Bypass attempt: parts[3] looks like an allowed camera, but the
-        # normalized path nginx would serve points at a forbidden camera.
+        # normalized path the HTTP server would serve points at a forbidden camera.
         # Both restricted and admin should be denied — the URI is malformed
         # and we refuse to make an auth decision against it.
         traversal_uris = [
@@ -434,7 +434,7 @@ class TestDenyResponseForMediaUri(unittest.TestCase):
         self.assertIsNone(self._deny("/api/foo/../bar", "limited_user"))
 
     def test_percent_encoded_traversal_denied(self):
-        # nginx may decode percent-encoded `%2E%2E` to `..` before serving;
+        # the HTTP server may decode percent-encoded `%2E%2E` to `..` before serving;
         # we must apply the same denial after percent-decoding.
         self.assertEqual(
             self._deny(
@@ -456,13 +456,13 @@ class TestDenyResponseForMediaUri(unittest.TestCase):
 
     def test_unresolved_media_allowed_for_admin(self):
         # Admin and full-access roles are *not* denied on UNRESOLVED_MEDIA —
-        # nginx returns 404 if the file doesn't exist on disk anyway, and we
+        # the HTTP server returns 404 if the file doesn't exist on disk anyway, and we
         # don't want a stale DB to lock out admins.
         self.assertIsNone(self._deny("/clips/nonexistent-1.jpg", "admin"))
         self.assertIsNone(self._deny("/clips/nonexistent-1.jpg", "viewer"))
 
     def test_repeated_slashes_resolve_to_owning_camera(self):
-        # nginx merges repeated slashes before matching the media locations
+        # the HTTP server merges repeated slashes before matching the media locations
         for url in (
             "//clips/back_door-1.jpg",
             "/clips//back_door-1.jpg",
@@ -478,7 +478,7 @@ class TestDenyResponseForMediaUri(unittest.TestCase):
         )
 
     def test_traversal_from_non_media_prefix_denied(self):
-        # nginx resolves these into a media root before serving
+        # the HTTP server resolves these into a media root before serving
         for url in (
             "/x/../clips/back_door-1.jpg",
             "/x/%2E%2E/clips/back_door-1.jpg",

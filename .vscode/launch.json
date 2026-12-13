@@ -16,7 +16,7 @@
     {
       "type": "editor-browser",
       "request": "launch",
-      "name": "Nginx: Launch in integrated browser",
+      "name": "Frigate: Launch in integrated browser",
       "url": "http://localhost:5000"
     },
     {

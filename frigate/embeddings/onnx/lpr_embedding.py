@@ -91,67 +91,6 @@ class PaddleOCRDetection(BaseEmbedding):
         return [{"x": preprocessed[0]}]
 
 
-class PaddleOCRClassification(BaseEmbedding):
-    def __init__(
-        self,
-        model_size: str,
-        requestor: InterProcessRequestor,
-        device: str = "AUTO",
-    ):
-        GITHUB_ENDPOINT = os.environ.get("GITHUB_ENDPOINT", "https://github.com")
-        super().__init__(
-            model_name="paddleocr-onnx",
-            model_file="classification.onnx",
-            download_urls={
-                "classification.onnx": f"{GITHUB_ENDPOINT}/hawkeye217/paddleocr-onnx/raw/refs/heads/master/models/classification.onnx"
-            },
-        )
-        self.requestor = requestor
-        self.model_size = model_size
-        self.device = device
-        self.download_path = os.path.join(MODEL_CACHE_DIR, self.model_name)
-        self.runner: BaseModelRunner | None = None
-        files_names = list(self.download_urls.keys())
-        if not all(
-            os.path.exists(os.path.join(self.download_path, n)) for n in files_names
-        ):
-            logger.debug(f"starting model download for {self.model_name}")
-            self.downloader = ModelDownloader(
-                model_name=self.model_name,
-                download_path=self.download_path,
-                file_names=files_names,
-                download_func=self._download_model,
-            )
-            self.downloader.ensure_model_files()
-        else:
-            self.downloader = None
-            ModelDownloader.mark_files_state(
-                self.requestor,
-                self.model_name,
-                files_names,
-                ModelStatusTypesEnum.downloaded,
-            )
-            self._load_model_and_utils()
-            logger.debug(f"models are already downloaded for {self.model_name}")
-
-    def _load_model_and_utils(self):
-        if self.runner is None:
-            if self.downloader:
-                self.downloader.wait_for_download()
-
-            self.runner = get_optimized_runner(
-                os.path.join(self.download_path, self.model_file),
-                self.device,
-                model_type=EnrichmentModelTypeEnum.paddleocr.value,
-            )
-
-    def _preprocess_inputs(self, raw_inputs):
-        processed = []
-        for img in raw_inputs:
-            processed.append({"x": img})
-        return processed
-
-
 class PaddleOCRRecognition(BaseEmbedding):
     def __init__(
         self,

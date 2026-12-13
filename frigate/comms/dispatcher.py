@@ -32,7 +32,6 @@ from frigate.const import (
     INSERT_MANY_RECORDINGS,
     INSERT_PREVIEW,
     NOTIFICATION_TEST,
-    REQUEST_REGION_GRID,
     UPDATE_AUDIO_ACTIVITY,
     UPDATE_AUDIO_TRANSCRIPTION_STATE,
     UPDATE_BIRDSEYE_LAYOUT,
@@ -49,7 +48,6 @@ from frigate.models import Event, Previews, Recordings, ReviewSegment
 from frigate.notices.registry import NoticeRegistry
 from frigate.ptz.onvif import OnvifCommandEnum, OnvifController
 from frigate.types import ModelStatusTypesEnum, TrackedObjectUpdateTypesEnum
-from frigate.util.object import get_camera_regions_grid
 from frigate.util.services import restart_frigate
 
 logger = logging.getLogger(__name__)
@@ -285,19 +283,6 @@ class Dispatcher:
                             recording.get(Recordings.path.name),
                         )
 
-        def handle_request_region_grid() -> Any:
-            camera = payload
-            if camera not in self.config.cameras:
-                return None
-
-            model = self.config.model_for_camera(camera)
-            grid = get_camera_regions_grid(
-                camera,
-                self.config.cameras[camera].detect,
-                max(model.width, model.height),
-            )
-            return grid
-
         def handle_insert_preview() -> None:
             Previews.insert(payload).execute()
 
@@ -422,7 +407,6 @@ class Dispatcher:
         # Dictionary mapping topic to handlers
         topic_handlers: dict[str, Callable[[], Any]] = {
             INSERT_MANY_RECORDINGS: handle_insert_many_recordings,
-            REQUEST_REGION_GRID: handle_request_region_grid,
             INSERT_PREVIEW: handle_insert_preview,
             UPSERT_REVIEW_SEGMENT: handle_upsert_review_segment,
             CLEAR_ONGOING_REVIEW_SEGMENTS: handle_clear_ongoing_review_segments,

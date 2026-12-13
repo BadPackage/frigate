@@ -4,7 +4,6 @@ set -euxo pipefail
 
 SQLITE_VEC_VERSION="0.1.9"
 
-# enable the source repositories for build-dep
 sed -i '/^Types:/s/deb/& deb-src/' /etc/apt/sources.list.d/debian.sources
 
 apt-get update

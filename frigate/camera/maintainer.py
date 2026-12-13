@@ -1,9 +1,8 @@
-"""Create and maintain camera processes / management."""
+"""Start and stop each camera's capture and tracking."""
 
 import logging
 import multiprocessing as mp
 import threading
-from multiprocessing import Queue
 from multiprocessing.managers import DictProxy, SyncManager
 from multiprocessing.synchronize import Event as MpEvent
 
@@ -16,12 +15,13 @@ from frigate.config.camera.updater import (
 )
 from frigate.const import REPLAY_CAMERA_PREFIX
 from frigate.models import Regions
-from frigate.object_detection.util import create_detection_input_shm
-from frigate.util.builtin import empty_and_close_queue
+from frigate.object_detection.base import ObjectDetectProcess, assign_detector
 from frigate.util.image import SharedMemoryFrameManager
 from frigate.util.object import get_camera_regions_grid
 from frigate.util.services import calculate_shm_requirements
-from frigate.video import CameraCapture, CameraTracker
+from frigate.video import CameraTracker
+from frigate.video.stream_server import StreamServer
+from frigate.video.watchdog import CameraWatchdog
 
 logger = logging.getLogger(__name__)
 
@@ -30,17 +30,17 @@ class CameraMaintainer(threading.Thread):
     def __init__(
         self,
         config: FrigateConfig,
-        detection_endpoints: dict[str, list[str]],
-        detected_frames_queue: Queue,
+        detectors: dict[str, ObjectDetectProcess],
         camera_metrics: DictProxy,
         ptz_metrics: dict[str, PTZMetrics],
         stop_event: MpEvent,
         metrics_manager: SyncManager,
+        stream_server: StreamServer,
     ):
         super().__init__(name="camera_processor")
         self.config = config
-        self.detection_endpoints = detection_endpoints
-        self.detected_frames_queue = detected_frames_queue
+        self.stream_server = stream_server
+        self.detectors = detectors
         self.stop_event = stop_event
         self.camera_metrics = camera_metrics
         self.ptz_metrics = ptz_metrics
@@ -56,8 +56,8 @@ class CameraMaintainer(threading.Thread):
             ],
         )
         self.shm_count = self.__calculate_shm_frame_count()
-        self.camera_processes: dict[str, mp.Process] = {}
-        self.capture_processes: dict[str, mp.Process] = {}
+        self.camera_processes: dict[str, CameraTracker] = {}
+        self.capture_processes: dict[str, CameraWatchdog] = {}
         self.camera_stop_events: dict[str, MpEvent] = {}
         self.metrics_manager = metrics_manager
 
@@ -115,36 +115,36 @@ class CameraMaintainer(threading.Thread):
             logger.info(f"Camera processor not started for disabled camera {name}")
             return
 
-        camera_stop_event = self.__ensure_camera_stop_event(name)
         model = self.config.model_for_camera(name)
+        detector = assign_detector(self.detectors, model)
+
+        if detector is None:
+            logger.error("No detector runs the model of %s, so it is not tracked", name)
+            return
+
+        camera_stop_event = self.__ensure_camera_stop_event(name)
 
         if runtime:
             self.camera_metrics[name] = CameraMetrics(self.metrics_manager)
-            self.ptz_metrics[name] = PTZMetrics()
+            self.ptz_metrics[name] = PTZMetrics(name)
             self.region_grids[name] = get_camera_regions_grid(
                 name,
                 config.detect,
                 max(model.width, model.height),
             )
 
-            create_detection_input_shm(name, self.config.models)
-
-        camera_process = CameraTracker(
+        tracker = CameraTracker(
             config,
             model,
-            model.merged_labelmap,
-            self.detection_endpoints[model.scene],
-            self.detected_frames_queue,
+            detector,
             self.camera_metrics[name],
             self.ptz_metrics[name],
             self.region_grids[name],
             camera_stop_event,
-            self.config.logger,
         )
-        self.camera_processes[name] = camera_process
-        camera_process.start()
-        self.camera_metrics[name].process_pid.value = camera_process.pid
-        logger.info(f"Camera processor started for {name}: {camera_process.pid}")
+        self.camera_processes[name] = tracker
+        tracker.start()
+        logger.info(f"Camera processor started for {name} in detector {detector.name}")
 
     def __start_camera_capture(
         self, name: str, config: CameraConfig, runtime: bool = False
@@ -165,35 +165,34 @@ class CameraMaintainer(threading.Thread):
         self.frame_manager.delete(f"{config.name}_frame_times")
         self.frame_manager.create(f"{config.name}_frame_times", max(count, 1) * 8)
 
-        capture_process = CameraCapture(
+        # the stream server decodes into the slots and tells the tracker
+        watchdog = CameraWatchdog(
             config,
+            self.stream_server,
             count,
             self.camera_metrics[name],
             camera_stop_event,
-            self.config.logger,
         )
-        capture_process.daemon = True
-        self.capture_processes[name] = capture_process
-        capture_process.start()
-        self.camera_metrics[name].capture_process_pid.value = capture_process.pid
-        logger.info(f"Capture process started for {name}: {capture_process.pid}")
+        self.capture_processes[name] = watchdog
+        watchdog.start()
+        self.camera_metrics[name].capture_process_pid.value = 0
+        logger.info(f"Capture started for {name} in the stream server")
 
     def __stop_camera_capture_process(self, camera: str) -> None:
-        capture_process = self.capture_processes.get(camera)
-        if capture_process is not None:
-            logger.info(f"Waiting for capture process for {camera} to stop")
+        watchdog = self.capture_processes.get(camera)
+        if watchdog is not None:
+            logger.info(f"Waiting for capture of {camera} to stop")
             camera_stop_event = self.camera_stop_events.get(camera)
 
             if camera_stop_event is not None:
                 camera_stop_event.set()
 
-            capture_process.join(timeout=10)
-            if capture_process.is_alive():
-                logger.warning(
-                    f"Capture process for {camera} didn't exit, forcing termination"
-                )
-                capture_process.terminate()
-                capture_process.join()
+            watchdog.join(timeout=10)
+
+            if watchdog.is_alive():
+                logger.warning(f"Watchdog for {camera} didn't exit")
+
+        self.stream_server.remove_camera(camera)
 
     def __unlink_camera_frame_slots(self, camera: str) -> None:
         """Drop the camera's per-frame YUV SHM segments from this
@@ -225,11 +224,7 @@ class CameraMaintainer(threading.Thread):
 
             camera_process.join(timeout=10)
             if camera_process.is_alive():
-                logger.warning(f"Process for {camera} didn't exit, forcing termination")
-                camera_process.terminate()
-                camera_process.join()
-            logger.info(f"Closing frame queue for {camera}")
-            empty_and_close_queue(self.camera_metrics[camera].frame_queue)
+                logger.warning(f"Tracker of {camera} didn't stop")
 
     def run(self) -> None:
         self.__init_historical_regions()
@@ -271,7 +266,10 @@ class CameraMaintainer(threading.Thread):
                         self.camera_stop_events.pop(camera, None)
                         self.region_grids.pop(camera, None)
                         self.camera_metrics.pop(camera, None)
-                        self.ptz_metrics.pop(camera, None)
+                        ptz_metrics = self.ptz_metrics.pop(camera, None)
+
+                        if ptz_metrics is not None:
+                            ptz_metrics.close()
                 elif update_type == CameraConfigUpdateEnum.refresh.name:
                     # Recycle replay cameras so detect width/height/fps
                     # propagate through ffmpeg args, SHM sizing, and the

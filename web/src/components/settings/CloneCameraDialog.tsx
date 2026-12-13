@@ -102,7 +102,9 @@ export default function CloneCameraDialog({
   const formSchema = useMemo(() => {
     const reservedNames = new Set<string>([
       ...(config ? Object.keys(config.cameras) : []),
-      ...(config?.go2rtc?.streams ? Object.keys(config.go2rtc.streams) : []),
+      ...(config?.restream?.streams
+        ? Object.keys(config.restream.streams)
+        : []),
     ]);
     return z
       .object({

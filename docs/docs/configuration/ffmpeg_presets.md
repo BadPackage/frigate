@@ -57,8 +57,8 @@ See [the camera-specific docs](/configuration/camera_specific.md) for more on no
 | preset-http-reolink              | HTTP - Reolink Cameras                    | Reolink HTTP-FLV stream     | Only for Reolink HTTP, not when restreaming as RTSP                             |
 | preset-rtmp-generic              | RTMP (Generic)                            | RTMP stream                 |                                                                                 |
 | preset-rtsp-generic              | RTSP (Generic)                            | RTSP stream                 | The default when no input args are specified                                    |
-| preset-rtsp-restream             | RTSP - Restream from go2rtc               | RTSP stream from a restream | Use when a go2rtc restream is the source for Frigate                            |
-| preset-rtsp-restream-low-latency | RTSP - Restream from go2rtc (Low Latency) | RTSP stream from a restream | Lowers latency for a go2rtc restream source; may cause issues with some cameras |
+| preset-rtsp-restream             | RTSP - Restream                           | RTSP stream from a restream | Use when a restream is the source for Frigate                            |
+| preset-rtsp-restream-low-latency | RTSP - Restream (Low Latency)             | RTSP stream from a restream | Lowers latency for a restream source; may cause issues with some cameras |
 | preset-rtsp-udp                  | RTSP - UDP                                | RTSP stream over UDP        | Use when the camera only supports UDP                                           |
 | preset-rtsp-blue-iris            | RTSP - Blue Iris                          | Blue Iris RTSP stream       | Use when consuming a stream from Blue Iris                                      |
 
@@ -69,7 +69,7 @@ Be mindful of input arguments when restreaming, because you can end up with a mi
 :::
 
 ```yaml
-go2rtc:
+restream:
   streams:
     reolink_cam: http://192.168.0.139/flv?port=1935&app=bcs&stream=channel0_main.bcs&user=admin&password=password
 

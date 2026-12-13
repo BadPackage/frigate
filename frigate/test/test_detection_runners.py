@@ -1,114 +1,82 @@
-"""Tests for ONNX Runtime session option selection."""
+"""Tests for remote enrichment model runners."""
 
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import numpy as np
-import onnxruntime as ort
 
 from frigate.detectors.detection_runners import (
-    CudaGraphRunner,
-    get_ort_session_options,
+    RemoteOnnxRunner,
+    clear_loaded_devices,
+    get_optimized_runner,
+    snapshot_loaded_devices,
 )
-from frigate.embeddings.types import EnrichmentModelTypeEnum
+from frigate.detectors.enrichment_client import LoadedModel, TensorSpec
 
 
-class TestGetOrtSessionOptions(unittest.TestCase):
-    def test_jina_v2_uses_extended(self):
-        """jina-clip-v2 returns an identical vector for every image on the CUDA
-        execution provider at anything below EXTENDED."""
-        options = get_ort_session_options(EnrichmentModelTypeEnum.jina_v2.value)
-
-        self.assertIsNotNone(options)
-        self.assertEqual(
-            options.graph_optimization_level,
-            ort.GraphOptimizationLevel.ORT_ENABLE_EXTENDED,
+class TestRemoteOnnxRunner(unittest.TestCase):
+    def setUp(self) -> None:
+        clear_loaded_devices()
+        self.client = MagicMock()
+        self.client.load_model.return_value = LoadedModel(
+            model_id=7,
+            device="CUDA",
+            inputs=(TensorSpec(name="images", dtype="f32", shape=(1, 3, 48, 320)),),
+            outputs=(TensorSpec(name="output", dtype="f32", shape=(1, 10)),),
         )
 
-    def test_jina_v1_uses_basic(self):
-        options = get_ort_session_options(EnrichmentModelTypeEnum.jina_v1.value)
-
-        self.assertIsNotNone(options)
-        self.assertEqual(
-            options.graph_optimization_level,
-            ort.GraphOptimizationLevel.ORT_ENABLE_BASIC,
+    def test_get_optimized_runner_loads_model_and_records_device(self) -> None:
+        runner = get_optimized_runner(
+            "/models/arcface.onnx", "GPU", "arcface", client=self.client
         )
 
-    def test_cpu_enrichment_models_disable_spinning(self):
-        for model_type in EnrichmentModelTypeEnum:
-            with self.subTest(model_type=model_type):
-                options = get_ort_session_options(model_type.value, cpu=True)
-
-                self.assertEqual(
-                    options.get_session_config_entry("session.intra_op.allow_spinning"),
-                    "0",
-                )
-
-    def test_gpu_enrichment_models_keep_spinning(self):
-        options = get_ort_session_options(EnrichmentModelTypeEnum.arcface.value)
-
-        with self.assertRaises(RuntimeError):
-            options.get_session_config_entry("session.intra_op.allow_spinning")
-
-    def test_arcface_keeps_default_optimization(self):
-        options = get_ort_session_options(EnrichmentModelTypeEnum.arcface.value)
-
+        self.assertIsInstance(runner, RemoteOnnxRunner)
+        self.client.load_model.assert_called_once_with(
+            "/models/arcface.onnx", "GPU", "arcface"
+        )
+        self.assertEqual(runner.device_name, "CUDA")
+        self.assertEqual(runner.get_input_names(), ["images"])
+        self.assertEqual(runner.get_input_width(), 320)
         self.assertEqual(
-            options.graph_optimization_level,
-            ort.GraphOptimizationLevel.ORT_ENABLE_ALL,
+            snapshot_loaded_devices(), {"/models/arcface.onnx": ("arcface", "CUDA")}
         )
 
-    def test_only_cpu_enrichment_models_disable_the_cpu_arena(self):
-        for model_type in EnrichmentModelTypeEnum:
-            for cpu in [False, True]:
-                with self.subTest(model_type=model_type, cpu=cpu):
-                    options = get_ort_session_options(model_type.value, cpu=cpu)
-                    self.assertEqual(options.enable_cpu_mem_arena, not cpu)
+    def test_none_device_defaults_to_auto(self) -> None:
+        get_optimized_runner("/models/scrfd.onnx", None, "scrfd", client=self.client)
 
-    def test_other_models_use_defaults(self):
-        for model_type in [None, "yolox"]:
-            for cpu in [False, True]:
-                with self.subTest(model_type=model_type, cpu=cpu):
-                    self.assertIsNone(get_ort_session_options(model_type, cpu=cpu))
-
-
-class TestCudaGraphRunner(unittest.TestCase):
-    """CUDA graph capture fails if the arena has to allocate during capture, so
-    the session is warmed up with capture disabled before the first real run."""
-
-    def setUp(self):
-        self.session = MagicMock()
-        self.session.get_outputs.return_value = [MagicMock(name="output")]
-        self.io_binding = self.session.io_binding.return_value
-        self.input = {"images": np.zeros((1, 3, 320, 320), np.float32)}
-
-    def _annotations(self) -> list[str | None]:
-        """Graph annotation id passed with each run, None when unset."""
-        annotations = []
-
-        for call in self.session.run_with_iobinding.call_args_list:
-            try:
-                annotations.append(call.args[1].get_run_config_entry("gpu_graph_id"))
-            except RuntimeError:
-                annotations.append(None)
-
-        return annotations
-
-    def test_first_run_warms_up_with_capture_disabled(self):
-        with patch.object(ort.OrtValue, "ortvalue_from_numpy"):
-            CudaGraphRunner(self.session, 0).run(self.input)
-
-        self.assertEqual(
-            self._annotations(),
-            ["-1"] * CudaGraphRunner.GRAPH_FREE_WARMUP_RUNS + [None],
+        self.client.load_model.assert_called_once_with(
+            "/models/scrfd.onnx", "AUTO", "scrfd"
         )
 
-    def test_later_runs_allow_capture(self):
-        with patch.object(ort.OrtValue, "ortvalue_from_numpy"):
-            runner = CudaGraphRunner(self.session, 0)
-            runner.run(self.input)
-            self.session.run_with_iobinding.reset_mock()
-            runner.run(self.input)
+    def test_dynamic_width_returns_symbolic_marker(self) -> None:
+        self.client.load_model.return_value = LoadedModel(
+            model_id=2,
+            device="CPU",
+            inputs=(TensorSpec(name="x", dtype="f32", shape=(None, 3, 48, None)),),
+            outputs=(TensorSpec(name="y", dtype="f32", shape=(None, 10)),),
+        )
+        runner = RemoteOnnxRunner(
+            "/models/recognition.onnx", "CPU", "paddleocr", client=self.client
+        )
 
-        self.assertEqual(self._annotations(), [None])
-        runner._input_ortvalue.update_inplace.assert_called_once()
+        self.assertEqual(runner.get_input_width(), "x")
+
+    def test_run_and_unload_delegate_to_client(self) -> None:
+        expected = [np.zeros((1, 10), dtype=np.float32)]
+        self.client.run.return_value = expected
+        runner = RemoteOnnxRunner(
+            "/models/arcface.onnx", "GPU", "arcface", client=self.client
+        )
+
+        tensor = {"images": np.zeros((1, 3, 48, 320), dtype=np.float32)}
+        result = runner.run(tensor)
+
+        self.assertEqual(result, expected)
+        self.client.run.assert_called_once_with(7, tensor)
+
+        runner.unload()
+        self.client.unload_model.assert_called_once_with(7)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -145,29 +145,29 @@ export function CameraInputsField(props: FieldProps) {
   );
   const SchemaField = registry.fields.SchemaField;
 
-  const go2rtcStreamNames = useMemo<string[]>(() => {
-    const streams = formContext?.fullConfig?.go2rtc?.streams;
+  const restreamNames = useMemo<string[]>(() => {
+    const streams = formContext?.fullConfig?.restream?.streams;
     if (!streams || typeof streams !== "object") {
       return [];
     }
     return Object.keys(streams).sort();
-  }, [formContext?.fullConfig?.go2rtc?.streams]);
+  }, [formContext?.fullConfig?.restream?.streams]);
 
   const [openByIndex, setOpenByIndex] = useState<Record<number, boolean>>({});
   const [sourceModeByIndex, setSourceModeByIndex] = useState<
     Record<number, StreamSourceMode>
   >({});
 
-  // Detect whether an existing input path points at a known go2rtc restream so
+  // Detect whether an existing input path points at a known restream so
   // the source toggle can default to the right mode for existing configs.
   const detectMode = useCallback(
     (path: string | undefined): StreamSourceMode => {
       const streamName = parseRestreamStreamName(path);
-      return streamName && go2rtcStreamNames.includes(streamName)
+      return streamName && restreamNames.includes(streamName)
         ? "restream"
         : "manual";
     },
-    [go2rtcStreamNames],
+    [restreamNames],
   );
 
   useEffect(() => {
@@ -463,7 +463,7 @@ export function CameraInputsField(props: FieldProps) {
                       onModeChange={(nextMode) =>
                         handleSourceModeChange(index, nextMode)
                       }
-                      streamNames={go2rtcStreamNames}
+                      streamNames={restreamNames}
                       selectedStreamName={
                         parseRestreamStreamName(input.path) ?? ""
                       }

@@ -22,7 +22,7 @@ from frigate.api.auth import (
     _get_stream_owner_cameras,
     allow_any_authenticated,
     get_current_user,
-    require_go2rtc_stream_access,
+    require_restream_access,
     require_role,
 )
 from frigate.api.config_util import swap_runtime_config
@@ -51,7 +51,7 @@ from frigate.util.live_streams import (
 from frigate.util.services import (
     analyze_record_keyframes,
     ffprobe_stream,
-    is_restricted_go2rtc_api_source,
+    is_restricted_api_source,
 )
 
 logger = logging.getLogger(__name__)
@@ -99,8 +99,13 @@ def _clean_stream(request: Request, stream: dict[str, Any]) -> dict[str, Any]:
     return stream
 
 
-@router.get("/go2rtc/streams", dependencies=[Depends(allow_any_authenticated())])
-async def go2rtc_streams(request: Request):
+@router.get("/restream/streams", dependencies=[Depends(allow_any_authenticated())])
+@router.get(
+    "/go2rtc/streams",
+    dependencies=[Depends(allow_any_authenticated())],
+    deprecated=True,
+)
+async def restreams(request: Request):
     try:
         r = await asyncio.to_thread(
             httpx.get,
@@ -110,7 +115,7 @@ async def go2rtc_streams(request: Request):
         )
         r.raise_for_status()
     except httpx.HTTPError as e:
-        logger.error("Failed to fetch streams from go2rtc: %s", e)
+        logger.error("Failed to fetch streams from the stream server: %s", e)
         return JSONResponse(
             content=({"success": False, "message": "Error fetching stream data"}),
             status_code=500,
@@ -142,10 +147,15 @@ async def go2rtc_streams(request: Request):
 
 
 @router.get(
-    "/go2rtc/streams/{stream_name}",
-    dependencies=[Depends(require_go2rtc_stream_access)],
+    "/restream/streams/{stream_name}",
+    dependencies=[Depends(require_restream_access)],
 )
-def go2rtc_camera_stream(request: Request, stream_name: str):
+@router.get(
+    "/go2rtc/streams/{stream_name}",
+    dependencies=[Depends(require_restream_access)],
+    deprecated=True,
+)
+def get_restream(request: Request, stream_name: str):
     try:
         r = httpx.get(
             "http://127.0.0.1:1984/api/streams",
@@ -155,7 +165,7 @@ def go2rtc_camera_stream(request: Request, stream_name: str):
                 "audio": "all",
                 "microphone": "",
             },
-            # go2rtc probes each source in turn, so one unresponsive source
+            # the stream server probes each source in turn, so one unresponsive source
             # can take 10s or more
             timeout=httpx.Timeout(35, connect=2),
             follow_redirects=True,
@@ -171,7 +181,7 @@ def go2rtc_camera_stream(request: Request, stream_name: str):
                     break
 
         if camera_config and camera_config.enabled:
-            logger.error("Failed to fetch streams from go2rtc: %s", e)
+            logger.error("Failed to fetch streams from the stream server: %s", e)
 
         return JSONResponse(
             content=({"success": False, "message": "Error fetching stream data"}),
@@ -181,13 +191,18 @@ def go2rtc_camera_stream(request: Request, stream_name: str):
 
 
 @router.put(
-    "/go2rtc/streams/{stream_name}", dependencies=[Depends(require_role(["admin"]))]
+    "/restream/streams/{stream_name}", dependencies=[Depends(require_role(["admin"]))]
 )
-def go2rtc_add_stream(request: Request, stream_name: str, src: str = ""):
-    """Add or update a go2rtc stream configuration."""
-    if src and is_restricted_go2rtc_api_source(src):
+@router.put(
+    "/go2rtc/streams/{stream_name}",
+    dependencies=[Depends(require_role(["admin"]))],
+    deprecated=True,
+)
+def add_restream(request: Request, stream_name: str, src: str = ""):
+    """Add or update a restream configuration."""
+    if src and is_restricted_api_source(src):
         logger.warning(
-            "Rejected go2rtc stream '%s' with restricted source",
+            "Rejected restream '%s' with restricted source",
             stream_name,
         )
         return JSONResponse(
@@ -206,9 +221,9 @@ def go2rtc_add_stream(request: Request, stream_name: str, src: str = ""):
             except UnknownVariableError:
                 resolved_src = src
 
-            if is_restricted_go2rtc_api_source(resolved_src):
+            if is_restricted_api_source(resolved_src):
                 logger.warning(
-                    "Rejected go2rtc stream '%s' with restricted source",
+                    "Rejected restream '%s' with restricted source",
                     stream_name,
                 )
                 return JSONResponse(
@@ -228,7 +243,7 @@ def go2rtc_add_stream(request: Request, stream_name: str, src: str = ""):
             follow_redirects=True,
         )
         if r.is_error:
-            logger.error(f"Failed to add go2rtc stream {stream_name}: {r.text}")
+            logger.error(f"Failed to add restream {stream_name}: {r.text}")
             return JSONResponse(
                 content=(
                     {"success": False, "message": f"Failed to add stream: {r.text}"}
@@ -239,12 +254,12 @@ def go2rtc_add_stream(request: Request, stream_name: str, src: str = ""):
             content={"success": True, "message": "Stream added successfully"}
         )
     except httpx.HTTPError as e:
-        logger.error(f"Error communicating with go2rtc: {e}")
+        logger.error(f"Error communicating with the stream server: {e}")
         return JSONResponse(
             content=(
                 {
                     "success": False,
-                    "message": "Error communicating with go2rtc",
+                    "message": "Error communicating with the stream server",
                 }
             ),
             status_code=500,
@@ -252,10 +267,15 @@ def go2rtc_add_stream(request: Request, stream_name: str, src: str = ""):
 
 
 @router.delete(
-    "/go2rtc/streams/{stream_name}", dependencies=[Depends(require_role(["admin"]))]
+    "/restream/streams/{stream_name}", dependencies=[Depends(require_role(["admin"]))]
 )
-def go2rtc_delete_stream(stream_name: str):
-    """Delete a go2rtc stream."""
+@router.delete(
+    "/go2rtc/streams/{stream_name}",
+    dependencies=[Depends(require_role(["admin"]))],
+    deprecated=True,
+)
+def delete_restream(stream_name: str):
+    """Delete a restream."""
     try:
         r = httpx.delete(
             "http://127.0.0.1:1984/api/streams",
@@ -264,7 +284,7 @@ def go2rtc_delete_stream(stream_name: str):
             follow_redirects=True,
         )
         if r.is_error:
-            logger.error(f"Failed to delete go2rtc stream {stream_name}: {r.text}")
+            logger.error(f"Failed to delete restream {stream_name}: {r.text}")
             return JSONResponse(
                 content=(
                     {"success": False, "message": f"Failed to delete stream: {r.text}"}
@@ -275,12 +295,12 @@ def go2rtc_delete_stream(stream_name: str):
             content={"success": True, "message": "Stream deleted successfully"}
         )
     except httpx.HTTPError as e:
-        logger.error(f"Error communicating with go2rtc: {e}")
+        logger.error(f"Error communicating with the stream server: {e}")
         return JSONResponse(
             content=(
                 {
                     "success": False,
-                    "message": "Error communicating with go2rtc",
+                    "message": "Error communicating with the stream server",
                 }
             ),
             status_code=500,
@@ -288,13 +308,18 @@ def go2rtc_delete_stream(stream_name: str):
 
 
 @router.get(
-    "/go2rtc/streams/{stream_name}/bitrate",
+    "/restream/streams/{stream_name}/bitrate",
     dependencies=[Depends(require_role(["admin"]))],
 )
-async def go2rtc_stream_bitrate(request: Request, stream_name: str):
-    """Measure a go2rtc stream's bitrate over a few seconds."""
+@router.get(
+    "/go2rtc/streams/{stream_name}/bitrate",
+    dependencies=[Depends(require_role(["admin"]))],
+    deprecated=True,
+)
+async def restream_bitrate(request: Request, stream_name: str):
+    """Measure a restream's bitrate over a few seconds."""
     config: FrigateConfig = request.app.frigate_config
-    known = set(config.go2rtc.model_dump().get("streams") or {}) | set(
+    known = set(config.restream.model_dump().get("streams") or {}) | set(
         generated_transcode_streams(config)
     )
 
@@ -1401,7 +1426,7 @@ async def delete_camera(
         cleanup_camera_files, camera_name, export_paths if delete_exports else None
     )
 
-    # Best-effort go2rtc stream removal
+    # Best-effort restream removal
     try:
         await asyncio.to_thread(
             httpx.delete,
@@ -1411,7 +1436,7 @@ async def delete_camera(
             follow_redirects=True,
         )
     except Exception:
-        logger.debug("Failed to remove go2rtc stream for %s", camera_name)
+        logger.debug("Failed to remove restream for %s", camera_name)
 
     await asyncio.to_thread(
         sync_transcode_streams,

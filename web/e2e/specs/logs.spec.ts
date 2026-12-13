@@ -38,18 +38,18 @@ test.describe("Logs — service tabs @medium", () => {
     });
   });
 
-  test("switching to go2rtc fires a GET to /logs/go2rtc", async ({
+  test("switching to the stream tab fires a GET to /logs/stream", async ({
     frigateApp,
   }) => {
-    let go2rtcCalled = false;
+    let restreamCalled = false;
     await frigateApp.page.route(/\/api\/logs\/frigate(\?|$)/, (route) =>
       route.fulfill({ json: logsJsonBody(["frigate line"]) }),
     );
-    await frigateApp.page.route(/\/api\/logs\/go2rtc(\?|$)/, (route) => {
+    await frigateApp.page.route(/\/api\/logs\/stream(\?|$)/, (route) => {
       if (!route.request().url().includes("stream=true")) {
-        go2rtcCalled = true;
+        restreamCalled = true;
       }
-      return route.fulfill({ json: logsJsonBody(["go2rtc line"]) });
+      return route.fulfill({ json: logsJsonBody(["stream line"]) });
     });
     await frigateApp.page.route(/\/api\/logs\/.*\?stream=true/, (route) =>
       route.fulfill({ status: 200, body: "" }),
@@ -59,11 +59,11 @@ test.describe("Logs — service tabs @medium", () => {
     await expect(frigateApp.page.getByLabel("Select frigate")).toBeVisible({
       timeout: 5_000,
     });
-    const go2rtcTab = frigateApp.page.getByLabel("Select go2rtc");
-    await expect(go2rtcTab).toBeVisible();
-    await go2rtcTab.click();
-    await expect.poll(() => go2rtcCalled, { timeout: 5_000 }).toBe(true);
-    await expect(go2rtcTab).toHaveAttribute("data-state", "on");
+    const streamTab = frigateApp.page.getByLabel("Select stream");
+    await expect(streamTab).toBeVisible();
+    await streamTab.click();
+    await expect.poll(() => restreamCalled, { timeout: 5_000 }).toBe(true);
+    await expect(streamTab).toHaveAttribute("data-state", "on");
   });
 });
 

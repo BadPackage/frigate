@@ -1,4 +1,4 @@
-"""Frigate-managed go2rtc live streams: transcoded rungs and bitrate probes."""
+"""Frigate-managed live streams: transcoded rungs and bitrate probes."""
 
 import logging
 import re
@@ -22,7 +22,7 @@ DEFAULT_TRANSCODE_QUALITIES: list[dict[str, int]] = [
 
 
 def transcode_stream_name(camera: str, height: int) -> str:
-    """Return the go2rtc name of a camera's transcoded stream at one height."""
+    """Return the restream name of a camera's transcoded stream at one height."""
     return f"{camera}_transcode_{height}p"
 
 
@@ -31,10 +31,10 @@ def is_transcode_stream_name(camera: str, name: str) -> bool:
     return re.fullmatch(rf"{re.escape(camera)}_transcode_\d+p", name) is not None
 
 
-def is_valid_go2rtc_stream_name(name: str) -> bool:
-    """Return whether a stream name is safe to splice into a go2rtc source.
+def is_valid_restream_name(name: str) -> bool:
+    """Return whether a stream name is safe to splice into a restream source.
 
-    go2rtc splits sources on `#` and ffmpeg commands on whitespace, and expands
+    the stream server splits sources on `#` and ffmpeg commands on whitespace, and expands
     `${VAR}` at load, so a name with any of these, or with quotes, could add its
     own parameters.
     """
@@ -42,9 +42,9 @@ def is_valid_go2rtc_stream_name(name: str) -> bool:
 
 
 def transcode_stream_source(source: str, height: int, bitrate: int) -> str:
-    """Build the go2rtc ffmpeg source that transcodes a stream to H.264.
+    """Build the ffmpeg source that transcodes a stream to H.264.
 
-    go2rtc rejects API-registered sources containing spaces, so each ffmpeg
+    the stream server rejects API-registered sources containing spaces, so each ffmpeg
     token gets its own #raw= parameter. #audio=copy keeps audio, which any
     #video= option would otherwise drop.
     """
@@ -63,7 +63,7 @@ def transcode_stream_source(source: str, height: int, bitrate: int) -> str:
 def transcode_streams(
     camera: str, source: str, qualities: list[dict[str, int]]
 ) -> dict[str, str]:
-    """Map each quality's go2rtc stream name to its source."""
+    """Map each quality's restream name to its source."""
     return {
         transcode_stream_name(camera, quality["height"]): transcode_stream_source(
             source, quality["height"], quality["bitrate"]
@@ -85,9 +85,9 @@ def default_transcode_source(camera: str, streams: dict[str, str]) -> str | None
 
 
 def raw_transcode_streams(config: dict[str, Any]) -> dict[str, str]:
-    """Build transcoded go2rtc streams for every enabled camera in a raw config.
+    """Build transcoded restreams for every enabled camera in a raw config.
 
-    go2rtc's config is written before FrigateConfig validation runs, so this
+    the restream config is written before FrigateConfig validation runs, so this
     resolves defaults the same way the validator does.
     """
     streams: dict[str, str] = {}
@@ -112,8 +112,8 @@ def raw_transcode_streams(config: dict[str, Any]) -> dict[str, str]:
         )
 
         # an unsafe name fails Frigate's validation; skipping it here keeps
-        # it out of go2rtc
-        if source is None or not is_valid_go2rtc_stream_name(str(source)):
+        # it out of the stream server
+        if source is None or not is_valid_restream_name(str(source)):
             continue
 
         qualities = transcode.get("qualities")
@@ -122,7 +122,7 @@ def raw_transcode_streams(config: dict[str, Any]) -> dict[str, str]:
             qualities = DEFAULT_TRANSCODE_QUALITIES
 
         # malformed entries fail Frigate's validation; skipping them here keeps
-        # go2rtc from crash-looping alongside it
+        # the stream server from crash-looping alongside it
         valid = [
             quality
             for quality in (qualities if isinstance(qualities, list) else [])
@@ -136,7 +136,7 @@ def raw_transcode_streams(config: dict[str, Any]) -> dict[str, str]:
 
 
 def generated_transcode_streams(config: FrigateConfig) -> dict[str, str]:
-    """Build transcoded go2rtc streams for every enabled camera."""
+    """Build transcoded restreams for every enabled camera."""
     streams: dict[str, str] = {}
 
     for camera in config.cameras.values():
@@ -154,7 +154,7 @@ def generated_transcode_streams(config: FrigateConfig) -> dict[str, str]:
     return streams
 
 
-def _go2rtc_streams_call(method: str, name: str, params: dict[str, str]) -> bool:
+def _restream_call(method: str, name: str, params: dict[str, str]) -> bool:
     try:
         response = httpx.request(
             method,
@@ -164,29 +164,29 @@ def _go2rtc_streams_call(method: str, name: str, params: dict[str, str]) -> bool
             follow_redirects=True,
         )
     except httpx.HTTPError as e:
-        logger.error("Failed to sync go2rtc stream %s: %s", name, e)
+        logger.error("Failed to sync restream %s: %s", name, e)
         return False
 
     if response.is_error:
-        logger.error("Failed to sync go2rtc stream %s: %s", name, response.text)
+        logger.error("Failed to sync restream %s: %s", name, response.text)
         return False
 
     return True
 
 
 def sync_transcode_streams(old: dict[str, str], new: dict[str, str]) -> bool:
-    """Register added or changed streams with go2rtc and remove dropped ones.
+    """Register added or changed streams with the stream server and remove dropped ones.
 
-    Returns False when any go2rtc call failed.
+    Returns False when any call to the stream server failed.
     """
     ok = True
 
     for name, source in new.items():
         if old.get(name) != source:
-            ok = _go2rtc_streams_call("put", name, {"name": name, "src": source}) and ok
+            ok = _restream_call("put", name, {"name": name, "src": source}) and ok
 
     for name in old.keys() - new.keys():
-        ok = _go2rtc_streams_call("delete", name, {"src": name}) and ok
+        ok = _restream_call("delete", name, {"src": name}) and ok
 
     return ok
 
@@ -194,7 +194,7 @@ def sync_transcode_streams(old: dict[str, str], new: dict[str, str]) -> bool:
 def measure_stream_bitrate(
     name: str, duration: float = 6.0, warmup: float = 1.0
 ) -> float | None:
-    """Measure a go2rtc stream's average kbps from its local MP4 output.
+    """Measure a restream's average kbps from its local MP4 output.
 
     The first warmup seconds after the first byte are skipped so the startup
     keyframe burst does not inflate the result. Returns None when the stream
@@ -232,7 +232,7 @@ def measure_stream_bitrate(
                 if now - start >= duration:
                     break
     except httpx.HTTPError as e:
-        logger.warning("Failed to measure go2rtc stream %s: %s", name, e)
+        logger.warning("Failed to measure restream %s: %s", name, e)
         return None
 
     if start is None or now is None or now <= start or counted == 0:

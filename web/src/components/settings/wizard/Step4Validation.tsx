@@ -94,7 +94,7 @@ export default function Step4Validation({
   );
 
   const checkBackchannel = useCallback(
-    async (go2rtcStreamId: string, useFfmpeg: boolean): Promise<boolean> => {
+    async (restreamId: string, useFfmpeg: boolean): Promise<boolean> => {
       // ffmpeg compatibility mode guarantees no backchannel connection
       if (useFfmpeg) {
         return false;
@@ -102,7 +102,7 @@ export default function Step4Validation({
 
       try {
         const response = await axios.get<LiveStreamMetadata>(
-          `go2rtc/streams/${go2rtcStreamId}`,
+          `restream/streams/${restreamId}`,
         );
 
         const audioFeatures = detectCameraAudioFeatures(response.data, false);
@@ -335,9 +335,9 @@ export default function Step4Validation({
                       <StreamPreview
                         stream={stream}
                         onBandwidthUpdate={handleBandwidthUpdate}
-                        onStreamRegistered={(go2rtcStreamId) => {
+                        onStreamRegistered={(restreamId) => {
                           setRegisteredStreamIds((prev) =>
-                            new Map(prev).set(stream.id, go2rtcStreamId),
+                            new Map(prev).set(stream.id, restreamId),
                           );
                         }}
                       />
@@ -587,10 +587,10 @@ function BandwidthDisplay({
 type StreamPreviewProps = {
   stream: StreamConfig;
   onBandwidthUpdate?: (streamId: string, bandwidth: number) => void;
-  onStreamRegistered?: (go2rtcStreamId: string) => void;
+  onStreamRegistered?: (restreamId: string) => void;
 };
 
-// live stream preview using MSEPlayer with temp go2rtc streams
+// live stream preview using MSEPlayer with temporary restreams
 function StreamPreview({
   stream,
   onBandwidthUpdate,
@@ -613,8 +613,8 @@ function StreamPreview({
   const handleReload = useCallback(async () => {
     // Clean up old stream first
     if (streamId) {
-      axios.delete(`go2rtc/streams/${streamId}`).catch(() => {
-        // do nothing on cleanup errors - go2rtc won't consume the streams
+      axios.delete(`restream/streams/${streamId}`).catch(() => {
+        // do nothing on cleanup errors - the stream server won't consume the streams
       });
     }
 
@@ -625,14 +625,14 @@ function StreamPreview({
   }, [stream.id, streamId]);
 
   useEffect(() => {
-    // Register stream with go2rtc
+    // Register stream with the stream server
     const streamUrl = stream.useFfmpeg ? `ffmpeg:${stream.url}` : stream.url;
     axios
-      .put(`go2rtc/streams/${streamId}`, null, {
+      .put(`restream/streams/${streamId}`, null, {
         params: { src: streamUrl },
       })
       .then(async () => {
-        // Add small delay to allow go2rtc api to run and initialize the stream
+        // Add small delay to allow stream server API to run and initialize the stream
         setTimeout(() => {
           setRegistered(true);
           onStreamRegistered?.(streamId);
@@ -644,8 +644,8 @@ function StreamPreview({
 
     // Cleanup on unmount
     return () => {
-      axios.delete(`go2rtc/streams/${streamId}`).catch(() => {
-        // do nothing on cleanup errors - go2rtc won't consume the streams
+      axios.delete(`restream/streams/${streamId}`).catch(() => {
+        // do nothing on cleanup errors - the stream server won't consume the streams
       });
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
