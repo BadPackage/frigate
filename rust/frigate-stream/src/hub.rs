@@ -132,6 +132,7 @@ impl Hub {
 
 #[derive(Default)]
 pub struct SourceStatus {
+    pub ingest: Option<crate::stats::IngestSnapshot>,
     pub online: bool,
     pub url: String,
     pub reconnects: VecDeque<Instant>,
@@ -259,6 +260,7 @@ impl Stream {
         state.tracks = None;
         state.gop.clear();
         state.gop_bytes = 0;
+        state.status.ingest = None;
         state.status.online = false;
     }
 
@@ -334,6 +336,7 @@ impl Stream {
         state.tracks = Some(tracks);
         state.gop.clear();
         state.gop_bytes = 0;
+        state.status.ingest = None;
         state.status.online = true;
         state.status.url = url.to_string();
         state.status.last_error = None;
@@ -348,6 +351,7 @@ impl Stream {
 
     pub fn disconnected(&self, url: &str, error: Option<String>) {
         let mut state = lock(&self.state);
+        state.status.ingest = None;
         state.status.online = false;
         state.status.url = url.to_string();
         state.status.last_error = error;

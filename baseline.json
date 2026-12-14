@@ -1,0 +1,227 @@
+{
+  "started": 1797200637.9096544,
+  "minutes": 10.0,
+  "process_count": 26,
+  "total_pss_mb": 0.5,
+  "total_cpu_pct": 42.4,
+  "processes": [
+    {
+      "pid": 44,
+      "name": "/package/admin/s6-2.13.2.0/command/s6-fdholderd -1 -n 256 -i data/rules",
+      "rss_mb": 0.2,
+      "pss_mb": 0.2,
+      "cpu_pct": 0.0
+    },
+    {
+      "pid": 1,
+      "name": "/package/admin/s6/command/s6-svscan -d4 -- /run/service",
+      "rss_mb": 0.1,
+      "pss_mb": 0.1,
+      "cpu_pct": 0.0
+    },
+    {
+      "pid": 20,
+      "name": "/package/admin/s6-linux-init/command/s6-linux-init-shutdownd -d3 -c /run/s6/basedir -g 3000 -C -B",
+      "rss_mb": 0.1,
+      "pss_mb": 0.1,
+      "cpu_pct": 0.0
+    },
+    {
+      "pid": 45,
+      "name": "/package/admin/s6/command/s6-ipcserverd -1 -- /package/admin/s6/command/s6-ipcserver-access -v0 -E -",
+      "rss_mb": 0.1,
+      "pss_mb": 0.1,
+      "cpu_pct": 0.0
+    },
+    {
+      "pid": 18,
+      "name": "s6-supervise s6-linux-init-shutdownd",
+      "rss_mb": 0.1,
+      "pss_mb": 0.0,
+      "cpu_pct": 0.0
+    },
+    {
+      "pid": 155,
+      "name": "/usr/local/bin/frigate-stream serve /tmp/frigate-stream/control.sock",
+      "rss_mb": 0.0,
+      "pss_mb": 0.0,
+      "cpu_pct": 0.21
+    },
+    {
+      "pid": 540,
+      "name": "/usr/local/python/current/bin/python3 -Wignore:::numpy.core.getlimits -c import sys; from multiproce",
+      "rss_mb": 0.0,
+      "pss_mb": 0.0,
+      "cpu_pct": 0.0
+    },
+    {
+      "pid": 28,
+      "name": "s6-supervise s6rc-oneshot-runner",
+      "rss_mb": 0.1,
+      "pss_mb": 0.0,
+      "cpu_pct": 0.0
+    },
+    {
+      "pid": 29,
+      "name": "s6-supervise s6rc-fdholder",
+      "rss_mb": 0.1,
+      "pss_mb": 0.0,
+      "cpu_pct": 0.0
+    },
+    {
+      "pid": 30,
+      "name": "s6-supervise frigate",
+      "rss_mb": 0.1,
+      "pss_mb": 0.0,
+      "cpu_pct": 0.0
+    },
+    {
+      "pid": 32,
+      "name": "s6-supervise http",
+      "rss_mb": 0.1,
+      "pss_mb": 0.0,
+      "cpu_pct": 0.0
+    },
+    {
+      "pid": 33,
+      "name": "s6-supervise http-log",
+      "rss_mb": 0.1,
+      "pss_mb": 0.0,
+      "cpu_pct": 0.0
+    },
+    {
+      "pid": 31,
+      "name": "s6-supervise frigate-log",
+      "rss_mb": 0.1,
+      "pss_mb": 0.0,
+      "cpu_pct": 0.0
+    },
+    {
+      "pid": 685,
+      "name": "frigate.output",
+      "rss_mb": 0.0,
+      "pss_mb": 0.0,
+      "cpu_pct": 0.95
+    },
+    {
+      "pid": 587,
+      "name": "frigate.recording_manager",
+      "rss_mb": 0.0,
+      "pss_mb": 0.0,
+      "cpu_pct": 0.15
+    },
+    {
+      "pid": 598,
+      "name": "frigate.review_segment_manager",
+      "rss_mb": 0.0,
+      "pss_mb": 0.0,
+      "cpu_pct": 0.23
+    },
+    {
+      "pid": 90,
+      "name": "s6-log -b -- T 1 n0 s10000000 T /dev/shm/logs/http",
+      "rss_mb": 0.0,
+      "pss_mb": 0.0,
+      "cpu_pct": 0.01
+    },
+    {
+      "pid": 91,
+      "name": "s6-log -b -- T 1 n0 s10000000 T /dev/shm/logs/frigate",
+      "rss_mb": 0.0,
+      "pss_mb": 0.0,
+      "cpu_pct": 0.0
+    },
+    {
+      "pid": 602,
+      "name": "/usr/local/bin/frigate-stream session",
+      "rss_mb": 0.0,
+      "pss_mb": 0.0,
+      "cpu_pct": 18.58
+    },
+    {
+      "pid": 221,
+      "name": "s6-notifyonchec",
+      "rss_mb": 0.0,
+      "pss_mb": 0.0,
+      "cpu_pct": 0.0
+    },
+    {
+      "pid": 613,
+      "name": "/usr/local/bin/frigate-detector",
+      "rss_mb": 0.0,
+      "pss_mb": 0.0,
+      "cpu_pct": 8.07
+    },
+    {
+      "pid": 615,
+      "name": "frigate.embeddings_manager",
+      "rss_mb": 0.0,
+      "pss_mb": 0.0,
+      "cpu_pct": 3.31
+    },
+    {
+      "pid": 368,
+      "name": "python3 -u -m frigate",
+      "rss_mb": 0.0,
+      "pss_mb": 0.0,
+      "cpu_pct": 0.24
+    },
+    {
+      "pid": 882,
+      "name": "/usr/lib/ffmpeg/9.1/bin/ffmpeg -threads 1 -f rawvideo -pix_fmt yuv420p -video_size 1280x720 -i pipe:",
+      "rss_mb": 0.0,
+      "pss_mb": 0.0,
+      "cpu_pct": 0.02
+    },
+    {
+      "pid": 375,
+      "name": "/usr/local/python/current/bin/python3 -Wignore:::numpy.core.getlimits -c from multiprocessing.resour",
+      "rss_mb": 0.0,
+      "pss_mb": 0.0,
+      "cpu_pct": 0.0
+    },
+    {
+      "pid": 252,
+      "name": "python3 -u -m frigate",
+      "rss_mb": 0.0,
+      "pss_mb": 0.0,
+      "cpu_pct": 10.59
+    }
+  ],
+  "spawns": {
+    "ffprobe <- frigate.recording_manager": 99,
+    "ffmpeg <- frigate.recording_manager": 50
+  },
+  "api": {
+    "/review?limit=100": {
+      "samples": 120,
+      "p50_ms": 7.9,
+      "p95_ms": 9.3
+    },
+    "/events?limit=100": {
+      "samples": 120,
+      "p50_ms": 7.7,
+      "p95_ms": 10.1
+    },
+    "/stats": {
+      "samples": 120,
+      "p50_ms": 2.0,
+      "p95_ms": 2.6
+    },
+    "/config": {
+      "samples": 120,
+      "p50_ms": 2.6,
+      "p95_ms": 3.3
+    }
+  },
+  "db": {
+    "recordings": {
+      "rows": 49,
+      "seconds": 588.8,
+      "cameras": 1
+    },
+    "review_segments": {
+      "alert": 6
+    }
+  }
+}

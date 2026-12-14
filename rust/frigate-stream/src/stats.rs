@@ -234,8 +234,27 @@ impl CameraStats {
     }
 }
 
+/// Native RTSP video measurements, reset on each PLAY. Positive drift means
+/// local time has advanced farther than the corresponding sender clock.
+#[derive(Clone, Copy, Default, Serialize)]
+pub struct IngestSnapshot {
+    pub session: u64,
+    pub elapsed_ms: u64,
+    pub rtp_drift_ms: i64,
+    pub pts_drift_ms: i64,
+    pub max_video_gap_ms: u64,
+    pub max_assembly_ms: u64,
+    pub max_demux_ms: u64,
+    pub max_processing_ms: u64,
+    pub reports: u64,
+    pub report_drift_ms: Option<i64>,
+    pub report_lead_ms: Option<i64>,
+}
+
 #[derive(Serialize)]
 pub struct StreamSnapshot {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ingest: Option<IngestSnapshot>,
     pub online: bool,
     pub consumers: usize,
     pub reconnects: usize,

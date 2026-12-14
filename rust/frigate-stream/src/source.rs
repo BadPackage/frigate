@@ -4,9 +4,11 @@
 //! ffmpeg child that publishes RTSP back to this server, as go2rtc's
 //! `ffmpeg:` and `exec:` sources do.
 
+mod timing;
+
 use std::process::Stdio;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use futures::StreamExt;
 use retina::client::{
@@ -22,7 +24,7 @@ use url::Url;
 
 use crate::config::Hwaccel;
 use crate::hub::{Context, Stream, lock};
-use crate::media::{Codec, Frame, Kind, Track, Tracks, unix_now};
+use crate::media::{Codec, Frame, Kind, Track, Tracks};
 use crate::rtsp::{PUBLISH_PREFIX, Publish};
 use crate::timeline::PtsSanitizer;
 use crate::{debug, info, warning};
@@ -406,6 +408,7 @@ async fn read_rtsp(
     let mut video_pts: Option<PtsSanitizer> = None;
     let mut audio_pts: Option<PtsSanitizer> = None;
     let mut video_watch = VideoWatch::new();
+    let mut timing = timing::Timing::default();
 
     loop {
         let item = match tokio::time::timeout(timeout, demuxed.next()).await {
@@ -415,15 +418,17 @@ async fn read_rtsp(
             Ok(Some(Ok(item))) => item,
         };
 
-        let (kind, raw_pts, clock_rate, key, new_parameters, data) = match item {
+        let ready = Instant::now();
+        let (kind, ts, start, end, key, new_parameters, data) = match item {
             CodecItem::VideoFrame(frame) => {
                 let ts = frame.timestamp();
                 let key = frame.is_random_access_point();
                 let new_parameters = frame.has_new_parameters();
                 (
                     Kind::Video,
-                    ts.elapsed(),
-                    ts.clock_rate().get(),
+                    ts,
+                    frame.start_ctx().received(),
+                    *frame.end_ctx(),
                     key,
                     new_parameters,
                     frame.into_data(),
@@ -433,12 +438,28 @@ async fn read_rtsp(
                 let ts = frame.timestamp();
                 (
                     Kind::Audio,
-                    ts.elapsed(),
-                    ts.clock_rate().get(),
+                    ts,
+                    frame.ctx().received(),
+                    *frame.ctx(),
                     true,
                     false,
                     frame.data().to_vec(),
                 )
+            }
+            CodecItem::Rtcp(packet) if Some(packet.stream_id()) == video => {
+                if let Some(ts) = packet.rtp_timestamp()
+                    && let Some(sr) = packet
+                        .pkts()
+                        .next()
+                        .and_then(|p| p.as_sender_report().ok().flatten())
+                {
+                    timing.report(
+                        packet.ctx().received(),
+                        ts.elapsed_secs(),
+                        sr.ntp_timestamp().0,
+                    );
+                }
+                continue;
             }
             _ => continue,
         };
@@ -529,11 +550,27 @@ async fn read_rtsp(
             continue;
         }
 
+        // Retina stamps packets as it parses them. Include depacketization
+        // and conversion in frame age without counting network assembly time.
+        let wall = SystemTime::from(end.received_wall())
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs_f64();
+        let clock_rate = ts.clock_rate().get();
         let sanitizer = match kind {
             Kind::Video => video_pts.get_or_insert_with(|| PtsSanitizer::reordering(clock_rate)),
             Kind::Audio => audio_pts.get_or_insert_with(|| PtsSanitizer::new(clock_rate)),
         };
-        let (pts, cts) = sanitizer.sanitize_reordered(raw_pts, Instant::now());
+        let (pts, cts) = sanitizer.sanitize_reordered(ts.elapsed(), end.received());
+        if kind == Kind::Video {
+            timing.video(
+                start,
+                end.received(),
+                ready,
+                ts.elapsed_secs(),
+                (pts + cts) as f64 / f64::from(clock_rate),
+            );
+        }
 
         if kind == Kind::Audio && conversion.is_some() {
             let Some(conversion) = &mut conversion else {
@@ -546,7 +583,6 @@ async fn read_rtsp(
                     continue;
                 }
             };
-            let wall = unix_now();
 
             for (pts, packet) in converted {
                 stream.publish(Frame {
@@ -559,19 +595,20 @@ async fn read_rtsp(
                     wall,
                 });
             }
-
-            continue;
+        } else {
+            stream.publish(Frame {
+                tracks,
+                kind,
+                pts,
+                cts,
+                key,
+                data: data.into(),
+                wall,
+            });
         }
-
-        stream.publish(Frame {
-            tracks,
-            kind,
-            pts,
-            cts,
-            key,
-            data: data.into(),
-            wall: unix_now(),
-        });
+        if let Some(snapshot) = timing.published(session_id, ready, Instant::now()) {
+            stream.with_status(|status| status.ingest = Some(snapshot));
+        }
     }
 }
 
