@@ -125,4 +125,20 @@ mod tests {
 
         std::fs::remove_dir_all(&dir).unwrap();
     }
+
+    #[test]
+    fn frame_times_survive_json_bit_for_bit() {
+        let mut time = 1_765_000_000.0f64;
+
+        for _ in 0..10_000 {
+            time += 0.033_367;
+            let text = format!("[{time}]");
+            let parsed: serde_json::Value = serde_json::from_str(&text).unwrap();
+            assert_eq!(
+                parsed[0].as_f64().unwrap().to_bits(),
+                time.to_bits(),
+                "{text}"
+            );
+        }
+    }
 }
