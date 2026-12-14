@@ -11,7 +11,7 @@
 ## Done
 - **Live stream latency & idle ffmpeg**:
   - `PtsSanitizer`, anchored audio transcode, bounded `-max_interleave_delta 100000` + `aresample=async=1`, MSE near-live catch-up
-  - Lazy JSMpeg `ffmpeg` (spawns only while WS viewers connected)
+  - Lazy JSMpeg (encodes only while WS viewers are connected; in process since 1.4)
   - WebRTC AAC playback + viewer host ICE candidate
   - Live delay: WebRTC places the key frame backlog a viewer joins on at the live edge and drops stale audio (`LiveClock` in `webrtc.rs`), asks the browser for a 0 ms jitter buffer target; WebRTC is the default live technology once the connectivity probe connects (MSE otherwise, a saved per-camera choice wins); the MSE player's buffer target starts at 0.3 s (0.75 s Safari) and grows only on stalls; the stats overlay shows the player delay
   - WebRTC picture loss: a key frame request (PLI/FIR) or a lagging viewer replays from the latest key frame instead of freezing until the camera's next one; a stalled WebRTC player reconnects in place twice a minute before falling back to a lower stream or jsmpeg. A stall is a connection that decodes no frame for 3 s (`getStats`), not the video element's progress events, which a MediaStream fires once; a connection that never shows a frame falls back at 5 s. A peer whose signaling ended no longer spins a core polling the closed candidate channel
@@ -46,11 +46,11 @@
 ### 1. Fold recording, review and output into existing services
 Three Python processes go away without adding a new one: each part moves to the service that already holds its inputs. Media work goes to `frigate-stream` and bookkeeping goes to the main Python process. Python stays the only SQLite writer until the control plane itself moves to Rust.
 
-| Today | Moves to | Removes |
-|---|---|---|
-| `frigate.review_segment_manager` (`review/`) | thread in the main process | one Python process |
-| `frigate.recording_manager` (`record/maintainer.py`) | segment facts and faststart MP4s from `frigate-stream`; keep/drop and DB rows as a main-process thread | one Python process; one `ffprobe` and one `ffmpeg -c copy` spawn per kept segment per stream |
-| `frigate.output` (`output/`) | `frigate-stream` | one Python process, the 8082 WS server, the JSMpeg/Birdseye/preview `ffmpeg` children, the Birdseye FIFO + `exec:` restream `ffmpeg`, the shared-memory frame read-back in Python |
+| Was | Now in | Removed | Status |
+|---|---|---|---|
+| `frigate.review_segment_manager` (`review/`) | thread in the main process (`start_review_segment_maintainer`) | one Python process | code done (1.2) |
+| `frigate.recording_manager` (`record/record.py`) | `frigate-stream` writes faststart segments and reports their facts (`record.rs`); keep/drop, copy and DB rows in a main-process thread (`start_recording_maintainer`) | one Python process; the `ffprobe` and `ffmpeg -c copy` per kept segment (only an unreported segment is still probed) | code done (1.3) |
+| `frigate.output` (`output/`) | `frigate-stream` session (`src/output/`: JSMpeg, previews, Birdseye and its restream); config pushed by a main-process thread (`video/output_sync.py`) | one Python process, the 8082 WS server, the JSMpeg/Birdseye `ffmpeg` children, the Birdseye FIFO + `exec:` restream `ffmpeg`, the shared-memory frame read-back in Python | code done (1.4) |
 
 **1.0 Baseline** (before any change, on the test host): RSS and CPU per process, process count, `ffmpeg`/`ffprobe` spawns over 10 min, API p95 latency (for example `/api/review` and `/api/events`). Only 1.5 measures against it; the steps in between get unit tests and a boot check, and the user runs the images as usual. Script: `testing-scripts/footprint_baseline.py` (stdlib only, run in the container: `ssh <host> 'docker exec -i -u 0 frigate python3 - --minutes 10' < testing-scripts/footprint_baseline.py > baseline.json`). Baseline (2026-12-13, 1 camera, image before 1.2, 10 min): 26 processes, 42% CPU total (main Python 10.6%, `frigate-stream session` 18.6%, `frigate-detector` 8.1%, `frigate.embeddings_manager` 3.3%, `frigate.output` 0.9%, review 0.2%, recording 0.1%); spawns 99 `ffprobe` + 50 `ffmpeg` from `frigate.recording_manager`; API p50/p95 `/review` 7.9/9.3 ms, `/events` 7.7/10.1 ms, `/stats` 2.0/2.6 ms, `/config` 2.6/3.3 ms; 49 `Recordings` rows (588.8 s), 6 alert review segments. Anonymous RSS (1 min run; PSS unreadable even as root): 4352 MB total, `frigate-detector` 3074, main Python 418, `frigate.recording_manager` 206, `frigate-stream session` 151, `frigate.review_segment_manager` 110, second `python3 -m frigate` 102, `frigate.output` 93, `frigate.embeddings_manager` 82, Birdseye/JSMpeg `ffmpeg` 24, `frigate-stream serve` 26
 
