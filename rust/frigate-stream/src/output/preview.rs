@@ -5,13 +5,18 @@
 //! `clips/previews/<camera>`, and a `Previews` row is requested for it.
 
 use std::collections::HashMap;
+use std::fs::File;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 
 use serde_json::{Value, json};
 
 use super::video::{EncoderSettings, I420Scaler, Rect, VideoEncoder, blank_i420, decode_webp};
 use crate::config::CameraOutput;
+use crate::hub::lock;
 use crate::ipc::Ipc;
 use crate::mp4::{self, SampleInfo};
 use crate::{debug, error, warning};
@@ -22,6 +27,7 @@ const KEYFRAME_INTERVAL: i32 = 40;
 const HOUR: f64 = 3600.0;
 /// The holdover folder in clips that keeps frames over a restart.
 const HOLDOVER: &str = "preview_restart_cache";
+const CONVERTERS: usize = 2;
 
 /// A time as Python's `str(float)` writes it, which the frame and movie
 /// names carry.
@@ -68,6 +74,63 @@ pub struct Previews {
     clips_dir: PathBuf,
     ipc: Arc<Ipc>,
     recorders: HashMap<String, Recorder>,
+    converters: Converters,
+}
+
+struct Converters {
+    queue: Option<Sender<Movie>>,
+    threads: Vec<JoinHandle<()>>,
+}
+
+impl Converters {
+    fn start() -> Self {
+        let (queue, movies) = channel::<Movie>();
+        let movies = Arc::new(Mutex::new(movies));
+        let threads = (0..CONVERTERS)
+            .filter_map(|i| {
+                let movies = movies.clone();
+                std::thread::Builder::new()
+                    .name(format!("preview:{i}"))
+                    .spawn(move || convert(&movies))
+                    .map_err(|e| error!("Can't start a preview converter: {e}"))
+                    .ok()
+            })
+            .collect();
+
+        Self {
+            queue: Some(queue),
+            threads,
+        }
+    }
+
+    fn send(&self, movie: Movie) {
+        if self.threads.is_empty() {
+            movie.run();
+        } else if let Some(Err(e)) = self.queue.as_ref().map(|q| q.send(movie)) {
+            e.0.run();
+        }
+    }
+}
+
+fn convert(movies: &Mutex<Receiver<Movie>>) {
+    loop {
+        let movie = lock(movies).recv();
+
+        match movie {
+            Ok(movie) => movie.run(),
+            Err(_) => return,
+        }
+    }
+}
+
+impl Drop for Converters {
+    fn drop(&mut self) {
+        self.queue = None;
+
+        for thread in self.threads.drain(..) {
+            let _ = thread.join();
+        }
+    }
 }
 
 struct Recorder {
@@ -92,6 +155,7 @@ impl Previews {
             clips_dir: clips_dir.to_path_buf(),
             ipc,
             recorders: HashMap::new(),
+            converters: Converters::start(),
         }
     }
 
@@ -332,12 +396,7 @@ impl Previews {
             ipc: self.ipc.clone(),
         };
 
-        if let Err(e) = std::thread::Builder::new()
-            .name(format!("preview:{}", recorder.camera))
-            .spawn(move || movie.run())
-        {
-            error!("Can't start the preview movie for {}: {e}", recorder.camera);
-        }
+        self.converters.send(movie);
     }
 
     /// Moves preview frames into the holdover in clips (`to_clips`) or back
@@ -438,15 +497,28 @@ fn frame_time(name: &str, camera: &str) -> Option<f64> {
 }
 
 fn write_atomically(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    write_parts_atomically(path, &[data])
+}
+
+fn write_parts_atomically(path: &Path, parts: &[&[u8]]) -> std::io::Result<()> {
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     let temp = path.with_file_name(format!(".{name}.tmp"));
-    std::fs::write(&temp, data)?;
-    std::fs::rename(&temp, path).inspect_err(|_| {
-        let _ = std::fs::remove_file(&temp);
-    })
+    let written = File::create(&temp).and_then(|mut file| {
+        for part in parts {
+            file.write_all(part)?;
+        }
+
+        Ok(())
+    });
+
+    written
+        .and_then(|()| std::fs::rename(&temp, path))
+        .inspect_err(|_| {
+            let _ = std::fs::remove_file(&temp);
+        })
 }
 
 fn move_file(src: &Path, dst: &Path) -> std::io::Result<()> {
@@ -467,15 +539,24 @@ fn move_file(src: &Path, dst: &Path) -> std::io::Result<()> {
 }
 
 /// Whether a WebP file was written whole: its RIFF size fits the file.
-fn complete_webp(path: &Path) -> Option<Vec<u8>> {
-    let data = std::fs::read(path).ok()?;
+fn complete_webp(path: &Path) -> bool {
+    let mut header = [0u8; 12];
+    let Ok(mut file) = File::open(path) else {
+        return false;
+    };
+    let Ok(len) = file.metadata().map(|m| m.len()) else {
+        return false;
+    };
 
-    if data.len() < 12 || &data[0..4] != b"RIFF" || &data[8..12] != b"WEBP" {
-        return None;
+    if file.read_exact(&mut header).is_err()
+        || &header[0..4] != b"RIFF"
+        || &header[8..12] != b"WEBP"
+    {
+        return false;
     }
 
-    let size = u32::from_le_bytes(data[4..8].try_into().ok()?) as usize;
-    (data.len() >= size + 8).then_some(data)
+    let size = u32::from_le_bytes([header[4], header[5], header[6], header[7]]) as u64;
+    len >= size + 8
 }
 
 struct Movie {
@@ -490,11 +571,12 @@ struct Movie {
 
 impl Movie {
     fn run(self) {
-        let frames: Vec<(f64, Vec<u8>)> = self
+        let frames: Vec<(f64, &Path)> = self
             .times
             .iter()
             .zip(&self.paths)
-            .filter_map(|(t, p)| Some((*t, complete_webp(p)?)))
+            .filter(|(_, p)| complete_webp(p))
+            .map(|(t, p)| (*t, p.as_path()))
             .collect();
         let skipped = self.times.len() - frames.len();
 
@@ -544,16 +626,20 @@ impl Movie {
         }
     }
 
-    fn encode(&self, frames: &[(f64, Vec<u8>)], path: &Path) -> Result<(), String> {
-        let mut pictures = frames
-            .iter()
-            .filter_map(|(t, data)| match decode_webp(data) {
+    fn encode(&self, frames: &[(f64, &Path)], path: &Path) -> Result<(), String> {
+        let mut pictures = frames.iter().filter_map(|(t, p)| {
+            let picture = std::fs::read(p)
+                .map_err(|e| e.to_string())
+                .and_then(|data| decode_webp(&data));
+
+            match picture {
                 Ok(picture) => Some((*t, picture)),
                 Err(e) => {
                     debug!("Skipping an unreadable preview frame: {e}");
                     None
                 }
-            });
+            }
+        });
         let (first_time, (w, h, first)) = pictures.next().ok_or("no readable frames")?;
         let mut encoder = VideoEncoder::open(&EncoderSettings {
             name: c"libx264",
@@ -595,8 +681,8 @@ impl Movie {
             let pts = (((time - first_time) * 1000.0).round() as i64).max(last_pts + 1);
             last_pts = pts;
 
-            let input = if (pw, ph) == (w, h) {
-                picture
+            let input: &[u8] = if (pw, ph) == (w, h) {
+                &picture
             } else {
                 scaled.resize(w * h * 3 / 2, 0);
                 let to = Rect {
@@ -606,10 +692,10 @@ impl Movie {
                     height: h,
                 };
                 scaler.scale(&picture, pw, ph, &mut scaled, w, &to)?;
-                scaled.clone()
+                &scaled
             };
 
-            take(encoder.encode(&input, pts)?, &mut media);
+            take(encoder.encode(input, pts)?, &mut media);
         }
 
         take(encoder.flush()?, &mut media);
@@ -619,7 +705,7 @@ impl Movie {
 }
 
 /// A faststart MP4 of one video track whose samples are in `media`.
-pub fn write_faststart_mp4(
+fn write_faststart_mp4(
     path: &Path,
     track: &crate::media::Track,
     entry: &[u8],
@@ -648,19 +734,16 @@ pub fn write_faststart_mp4(
         shift = moov.len() as u64;
     };
 
-    let mut out = Vec::with_capacity(ftyp.len() + moov.len() + 16 + media.len());
-    out.extend_from_slice(ftyp);
-    out.extend_from_slice(&moov);
-    out.extend_from_slice(&1u32.to_be_bytes());
-    out.extend_from_slice(b"mdat");
-    out.extend_from_slice(&(media.len() as u64 + 16).to_be_bytes());
-    out.extend_from_slice(media);
+    let mut mdat = [0u8; 16];
+    mdat[..4].copy_from_slice(&1u32.to_be_bytes());
+    mdat[4..8].copy_from_slice(b"mdat");
+    mdat[8..].copy_from_slice(&(media.len() as u64 + 16).to_be_bytes());
 
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
 
-    write_atomically(path, &out).map_err(|e| e.to_string())
+    write_parts_atomically(path, &[ftyp, &moov, &mdat, media]).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

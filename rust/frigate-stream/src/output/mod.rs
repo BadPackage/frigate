@@ -238,6 +238,11 @@ impl Worker {
             self.restream = None;
         } else if self.birdseye.as_ref().is_none_or(|b| b.config != *birdseye) {
             let mut manager = Birdseye::new(birdseye, load_logo(birdseye));
+
+            if let Some(old) = self.birdseye.take() {
+                manager.review_severity = old.review_severity;
+            }
+
             manager.set_cameras(&config.cameras);
             self.birdseye = Some(manager);
             self.restream = None;
