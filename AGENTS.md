@@ -6,8 +6,9 @@ This document provides coding guidelines and best practices for contributing to 
 
 Frigate NVR is a realtime object detection system for IP cameras that uses:
 
-- **Backend**: Python 3.14 with FastAPI, OpenCV, TensorFlow/ONNX
+- **Backend**: Python 3.14 with FastAPI, OpenCV, ONNX
 - **Frontend**: React with TypeScript, Vite, TailwindCSS
+- **Native services**: Rust workspace in `rust/` (`frigate-stream`, `frigate-detector`, `frigate-whisper`)
 - **Architecture**: Multiprocessing design with ZMQ and MQTT communication
 - **Focus**: Minimal resource usage with maximum performance
 
@@ -130,7 +131,6 @@ When reviewing code, do NOT comment on:
 - **Comment Style**:
   - Explain the "why" not just the "what"
   - Keep lines under 88 characters when possible
-  - Use clear, descriptive comments
 
 ### File Organization
 
@@ -144,7 +144,7 @@ When reviewing code, do NOT comment on:
 
 ### Internationalization (i18n)
 
-- **CRITICAL**: Never write user-facing strings directly in components
+- **User-facing strings**: Never write them directly in components; all UI text goes through react-i18next so it can be translated
 - **Always use react-i18next**: Import and use the `t()` function
 
   ```tsx
@@ -209,9 +209,7 @@ Key rules enforced:
 
 ### Test Best Practices
 
-- Always have a way to test your work and confirm your changes
 - Write tests for bug fixes to prevent regressions
-- Test edge cases and error conditions
 - Mock external dependencies (cameras, APIs, hardware)
 - Use fixtures for test data
 
@@ -239,7 +237,7 @@ ruff check frigate/
 python3 -u -m mypy --config-file frigate/mypy.ini frigate
 
 # Regenerate the OpenAPI spec after adding, changing, or removing an API
-# endpoint or its auth dependency — outputs docs/static/frigate-api.yaml,
+# endpoint or its auth dependency. Outputs docs/static/frigate-api.yaml,
 # annotated with each endpoint's auth requirement (admin / any / camera /
 # public). NEVER edit that file by hand. CI runs the --check variant and fails
 # if it is out of date. (from repo root)
@@ -285,7 +283,7 @@ npx playwright test --config e2e/playwright.config.ts --project=desktop
 # E2E: regenerate mock data after backend model changes (from repo root)
 PYTHONPATH=. python3 web/e2e/fixtures/mock-data/generate-mock-data.py
 
-# Regenerate config translations from Pydantic models — outputs to
+# Regenerate config translations from Pydantic models. Outputs to
 # web/public/locales/en/config/{global,cameras}.json. NEVER edit those
 # JSON files by hand; change the Pydantic field title/description and
 # re-run this script. (from repo root)
@@ -321,7 +319,7 @@ from frigate.api.defs.tags import Tags
 router = APIRouter(tags=[Tags.Events])
 
 @router.get("/events")
-async def get_events(request: Request, limit: int = 100):
+def get_events(request: Request, limit: int = 100):
     """Retrieve events from the database."""
     # Implementation
 ```
@@ -356,7 +354,7 @@ events = (
 
 ```python
 # Blocking operations in async functions
-data = requests.get(url)  # ❌ Use async HTTP client
+data = requests.get(url)  # ❌ Make the handler a plain def instead
 time.sleep(5)  # ❌ Use asyncio.sleep()
 
 # Hardcoded strings in React components
@@ -381,13 +379,11 @@ except ValueError as e:
 ### ✅ Use These Instead
 
 ```python
-# Async operations
-import aiohttp
-async with aiohttp.ClientSession() as session:
-    async with session.get(url) as response:
-        data = await response.json()
+# Blocking work goes in a plain def handler (FastAPI runs it in its threadpool)
+def get_data(url: str):
+    return requests.get(url)  # ✅ Fine outside the event loop
 
-await asyncio.sleep(5)  # ✅ Non-blocking
+await asyncio.sleep(5)  # ✅ Non-blocking (inside async def)
 
 # Translatable strings in React
 const { t } = useTranslation();
@@ -434,6 +430,7 @@ Outbound WebSocket broadcasts go through a per-recipient classifier in `frigate/
 - Docker files: `docker/`
 - Documentation: `docs/`
 - Database migrations: `migrations/`
+- Rust services: `rust/`
 
 ### Code Style Conformance
 

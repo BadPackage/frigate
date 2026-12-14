@@ -1,0 +1,248 @@
+{
+  "started": 1797201452.6592839,
+  "minutes": 1.0,
+  "process_count": 26,
+  "total_anon_mb": 4351.5,
+  "total_cpu_pct": 40.2,
+  "processes": [
+    {
+      "pid": 613,
+      "name": "/usr/local/bin/frigate-detector",
+      "rss_mb": 3936.0,
+      "anon_mb": 3073.7,
+      "pss_mb": null,
+      "cpu_pct": 10.47
+    },
+    {
+      "pid": 252,
+      "name": "python3 -u -m frigate",
+      "rss_mb": 825.5,
+      "anon_mb": 418.0,
+      "pss_mb": null,
+      "cpu_pct": 6.58
+    },
+    {
+      "pid": 587,
+      "name": "frigate.recording_manager",
+      "rss_mb": 221.3,
+      "anon_mb": 205.5,
+      "pss_mb": null,
+      "cpu_pct": 0.0
+    },
+    {
+      "pid": 602,
+      "name": "/usr/local/bin/frigate-stream session",
+      "rss_mb": 775.9,
+      "anon_mb": 150.7,
+      "pss_mb": null,
+      "cpu_pct": 18.77
+    },
+    {
+      "pid": 598,
+      "name": "frigate.review_segment_manager",
+      "rss_mb": 219.2,
+      "anon_mb": 110.3,
+      "pss_mb": null,
+      "cpu_pct": 0.17
+    },
+    {
+      "pid": 368,
+      "name": "python3 -u -m frigate",
+      "rss_mb": 110.4,
+      "anon_mb": 102.4,
+      "pss_mb": null,
+      "cpu_pct": 0.12
+    },
+    {
+      "pid": 685,
+      "name": "frigate.output",
+      "rss_mb": 463.7,
+      "anon_mb": 93.0,
+      "pss_mb": null,
+      "cpu_pct": 0.67
+    },
+    {
+      "pid": 615,
+      "name": "frigate.embeddings_manager",
+      "rss_mb": 112.1,
+      "anon_mb": 81.5,
+      "pss_mb": null,
+      "cpu_pct": 3.22
+    },
+    {
+      "pid": 540,
+      "name": "/usr/local/python/current/bin/python3 -Wignore:::numpy.core.getlimits -c import sys; from multiproce",
+      "rss_mb": 86.1,
+      "anon_mb": 59.2,
+      "pss_mb": null,
+      "cpu_pct": 0.0
+    },
+    {
+      "pid": 155,
+      "name": "/usr/local/bin/frigate-stream serve /tmp/frigate-stream/control.sock",
+      "rss_mb": 45.6,
+      "anon_mb": 26.1,
+      "pss_mb": null,
+      "cpu_pct": 0.18
+    },
+    {
+      "pid": 882,
+      "name": "/usr/lib/ffmpeg/9.1/bin/ffmpeg -threads 1 -f rawvideo -pix_fmt yuv420p -video_size 1280x720 -i pipe:",
+      "rss_mb": 49.3,
+      "anon_mb": 24.1,
+      "pss_mb": null,
+      "cpu_pct": 0.03
+    },
+    {
+      "pid": 375,
+      "name": "/usr/local/python/current/bin/python3 -Wignore:::numpy.core.getlimits -c from multiprocessing.resour",
+      "rss_mb": 15.3,
+      "anon_mb": 7.0,
+      "pss_mb": null,
+      "cpu_pct": 0.0
+    },
+    {
+      "pid": 1,
+      "name": "/package/admin/s6/command/s6-svscan -d4 -- /run/service",
+      "rss_mb": 0.1,
+      "anon_mb": 0.0,
+      "pss_mb": 0.1,
+      "cpu_pct": 0.0
+    },
+    {
+      "pid": 18,
+      "name": "s6-supervise s6-linux-init-shutdownd",
+      "rss_mb": 0.1,
+      "anon_mb": 0.0,
+      "pss_mb": 0.0,
+      "cpu_pct": 0.0
+    },
+    {
+      "pid": 20,
+      "name": "/package/admin/s6-linux-init/command/s6-linux-init-shutdownd -d3 -c /run/s6/basedir -g 3000 -C -B",
+      "rss_mb": 0.1,
+      "anon_mb": 0.0,
+      "pss_mb": 0.1,
+      "cpu_pct": 0.0
+    },
+    {
+      "pid": 28,
+      "name": "s6-supervise s6rc-oneshot-runner",
+      "rss_mb": 0.1,
+      "anon_mb": 0.0,
+      "pss_mb": 0.0,
+      "cpu_pct": 0.0
+    },
+    {
+      "pid": 29,
+      "name": "s6-supervise s6rc-fdholder",
+      "rss_mb": 0.1,
+      "anon_mb": 0.0,
+      "pss_mb": 0.0,
+      "cpu_pct": 0.0
+    },
+    {
+      "pid": 30,
+      "name": "s6-supervise frigate",
+      "rss_mb": 0.1,
+      "anon_mb": 0.0,
+      "pss_mb": 0.0,
+      "cpu_pct": 0.0
+    },
+    {
+      "pid": 32,
+      "name": "s6-supervise http",
+      "rss_mb": 0.1,
+      "anon_mb": 0.0,
+      "pss_mb": 0.0,
+      "cpu_pct": 0.0
+    },
+    {
+      "pid": 33,
+      "name": "s6-supervise http-log",
+      "rss_mb": 0.1,
+      "anon_mb": 0.0,
+      "pss_mb": 0.0,
+      "cpu_pct": 0.0
+    },
+    {
+      "pid": 31,
+      "name": "s6-supervise frigate-log",
+      "rss_mb": 0.1,
+      "anon_mb": 0.0,
+      "pss_mb": 0.0,
+      "cpu_pct": 0.0
+    },
+    {
+      "pid": 44,
+      "name": "/package/admin/s6-2.13.2.0/command/s6-fdholderd -1 -n 256 -i data/rules",
+      "rss_mb": 0.2,
+      "anon_mb": 0.0,
+      "pss_mb": 0.2,
+      "cpu_pct": 0.0
+    },
+    {
+      "pid": 45,
+      "name": "/package/admin/s6/command/s6-ipcserverd -1 -- /package/admin/s6/command/s6-ipcserver-access -v0 -E -",
+      "rss_mb": 0.1,
+      "anon_mb": 0.0,
+      "pss_mb": 0.1,
+      "cpu_pct": 0.0
+    },
+    {
+      "pid": 90,
+      "name": "s6-log -b -- T 1 n0 s10000000 T /dev/shm/logs/http",
+      "rss_mb": 0.1,
+      "anon_mb": 0.0,
+      "pss_mb": null,
+      "cpu_pct": 0.0
+    },
+    {
+      "pid": 91,
+      "name": "s6-log -b -- T 1 n0 s10000000 T /dev/shm/logs/frigate",
+      "rss_mb": 0.2,
+      "anon_mb": 0.0,
+      "pss_mb": null,
+      "cpu_pct": 0.0
+    },
+    {
+      "pid": 221,
+      "name": "s6-notifyonchec",
+      "rss_mb": 0.0,
+      "anon_mb": 0.0,
+      "pss_mb": null,
+      "cpu_pct": 0.0
+    }
+  ],
+  "spawns": {},
+  "api": {
+    "/review?limit=100": {
+      "samples": 12,
+      "p50_ms": 7.6,
+      "p95_ms": 8.3
+    },
+    "/events?limit=100": {
+      "samples": 12,
+      "p50_ms": 7.9,
+      "p95_ms": 8.1
+    },
+    "/stats": {
+      "samples": 12,
+      "p50_ms": 2.1,
+      "p95_ms": 2.3
+    },
+    "/config": {
+      "samples": 12,
+      "p50_ms": 2.7,
+      "p95_ms": 2.8
+    }
+  },
+  "db": {
+    "recordings": {
+      "rows": 0,
+      "seconds": 0,
+      "cameras": 0
+    },
+    "review_segments": {}
+  }
+}
