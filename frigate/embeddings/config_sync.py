@@ -22,7 +22,6 @@ from frigate.const import (
     CLIPS_DIR,
     CONFIG_DIR,
     MODEL_CACHE_DIR,
-    SHM_DIR,
 )
 
 if TYPE_CHECKING:
@@ -30,6 +29,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+SHM_DIR = "/dev/shm"
 SYNC_INTERVAL_S = 1.0
 
 
