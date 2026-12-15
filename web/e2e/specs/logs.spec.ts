@@ -20,8 +20,8 @@ test.describe("Logs — service tabs @medium", () => {
     await frigateApp.page.route(/\/api\/logs\/frigate(\?|$)/, (route) =>
       route.fulfill({
         json: logsJsonBody([
-          "[2026-04-06 10:00:00] INFO: Frigate started",
-          "[2026-04-06 10:00:01] INFO: Cameras loaded",
+          "2026-04-06T10:00:00.000000+00:00  INFO frigate.app: Frigate started",
+          "2026-04-06T10:00:01.000000+00:00  INFO frigate.app: Cameras loaded",
         ]),
       }),
     );
@@ -76,8 +76,8 @@ test.describe("Logs — actions @medium", () => {
     await frigateApp.page.route(/\/api\/logs\/frigate(\?|$)/, (route) =>
       route.fulfill({
         json: logsJsonBody([
-          "[2026-04-06 10:00:00] INFO: Frigate started",
-          "[2026-04-06 10:00:01] INFO: Cameras loaded",
+          "2026-04-06T10:00:00.000000+00:00  INFO frigate.app: Frigate started",
+          "2026-04-06T10:00:01.000000+00:00  INFO frigate.app: Cameras loaded",
         ]),
       }),
     );
@@ -145,7 +145,9 @@ test.describe("Logs — streaming @medium", () => {
         return route.fallback();
       }
       return route.fulfill({
-        json: logsJsonBody(["[2026-04-06 10:00:00] INFO: initial batch line"]),
+        json: logsJsonBody([
+          "2026-04-06T10:00:00.000000+00:00  INFO frigate.app: initial batch line",
+        ]),
       });
     });
 
@@ -171,13 +173,13 @@ test.describe("Logs — streaming @medium", () => {
               await new Promise((r) => setTimeout(r, 30));
               controller.enqueue(
                 encoder.encode(
-                  "[2026-04-06 10:00:02] INFO: streamed line one\n",
+                  "2026-04-06T10:00:02.000000+00:00  INFO frigate.app: streamed line one\n",
                 ),
               );
               await new Promise((r) => setTimeout(r, 30));
               controller.enqueue(
                 encoder.encode(
-                  "[2026-04-06 10:00:03] INFO: streamed line two\n",
+                  "2026-04-06T10:00:03.000000+00:00  INFO frigate.app: streamed line two\n",
                 ),
               );
               controller.close();

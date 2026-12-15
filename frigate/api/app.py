@@ -53,6 +53,7 @@ from frigate.jobs.media_sync import (
     get_media_sync_job_by_id,
     start_media_sync_job,
 )
+from frigate.log import strip_ansi
 from frigate.models import Event, Timeline
 from frigate.stats.prometheus import get_metrics, update_metrics
 from frigate.types import JobStatusTypesEnum
@@ -96,8 +97,7 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=[Tags.app])
 
-# frigate's log names the logger right after the timestamp, padded with spaces
-STREAM_SERVER_LOG_MARKER = "] frigate.stream "
+STREAM_SERVER_LOG_MARKER = " frigate.stream: "
 
 # Short timeout for the /genai/probe path. The probe is interactive — fail
 # fast on hung providers rather than holding an API worker thread.
@@ -1355,6 +1355,8 @@ async def logs(
     """
 
     def service_lines(contents: str) -> str:
+        contents = strip_ansi(contents)
+
         if service not in ("stream", "go2rtc"):
             return contents
 
