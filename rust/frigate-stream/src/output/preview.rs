@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
@@ -28,6 +29,9 @@ const HOUR: f64 = 3600.0;
 /// The holdover folder in clips that keeps frames over a restart.
 const HOLDOVER: &str = "preview_restart_cache";
 const CONVERTERS: usize = 2;
+/// How long shutdown keeps starting queued preview movies before leaving the
+/// rest so holdover finishes within Docker/Podman's default stop grace period.
+const SHUTDOWN_DRAIN_BUDGET: Duration = Duration::from_secs(4);
 
 /// A time as Python's `str(float)` writes it, which the frame and movie
 /// names carry.
@@ -79,6 +83,7 @@ pub struct Previews {
 
 struct Converters {
     queue: Option<Sender<Movie>>,
+    deadline: Arc<Mutex<Option<Instant>>>,
     threads: Vec<JoinHandle<()>>,
 }
 
@@ -86,12 +91,14 @@ impl Converters {
     fn start() -> Self {
         let (queue, movies) = channel::<Movie>();
         let movies = Arc::new(Mutex::new(movies));
+        let deadline = Arc::new(Mutex::new(None));
         let threads = (0..CONVERTERS)
             .filter_map(|i| {
                 let movies = movies.clone();
+                let deadline = deadline.clone();
                 std::thread::Builder::new()
                     .name(format!("preview:{i}"))
-                    .spawn(move || convert(&movies))
+                    .spawn(move || convert(&movies, &deadline))
                     .map_err(|e| error!("Can't start a preview converter: {e}"))
                     .ok()
             })
@@ -99,6 +106,7 @@ impl Converters {
 
         Self {
             queue: Some(queue),
+            deadline,
             threads,
         }
     }
@@ -112,12 +120,25 @@ impl Converters {
     }
 }
 
-fn convert(movies: &Mutex<Receiver<Movie>>) {
+fn convert(movies: &Mutex<Receiver<Movie>>, deadline: &Mutex<Option<Instant>>) {
     loop {
+        if lock(deadline).is_some_and(|limit| Instant::now() >= limit) {
+            return;
+        }
+
         let movie = lock(movies).recv();
 
         match movie {
-            Ok(movie) => movie.run(),
+            Ok(movie) => {
+                if lock(deadline).is_some_and(|limit| Instant::now() >= limit) {
+                    warning!(
+                        "Skipping queued preview movie for {} during shutdown",
+                        movie.camera
+                    );
+                    return;
+                }
+                movie.run();
+            }
             Err(_) => return,
         }
     }
@@ -125,6 +146,7 @@ fn convert(movies: &Mutex<Receiver<Movie>>) {
 
 impl Drop for Converters {
     fn drop(&mut self) {
+        *lock(&self.deadline) = Some(Instant::now() + SHUTDOWN_DRAIN_BUDGET);
         self.queue = None;
 
         for thread in self.threads.drain(..) {
@@ -202,35 +224,37 @@ impl Previews {
         self.recorders.insert(camera.to_string(), recorder);
     }
 
-    /// Takes up this hour's frames from before a restart and drops older
-    /// ones.
+    /// Requeue unfinished hours before resuming the current recording.
     fn resume(&self, recorder: &mut Recorder, now: f64) {
         let hour_start = next_hour(now) - HOUR;
         let Ok(entries) = std::fs::read_dir(&self.frames_dir) else {
             return;
         };
-        let mut times: Vec<(f64, PathBuf)> = entries
+        let mut times: Vec<f64> = entries
             .flatten()
-            .filter_map(|entry| {
-                let name = entry.file_name().to_string_lossy().into_owned();
-                let time = frame_time(&name, &recorder.camera)?;
-                Some((time, entry.path()))
-            })
+            .filter_map(|entry| frame_time(&entry.file_name().to_string_lossy(), &recorder.camera))
+            .filter(|time| time.is_finite())
             .collect();
-        times.sort_by(|a, b| a.0.total_cmp(&b.0));
+        times.sort_by(f64::total_cmp);
 
-        for (time, path) in times {
-            if time < hour_start {
-                let _ = std::fs::remove_file(path);
-                continue;
+        let split = times.partition_point(|&time| time < hour_start);
+        let (past, current) = times.split_at(split);
+        for hour in past.chunk_by(|a, b| next_hour(*a) == next_hour(*b)) {
+            let mut frames = hour.to_vec();
+            // Only share a boundary frame with the live recorder. Other queued
+            // movies can finish first and delete their own starting frames.
+            if next_hour(hour[0]) == hour_start
+                && let Some(&first) = current.first()
+            {
+                frames.push(first);
             }
+            self.make_movie(recorder, frames);
+        }
 
-            if recorder.start_time == 0.0 {
-                recorder.start_time = time;
-            }
-
-            recorder.last_output_time = time;
-            recorder.output_frames.push(time);
+        if let Some(&first) = current.first() {
+            recorder.start_time = first;
+            recorder.last_output_time = current[current.len() - 1];
+            recorder.output_frames.extend_from_slice(current);
         }
     }
 
@@ -620,8 +644,16 @@ impl Movie {
             }
         }
 
-        // the last frame starts the next hour's movie
-        for path in self.paths.iter().take(self.paths.len().saturating_sub(1)) {
+        // A recovered hour may have no shared frame at the next boundary.
+        let shared = self
+            .times
+            .last()
+            .is_some_and(|&last| last >= next_hour(self.times[0]));
+        for path in self
+            .paths
+            .iter()
+            .take(self.paths.len() - usize::from(shared))
+        {
             let _ = std::fs::remove_file(path);
         }
     }
@@ -792,18 +824,54 @@ mod tests {
         }
     }
 
+    fn test_ipc(root: &Path) -> Arc<Ipc> {
+        let ipc_dir = root.join("ipc");
+        std::fs::create_dir_all(&ipc_dir).unwrap();
+        Arc::new(Ipc::start(&crate::config::IpcConfig {
+            requests: format!("ipc://{}/req", ipc_dir.display()),
+            detections: format!("ipc://{}/pub", ipc_dir.display()),
+            subscriptions: format!("ipc://{}/sub", ipc_dir.display()),
+        }))
+    }
+
+    #[test]
+    fn restart_recovers_each_pending_hour_and_keeps_current_frames() {
+        let root = std::env::temp_dir().join(format!("preview-resume-{}", std::process::id()));
+        let (cache, clips) = (root.join("cache"), root.join("clips"));
+        let ipc = test_ipc(&root);
+        let mut previews = Previews::new(&cache, &clips, ipc.clone());
+        previews.set("front", Some(&camera()), 10.0);
+        let frame = Arc::new(blank_i420(64, 36, 120));
+        previews.write_data("front", &[], true, 10.0, &mut || Some(frame.clone()));
+        let original = previews.frame_path("front", 10.0);
+        for time in [20.0, 3610.0, 7199.0, 7200.5, 7202.0] {
+            std::fs::copy(&original, previews.frame_path("front", time)).unwrap();
+        }
+        drop(previews);
+        Previews::move_frames(&cache, &clips, true);
+        Previews::move_frames(&cache, &clips, false);
+
+        let mut previews = Previews::new(&cache, &clips, ipc);
+        previews.set("front", Some(&camera()), 7203.0);
+        assert_eq!(previews.recorders["front"].output_frames, [7200.5, 7202.0]);
+        let boundary = previews.frame_path("front", 7200.5);
+        drop(previews);
+
+        for (name, count) in [("10.0-20.0.mp4", 2), ("3610.0-7200.5.mp4", 3)] {
+            let path = clips.join("previews/front").join(name);
+            let movie = crate::vod::movie::Movie::open(&path).unwrap();
+            assert_eq!(movie.video.unwrap().samples.len(), count);
+        }
+        assert!(boundary.exists());
+        assert_eq!(std::fs::read_dir(cache.join(FOLDER)).unwrap().count(), 2);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
     #[test]
     fn frames_are_written_at_the_preview_rate_and_an_hour_becomes_a_movie() {
         let root = std::env::temp_dir().join(format!("preview-test-{}", std::process::id()));
         let (cache, clips) = (root.join("cache"), root.join("clips"));
-        let ipc_dir = root.join("ipc");
-        std::fs::create_dir_all(&ipc_dir).unwrap();
-        let ipc = Arc::new(Ipc::start(&crate::config::IpcConfig {
-            requests: format!("ipc://{}/req", ipc_dir.display()),
-            detections: format!("ipc://{}/pub", ipc_dir.display()),
-            subscriptions: format!("ipc://{}/sub", ipc_dir.display()),
-        }));
-        let mut previews = Previews::new(&cache, &clips, ipc);
+        let mut previews = Previews::new(&cache, &clips, test_ipc(&root));
         let hour = 1_700_000_000.0 - 1_700_000_000.0 % HOUR;
         previews.set("front", Some(&camera()), hour + 10.0);
         let frame = Arc::new(blank_i420(64, 36, 120));
