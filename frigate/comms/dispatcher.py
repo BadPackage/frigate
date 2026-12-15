@@ -116,6 +116,7 @@ class Dispatcher:
             "profile": self._on_profile_command,
         }
         self.profile_manager: ProfileManager | None = None
+        self.genai_handler: Any = None
 
         self.web_push_client = next(
             (comm for comm in communicators if isinstance(comm, WebPushClient)), None
@@ -404,6 +405,24 @@ class Dispatcher:
         def handle_notification_test() -> None:
             self.publish("notification_test", "Test notification")
 
+        def handle_genai_embed() -> Any:
+            if self.genai_handler is None or not isinstance(payload, dict):
+                return []
+            try:
+                return self.genai_handler.handle_genai_embed(payload)
+            except Exception:
+                logger.exception("Failed handling genai_embed request")
+                return []
+
+        def handle_genai_transcribe() -> Any:
+            if self.genai_handler is None or not isinstance(payload, dict):
+                return None
+            try:
+                return self.genai_handler.handle_genai_transcribe(payload)
+            except Exception:
+                logger.exception("Failed handling genai_transcribe request")
+                return None
+
         # Dictionary mapping topic to handlers
         topic_handlers: dict[str, Callable[[], Any]] = {
             INSERT_MANY_RECORDINGS: handle_insert_many_recordings,
@@ -422,6 +441,8 @@ class Dispatcher:
             UPDATE_BIRDSEYE_LAYOUT: handle_update_birdseye_layout,
             UPDATE_AUDIO_TRANSCRIPTION_STATE: handle_update_audio_transcription_state,
             NOTIFICATION_TEST: handle_notification_test,
+            "genai_embed": handle_genai_embed,
+            "genai_transcribe": handle_genai_transcribe,
             "restart": handle_restart,
             "embeddingsReindexProgress": handle_embeddings_reindex_progress,
             "modelState": handle_model_state,

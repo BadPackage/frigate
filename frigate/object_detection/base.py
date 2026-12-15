@@ -184,6 +184,8 @@ class InferenceServer:
         detector_configs: dict[str, DetectorConfig] | None = None,
         stats_paths: dict[str, str] | None = None,
         camera_stats_path: str | None = None,
+        embeddings_stats_path: str | None = None,
+        embeddings_config: dict[str, Any] | None = None,
         enrichment_socket: str | None = None,
         output_endpoint: str = TRACKED_OBJECTS_ENDPOINT,
         shm_dir: str = SHM_DIR,
@@ -194,6 +196,10 @@ class InferenceServer:
         self.camera_stats_path = camera_stats_path or os.path.join(
             shm_dir, "frigate_detector_cameras.json"
         )
+        self.embeddings_stats_path = embeddings_stats_path or os.path.join(
+            shm_dir, "frigate_detector_embeddings.json"
+        )
+        self.embeddings_config = embeddings_config
         self.enrichment_socket = enrichment_socket or enrichment_socket_path()
         self.output_endpoint = output_endpoint
         self.shm_dir = shm_dir
@@ -296,7 +302,7 @@ class InferenceServer:
         )
 
     def _server_config(self) -> dict[str, Any]:
-        return {
+        cfg: dict[str, Any] = {
             "runners": [
                 {
                     "name": runner.name,
@@ -319,6 +325,23 @@ class InferenceServer:
             "tensorrt_fp16": os.environ.get("USE_FP16", "False").lower() == "true",
             "migraphx_library": migraphx_library(),
         }
+        if self.embeddings_config is not None:
+            cfg["embeddings"] = self.embeddings_config
+        return cfg
+
+    def send_embeddings_update(self, update: dict[str, Any]) -> None:
+        """Forward a live embeddings/enrichment config update to frigate-detector."""
+        with self._stdin_lock:
+            self._send({"command": "embeddings_update", **update})
+
+    def embeddings_stats(self) -> dict[str, Any]:
+        """Read the latest embeddings & enrichment metrics snapshot from /dev/shm."""
+        try:
+            with open(self.embeddings_stats_path, encoding="utf-8") as f:
+                data = json.load(f)
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
 
     def _reset_detection_starts(self) -> None:
         for stats in self._runner_stats.values():
@@ -594,6 +617,7 @@ class InferenceServer:
         for path in (
             *self._runner_stats_paths.values(),
             self.camera_stats_path,
+            self.embeddings_stats_path,
             self.enrichment_socket,
         ):
             try:

@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use serde::Deserialize;
 
 use crate::decode::ModelType;
+use crate::maintainer::config::EmbeddingsMaintainerConfig;
 
 /// Layout the model wants its input in. Frames always arrive as NHWC.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
@@ -91,7 +92,7 @@ pub struct Config {
     pub migraphx_library: Option<PathBuf>,
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ServerConfig {
     /// May be empty when only the enrichment RPC socket is used.
@@ -106,6 +107,8 @@ pub struct ServerConfig {
     pub camera_stats_path: Option<PathBuf>,
     #[serde(default)]
     pub enrichment_socket: Option<PathBuf>,
+    #[serde(default)]
+    pub embeddings: Option<EmbeddingsMaintainerConfig>,
     #[serde(default)]
     pub tensorrt_fp16: bool,
     #[serde(default)]
@@ -182,6 +185,7 @@ impl Config {
             cache_dir: self.cache_dir,
             camera_stats_path: self.camera_stats_path,
             enrichment_socket: None,
+            embeddings: None,
             tensorrt_fp16: self.tensorrt_fp16,
             migraphx_library: self.migraphx_library,
         }

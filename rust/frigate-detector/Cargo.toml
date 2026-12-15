@@ -7,6 +7,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
+base64 = "0.23"
 frigate-whisper = { path = "../frigate-whisper" }
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
 libc = "0.2"
@@ -15,7 +16,10 @@ memmap2 = "0.9"
 # OpenVINO or ROCm build), found through ORT_DYLIB_PATH. api-24 is the oldest
 # ONNX Runtime the images carry (onnxruntime-openvino 1.24).
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-24", "cuda", "tensorrt", "openvino"] }
+regex = "1"
+rusqlite = { version = "0.43", features = ["bundled", "load_extension"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 tokenizers = { version = "0.23.2", default-features = false, features = ["fancy-regex"] }
+ureq = "3"
 zmq = "0.10"
