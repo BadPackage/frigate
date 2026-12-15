@@ -342,7 +342,10 @@ class StatsEmitter(threading.Thread):
         # add any additional notice types here
 
     def run(self) -> None:
-        time.sleep(10)
+        if self.stop_event.wait(10):
+            self.hardware_stats.stop()
+            logger.info("Exiting stats emitter...")
+            return
         self._check_update_notice()
         last_version_check = time.time()
         for counter in itertools.cycle(

@@ -9,8 +9,10 @@ use std::fs::File;
 use std::io::{BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
+
+use tokio::sync::watch;
 
 use crate::config::{RecordAudio, RecordOutput};
 use crate::convert::AudioConversion;
@@ -350,7 +352,7 @@ pub struct Recorder {
 }
 
 impl Recorder {
-    pub fn run(&self, stream: Arc<Stream>, stats: &RecordStats, stop: &AtomicBool) {
+    pub fn run(&self, stream: Arc<Stream>, stats: &RecordStats, stop: &mut watch::Receiver<bool>) {
         let label = format!("record {}{}", self.camera, self.tag);
         self.remove_stale_parts();
         let mut sub = stream.subscribe(&label);
@@ -361,8 +363,8 @@ impl Recorder {
         let mut timescale = 0;
         let mut last_video = Instant::now();
 
-        while !stop.load(Ordering::Relaxed) {
-            let frame = sub.recv_blocking(Duration::from_secs(1));
+        while !*stop.borrow() {
+            let frame = sub.recv_blocking(Duration::from_secs(1), stop);
 
             // finish the footage from before an outage now: a part left open
             // can't be recovered if the server dies

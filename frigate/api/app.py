@@ -1341,6 +1341,7 @@ def nvinfo():
     dependencies=[Depends(require_role(["admin"]))],
 )
 async def logs(
+    request: Request,
     service: str = Path(
         json_schema_extra={"enum": ["frigate", "http", "stream", "go2rtc"]}
     ),
@@ -1385,7 +1386,7 @@ async def logs(
         try:
             async with aiofiles.open(file_path) as file:
                 await file.seek(0, 2)
-                while True:
+                while not await request.is_disconnected():
                     line = await file.readline()
                     if line:
                         buffer += service_lines(line)

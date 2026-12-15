@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::json;
+use tokio::sync::watch;
 
 use crate::av::AudioDecoder;
 use crate::classify::{self, CHUNK_SAMPLES};
@@ -94,7 +95,7 @@ pub struct AudioOutput {
 }
 
 impl AudioOutput {
-    pub fn run(&self, stream: Arc<Stream>, stats: &CameraStats, stop: &AtomicBool) {
+    pub fn run(&self, stream: Arc<Stream>, stats: &CameraStats, stop: &mut watch::Receiver<bool>) {
         let mut sub: Option<Subscription> = None;
         let mut decoder: Option<(AudioDecoder, u64)> = None;
         let mut samples: Vec<i16> = Vec::new();
@@ -102,7 +103,7 @@ impl AudioOutput {
         // dropped when the camera stops, which ends its transcription
         let mut feeder = Feeder::new(&self.camera, self.detector.transcription.clone());
 
-        while !stop.load(Ordering::Relaxed) {
+        while !*stop.borrow() {
             let settings = lock(&self.settings).clone().filter(|s| s.enabled);
 
             // transcription follows audio detection, as it did in Python
@@ -125,7 +126,7 @@ impl AudioOutput {
             if detection.is_none() {
                 sub = None;
                 decoder = None;
-                std::thread::sleep(Duration::from_millis(250));
+                stream.wait_stop(stop, Duration::from_millis(250));
                 continue;
             }
 
@@ -136,7 +137,7 @@ impl AudioOutput {
             let sub =
                 sub.get_or_insert_with(|| stream.subscribe(&format!("audio {}", self.camera)));
 
-            let frame = match sub.recv_blocking(Duration::from_millis(250)) {
+            let frame = match sub.recv_blocking(Duration::from_millis(250), stop) {
                 None => continue,
                 Some(Ok(frame)) => frame,
                 Some(Err(RecvError::Lagged(_))) => continue,

@@ -328,7 +328,7 @@ class RecordingMaintainer(threading.Thread):
 
         return filename_start
 
-    async def move_files(self) -> None:
+    async def move_files(self, flushing: bool = False) -> None:
         self.probe_semaphore = asyncio.Semaphore(MAX_CONCURRENT_SEGMENT_PROBES)
 
         cache_files = [
@@ -539,7 +539,12 @@ class RecordingMaintainer(threading.Thread):
                 resolved = asyncio.Event()
                 tasks.append(
                     self._validate_in_order(
-                        camera, reviews, recording, previous, resolved
+                        camera,
+                        reviews,
+                        recording,
+                        previous,
+                        resolved,
+                        flushing=flushing,
                     )
                 )
                 previous = resolved
@@ -607,11 +612,17 @@ class RecordingMaintainer(threading.Thread):
         recording: dict[str, Any],
         previous_start: asyncio.Event | None,
         start_resolved: asyncio.Event,
+        flushing: bool = False,
     ) -> dict[str, Any] | None:
         """Validate a segment, always releasing the next one in its stream."""
         try:
             return await self.validate_and_move_segment(
-                camera, reviews, recording, previous_start, start_resolved
+                camera,
+                reviews,
+                recording,
+                previous_start,
+                start_resolved,
+                flushing=flushing,
             )
         finally:
             start_resolved.set()
@@ -627,6 +638,7 @@ class RecordingMaintainer(threading.Thread):
         recording: dict[str, Any],
         previous_start: asyncio.Event | None = None,
         start_resolved: asyncio.Event | None = None,
+        flushing: bool = False,
     ) -> dict[str, Any] | None:
         cache_path: str = recording["cache_path"]
         start_time: datetime.datetime = recording["start_time"]
@@ -666,7 +678,7 @@ class RecordingMaintainer(threading.Thread):
                 else None
             )
 
-            if report is None and self.take_segment_report is not None:
+            if not flushing and report is None and self.take_segment_report is not None:
                 # the report is written before the file appears, but the
                 # line can still be on its way; only an older file without
                 # one (from before a restart) is probed
@@ -776,9 +788,12 @@ class RecordingMaintainer(threading.Thread):
         )
 
         # ensure delayed segment info does not lead to lost segments, every
-        # retention decision below depends on complete stats for the segment
+        # retention decision below depends on complete stats for the segment.
+        # During shutdown flush, cameras have already stopped so no later
+        # frames will arrive.
         if (
-            datetime.datetime.fromtimestamp(
+            not flushing
+            and datetime.datetime.fromtimestamp(
                 most_recently_processed_frame_time
             ).astimezone(datetime.UTC)
             < end_time
@@ -1155,6 +1170,78 @@ class RecordingMaintainer(threading.Thread):
             self.recordings_publisher.stop()
             logger.info("Exiting recording maintenance...")
 
+    def _drain_updates(self, run_start: float) -> None:
+        # check if there is an updated config
+        self.config_subscriber.check_for_updates()
+
+        stale_frame_count = 0
+        stale_frame_count_threshold = 10
+        # empty the object recordings info queue
+        while True:
+            result = self.detection_subscriber.check_for_update(
+                timeout=FAST_QUEUE_TIMEOUT
+            )
+
+            if not result:
+                break
+
+            topic, data = result
+
+            if not topic or not data:
+                break
+
+            if topic == DetectionTypeEnum.video.value:
+                (
+                    camera,
+                    _,
+                    frame_time,
+                    current_tracked_objects,
+                    motion_boxes,
+                    regions,
+                ) = data
+
+                camera_config = self.config.cameras.get(camera)
+
+                if camera_config is not None and camera_config.record.enabled:
+                    self.object_recordings_info[camera].append(
+                        (
+                            frame_time,
+                            current_tracked_objects,
+                            motion_boxes,
+                            regions,
+                        )
+                    )
+            elif topic == DetectionTypeEnum.audio.value:
+                (
+                    camera,
+                    frame_time,
+                    dBFS,
+                    audio_detections,
+                ) = data
+
+                camera_config = self.config.cameras.get(camera)
+
+                if camera_config is not None and camera_config.record.enabled:
+                    self.audio_recordings_info[camera].append(
+                        (
+                            frame_time,
+                            dBFS,
+                            audio_detections,
+                        )
+                    )
+            elif (
+                topic == DetectionTypeEnum.api.value
+                or topic == DetectionTypeEnum.lpr.value
+                or topic == DetectionTypeEnum.classification_state.value
+            ):
+                continue
+
+            if frame_time < run_start - stale_frame_count_threshold:
+                stale_frame_count += 1
+
+        if stale_frame_count > 0:
+            logger.debug(f"Found {stale_frame_count} old frames.")
+
     def _maintain(self) -> None:
         # Check for new files every 5 seconds
         wait_time = 0.0
@@ -1163,77 +1250,7 @@ class RecordingMaintainer(threading.Thread):
                 break
 
             run_start = datetime.datetime.now().timestamp()
-
-            # check if there is an updated config
-            self.config_subscriber.check_for_updates()
-
-            stale_frame_count = 0
-            stale_frame_count_threshold = 10
-            # empty the object recordings info queue
-            while True:
-                result = self.detection_subscriber.check_for_update(
-                    timeout=FAST_QUEUE_TIMEOUT
-                )
-
-                if not result:
-                    break
-
-                topic, data = result
-
-                if not topic or not data:
-                    break
-
-                if topic == DetectionTypeEnum.video.value:
-                    (
-                        camera,
-                        _,
-                        frame_time,
-                        current_tracked_objects,
-                        motion_boxes,
-                        regions,
-                    ) = data
-
-                    camera_config = self.config.cameras.get(camera)
-
-                    if camera_config is not None and camera_config.record.enabled:
-                        self.object_recordings_info[camera].append(
-                            (
-                                frame_time,
-                                current_tracked_objects,
-                                motion_boxes,
-                                regions,
-                            )
-                        )
-                elif topic == DetectionTypeEnum.audio.value:
-                    (
-                        camera,
-                        frame_time,
-                        dBFS,
-                        audio_detections,
-                    ) = data
-
-                    camera_config = self.config.cameras.get(camera)
-
-                    if camera_config is not None and camera_config.record.enabled:
-                        self.audio_recordings_info[camera].append(
-                            (
-                                frame_time,
-                                dBFS,
-                                audio_detections,
-                            )
-                        )
-                elif (
-                    topic == DetectionTypeEnum.api.value
-                    or topic == DetectionTypeEnum.lpr.value
-                    or topic == DetectionTypeEnum.classification_state.value
-                ):
-                    continue
-
-                if frame_time < run_start - stale_frame_count_threshold:
-                    stale_frame_count += 1
-
-            if stale_frame_count > 0:
-                logger.debug(f"Found {stale_frame_count} old frames.")
+            self._drain_updates(run_start)
 
             try:
                 asyncio.run(self.move_files())
@@ -1243,3 +1260,11 @@ class RecordingMaintainer(threading.Thread):
                 )
             duration = datetime.datetime.now().timestamp() - run_start
             wait_time = max(0, 5 - duration)
+
+        # Final flush after the stream server has closed active segments and
+        # cameras have stopped, so cached footage from before shutdown is saved.
+        self._drain_updates(datetime.datetime.now().timestamp())
+        try:
+            asyncio.run(self.move_files(flushing=True))
+        except Exception:
+            logger.exception("Error occurred during final recording cache flush")

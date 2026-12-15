@@ -3,6 +3,7 @@
 import logging
 import multiprocessing as mp
 import threading
+import time
 from multiprocessing.managers import DictProxy, SyncManager
 from multiprocessing.synchronize import Event as MpEvent
 
@@ -303,13 +304,23 @@ class CameraMaintainer(threading.Thread):
                         self.__start_camera_processor(camera, new_config, runtime=True)
                         self.__start_camera_capture(camera, new_config, runtime=True)
 
-        # ensure the capture processes are done
-        for camera in self.capture_processes.keys():
-            self.__stop_camera_capture_process(camera)
+        # Signal every camera watchdog and tracker to stop in parallel so
+        # shutdown doesn't block serially per camera. StreamServer.stop() stops
+        # all cameras inside frigate-stream concurrently afterward.
+        for camera_stop_event in self.camera_stop_events.values():
+            camera_stop_event.set()
 
-        # ensure the camera processors are done
-        for camera in self.camera_processes.keys():
-            self.__stop_camera_process(camera)
+        deadline = time.monotonic() + 5.0
+
+        for camera, watchdog in self.capture_processes.items():
+            watchdog.join(timeout=max(0.0, deadline - time.monotonic()))
+            if watchdog.is_alive():
+                logger.warning(f"Watchdog for {camera} didn't exit")
+
+        for camera, camera_process in self.camera_processes.items():
+            camera_process.join(timeout=max(0.0, deadline - time.monotonic()))
+            if camera_process.is_alive():
+                logger.warning(f"Tracker of {camera} didn't stop")
 
         self.update_subscriber.stop()
         self.frame_manager.cleanup()

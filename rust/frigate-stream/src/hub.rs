@@ -227,6 +227,21 @@ impl Stream {
         &self.ctx
     }
 
+    /// Waits up to `timeout` for `stop` to fire (or its sender to drop).
+    pub fn wait_stop(&self, stop: &mut watch::Receiver<bool>, timeout: Duration) -> bool {
+        if *stop.borrow() {
+            return true;
+        }
+
+        self.ctx
+            .runtime
+            .block_on(tokio::time::timeout(
+                timeout,
+                stop.wait_for(|stopped| *stopped),
+            ))
+            .is_ok()
+    }
+
     pub fn sources(&self) -> Vec<String> {
         lock(&self.state).sources.clone()
     }
@@ -493,12 +508,24 @@ impl Subscription {
         }
     }
 
-    pub fn recv_blocking(&mut self, timeout: Duration) -> Option<Result<Arc<Frame>, RecvError>> {
+    pub fn recv_blocking(
+        &mut self,
+        timeout: Duration,
+        stop: &mut watch::Receiver<bool>,
+    ) -> Option<Result<Arc<Frame>, RecvError>> {
+        if *stop.borrow() {
+            return None;
+        }
+
         let runtime = self.guard.stream.ctx.runtime.clone();
         // the timer is made inside the runtime: these are plain threads
-        runtime
-            .block_on(async { tokio::time::timeout(timeout, self.recv()).await })
-            .ok()
+        runtime.block_on(async {
+            tokio::select! {
+                biased;
+                _ = stop.wait_for(|stopped| *stopped) => None,
+                result = tokio::time::timeout(timeout, self.recv()) => result.ok(),
+            }
+        })
     }
 }
 
@@ -558,5 +585,41 @@ mod tests {
         hub.remove_camera_streams("front");
         hub.note_motion("front");
         assert!(!main.moved_within(Duration::ZERO));
+    }
+
+    #[test]
+    fn recv_blocking_wakes_promptly_on_stop() {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .unwrap();
+        let hub = Hub::new(Arc::new(Context::new(
+            runtime.handle().clone(),
+            "ffmpeg".into(),
+            Hwaccel::None,
+            None,
+            None,
+            Duration::from_secs(1),
+        )));
+        let stream = hub.set("quiet", vec![]);
+        let mut sub = stream.subscribe("record quiet");
+        let (stop_tx, mut stop_rx) = watch::channel(false);
+
+        let started = Instant::now();
+        let handle = std::thread::spawn(move || {
+            let result = sub.recv_blocking(Duration::from_secs(10), &mut stop_rx);
+            assert!(result.is_none());
+        });
+
+        std::thread::sleep(Duration::from_millis(20));
+        let _ = stop_tx.send(true);
+        handle.join().unwrap();
+
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "recv_blocking took {:?}",
+            started.elapsed()
+        );
     }
 }
