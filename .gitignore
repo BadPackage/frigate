@@ -20,6 +20,8 @@ web/node_modules
 web/coverage
 web/.env
 core
+!docker/main/rootfs/etc/s6-overlay/s6-rc.d/core
+!docker/main/rootfs/etc/s6-overlay/s6-rc.d/frigate/dependencies.d/core
 !/web/**/*.ts
 .idea/*
 .ipynb_checkpoints

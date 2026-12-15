@@ -12,6 +12,7 @@ from peewee import IntegrityError
 from frigate.camera import PTZMetrics
 from frigate.camera.activity_manager import AudioActivityManager, CameraActivityManager
 from frigate.comms.base_communicator import Communicator
+from frigate.comms.core_client import CoreCommsClient
 from frigate.comms.mqtt import MqttClient
 from frigate.comms.runtime_state import RuntimeStatePersistence
 from frigate.comms.webpush import WebPushClient
@@ -83,6 +84,9 @@ class Dispatcher:
 
         self.camera_activity = CameraActivityManager(config, self.publish)
         self.audio_activity = AudioActivityManager(config, self.publish)
+        self.core_client: CoreCommsClient | None = next(
+            (c for c in communicators if isinstance(c, CoreCommsClient)), None
+        )
         self.ptz_autotrack_handler: (
             Callable[[str, list[dict[str, Any]]], None] | None
         ) = None
@@ -263,6 +267,8 @@ class Dispatcher:
                         )
                     else:
                         self._camera_settings_handlers[command](camera_name, payload)
+                    if self.core_client is not None:
+                        self.core_client.configure(self.config)
                 elif command_type == "ptz":
                     self._on_ptz_command(camera_name, payload)
             except KeyError:
@@ -308,6 +314,8 @@ class Dispatcher:
         def handle_update_camera_activity_snapshot() -> None:
             if isinstance(payload, dict):
                 self.camera_activity.last_camera_activity = payload
+                if self.core_client is not None:
+                    self.core_client.update_snapshot("camera_activity", payload)
 
         def handle_publish_dispatcher_batch() -> None:
             if not isinstance(payload, list):
@@ -338,6 +346,34 @@ class Dispatcher:
                 and isinstance(payload.get("actions"), list)
             ):
                 self.ptz_autotrack_handler(payload["camera"], payload["actions"])
+
+        def handle_core_inbound_command() -> Any:
+            if isinstance(payload, dict) and isinstance(payload.get("topic"), str):
+                return self._receive(payload["topic"], payload.get("payload"))
+            return None
+
+        def handle_core_expire_push_token() -> None:
+            if not isinstance(payload, dict):
+                return
+            username = payload.get("user")
+            endpoint = payload.get("endpoint")
+            if not isinstance(username, str) or not isinstance(endpoint, str):
+                return
+            from frigate.models import User
+
+            try:
+                user = User.get(User.username == username)
+                tokens = [
+                    t
+                    for t in (user.notification_tokens or [])
+                    if not (isinstance(t, dict) and t.get("endpoint") == endpoint)
+                ]
+                user.notification_tokens = tokens
+                user.save()
+                if self.core_client is not None:
+                    self.core_client.configure(self.config)
+            except Exception:
+                logger.debug("Failed expiring push token for %s", username)
 
         def handle_update_audio_activity() -> None:
             self.audio_activity.update_activity(payload)
@@ -471,6 +507,8 @@ class Dispatcher:
             "update_camera_activity_snapshot": handle_update_camera_activity_snapshot,
             "publish_dispatcher_batch": handle_publish_dispatcher_batch,
             "ptz_autotrack_actions": handle_ptz_autotrack_actions,
+            "core_inbound_command": handle_core_inbound_command,
+            "core_expire_push_token": handle_core_expire_push_token,
             UPDATE_AUDIO_ACTIVITY: handle_update_audio_activity,
             EXPIRE_AUDIO_ACTIVITY: handle_expire_audio_activity,
             UPDATE_EVENT_DESCRIPTION: handle_update_event_description,
@@ -553,7 +591,10 @@ class Dispatcher:
                 continue
 
             try:
-                comm.publish(topic, payload, False)
+                if isinstance(comm, CoreCommsClient):
+                    comm.publish_local(topic, payload)
+                else:
+                    comm.publish(topic, payload, False)
             except Exception:
                 logger.exception(
                     "Error publishing %s to %s", topic, type(comm).__name__
@@ -1098,6 +1139,8 @@ class Dispatcher:
                 and camera_name in self.web_push_client.suspended_cameras
             ):
                 self.web_push_client.suspended_cameras[camera_name] = 0
+            if self.core_client is not None:
+                self.core_client.suspend_notifications(camera_name, 0)
         elif payload == "OFF":
             if notification_settings.enabled:
                 logger.info(f"Turning off notifications for {camera_name}")
@@ -1107,11 +1150,15 @@ class Dispatcher:
                 and camera_name in self.web_push_client.suspended_cameras
             ):
                 self.web_push_client.suspended_cameras[camera_name] = 0
+            if self.core_client is not None:
+                self.core_client.suspend_notifications(camera_name, 0)
 
         self.config_updater.publish_update(
             CameraConfigUpdateTopic(CameraConfigUpdateEnum.notifications, camera_name),
             notification_settings,
         )
+        if self.core_client is not None:
+            self.core_client.configure(self.config)
         self.publish(f"{camera_name}/notifications/state", payload, retain=True)
         self.publish(f"{camera_name}/notifications/suspended", "0", retain=True)
 
@@ -1123,7 +1170,7 @@ class Dispatcher:
             logger.error(f"Invalid suspension duration: {payload}")
             return
 
-        if self.web_push_client is None:
+        if self.web_push_client is None and self.core_client is None:
             logger.error("WebPushClient not available for suspension")
             return
 
@@ -1133,6 +1180,18 @@ class Dispatcher:
             logger.error(f"Notifications are not enabled for {camera_name}")
             return
 
+        if self.core_client is not None:
+            suspended_until = self.core_client.suspend_notifications(
+                camera_name, duration
+            )
+            self.publish(
+                f"{camera_name}/notifications/suspended",
+                str(suspended_until),
+                retain=True,
+            )
+            return
+
+        assert self.web_push_client is not None
         if duration != 0:
             self.web_push_client.suspend_notifications(camera_name, duration)
         else:

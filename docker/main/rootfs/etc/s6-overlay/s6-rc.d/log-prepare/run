@@ -4,7 +4,7 @@
 
 set -o errexit -o nounset -o pipefail
 
-dirs=(/dev/shm/logs/frigate /dev/shm/logs/http)
+dirs=(/dev/shm/logs/frigate /dev/shm/logs/http /dev/shm/logs/core)
 
 mkdir -p "${dirs[@]}"
 
