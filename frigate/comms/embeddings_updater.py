@@ -2,7 +2,6 @@
 
 import logging
 import threading
-from collections.abc import Callable
 from enum import Enum
 from typing import Any
 
@@ -38,45 +37,8 @@ class EmbeddingsRequestEnum(Enum):
     regenerate_review_description = "regenerate_review_description"
 
 
-class EmbeddingsResponder:
-    def __init__(self) -> None:
-        self.context = zmq.Context()
-        self.socket = self.context.socket(zmq.REP)
-        self.socket.bind(SOCKET_REP_REQ)
-
-    def check_for_request(self, process: Callable) -> None:
-        while True:  # load all messages that are queued
-            has_message, _, _ = zmq.select([self.socket], [], [], 0.01)
-
-            if not has_message:
-                break
-
-            try:
-                raw = self.socket.recv_json(flags=zmq.NOBLOCK)
-
-                if isinstance(raw, list):
-                    (topic, value) = raw
-                    response = process(topic, value)
-                else:
-                    logging.warning(
-                        f"Received unexpected data type in ZMQ recv_json: {type(raw)}"
-                    )
-                    response = None
-
-                if response is not None:
-                    self.socket.send_json(response)
-                else:
-                    self.socket.send_json([])
-            except zmq.ZMQError:
-                break
-
-    def stop(self) -> None:
-        self.socket.close()
-        self.context.destroy()
-
-
 class EmbeddingsRequestor:
-    """Simplifies sending data to EmbeddingsResponder and getting a reply."""
+    """Simplifies sending requests to the Rust embeddings responder and getting a reply."""
 
     def __init__(self) -> None:
         self.context = zmq.Context()

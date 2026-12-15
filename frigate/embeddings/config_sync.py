@@ -131,7 +131,9 @@ def _custom_model_config(model_cfg: Any) -> dict[str, Any]:
         ctype = model_cfg.object_config.classification_type
         obj_cfg = {
             "objects": list(model_cfg.object_config.objects or []),
-            "classification_type": ctype.value if hasattr(ctype, "value") else str(ctype),
+            "classification_type": ctype.value
+            if hasattr(ctype, "value")
+            else str(ctype),
         }
     return {
         "name": model_cfg.name,
@@ -188,8 +190,7 @@ def embeddings_server_config(
             "use_genai": bool(at_use_genai),
         },
         "cameras": {
-            name: _camera_maintainer_config(cam)
-            for name, cam in config.cameras.items()
+            name: _camera_maintainer_config(cam) for name, cam in config.cameras.items()
         },
     }
 

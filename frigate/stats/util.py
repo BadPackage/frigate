@@ -190,92 +190,22 @@ def embeddings_stats(
         devices = rust_stats.get("devices") or {}
         if devices:
             stats["devices"] = dict(devices)
-        if embeddings_metrics is not None:
-            if embeddings_metrics.review_desc_speed.value > 0.0:
-                stats["review_description_speed"] = round(
-                    embeddings_metrics.review_desc_speed.value * 1000, 2
-                )
-                stats["review_description_events_per_second"] = round(
-                    embeddings_metrics.review_desc_dps.value, 2
-                )
-            if embeddings_metrics.object_desc_speed.value > 0.0:
-                stats["object_description_speed"] = round(
-                    embeddings_metrics.object_desc_speed.value * 1000, 2
-                )
-                stats["object_description_events_per_second"] = round(
-                    embeddings_metrics.object_desc_dps.value, 2
-                )
-        return stats
 
-    if not embeddings_metrics:
-        return stats
-
-    # Add metrics based on what's enabled
-    if config.semantic_search.enabled:
-        stats.update(
-            {
-                "image_embedding_speed": round(
-                    embeddings_metrics.image_embeddings_speed.value * 1000, 2
-                ),
-                "image_embedding": round(
-                    embeddings_metrics.image_embeddings_eps.value, 2
-                ),
-                "text_embedding_speed": round(
-                    embeddings_metrics.text_embeddings_speed.value * 1000, 2
-                ),
-                "text_embedding": round(
-                    embeddings_metrics.text_embeddings_eps.value, 2
-                ),
-            }
-        )
-
-    if config.face_recognition.enabled:
-        stats["face_recognition_speed"] = round(
-            embeddings_metrics.face_rec_speed.value * 1000, 2
-        )
-        stats["face_recognition"] = round(embeddings_metrics.face_rec_fps.value, 2)
-
-    if config.lpr.enabled:
-        stats["plate_recognition_speed"] = round(
-            embeddings_metrics.alpr_speed.value * 1000, 2
-        )
-        stats["plate_recognition"] = round(embeddings_metrics.alpr_pps.value, 2)
-
-        if embeddings_metrics.yolov9_lpr_pps.value > 0.0:
-            stats["yolov9_plate_detection_speed"] = round(
-                embeddings_metrics.yolov9_lpr_speed.value * 1000, 2
+    if embeddings_metrics is not None:
+        if embeddings_metrics.review_desc_speed.value > 0.0:
+            stats["review_description_speed"] = round(
+                embeddings_metrics.review_desc_speed.value * 1000, 2
             )
-            stats["yolov9_plate_detection"] = round(
-                embeddings_metrics.yolov9_lpr_pps.value, 2
+            stats["review_description_events_per_second"] = round(
+                embeddings_metrics.review_desc_dps.value, 2
             )
-
-    if embeddings_metrics.review_desc_speed.value > 0.0:
-        stats["review_description_speed"] = round(
-            embeddings_metrics.review_desc_speed.value * 1000, 2
-        )
-        stats["review_description_events_per_second"] = round(
-            embeddings_metrics.review_desc_dps.value, 2
-        )
-
-    if embeddings_metrics.object_desc_speed.value > 0.0:
-        stats["object_description_speed"] = round(
-            embeddings_metrics.object_desc_speed.value * 1000, 2
-        )
-        stats["object_description_events_per_second"] = round(
-            embeddings_metrics.object_desc_dps.value, 2
-        )
-
-    speeds = embeddings_metrics.classification_speeds.copy()
-    cps = embeddings_metrics.classification_cps.copy()
-
-    for key, speed in speeds.items():
-        stats[f"{key}_classification_speed"] = round(speed * 1000, 2)
-        stats[f"{key}_classification_events_per_second"] = round(cps.get(key, 0.0), 2)
-
-    devices = dict(embeddings_metrics.runtime_devices)
-
-    if devices:
-        stats["devices"] = devices
+        if embeddings_metrics.object_desc_speed.value > 0.0:
+            stats["object_description_speed"] = round(
+                embeddings_metrics.object_desc_speed.value * 1000, 2
+            )
+            stats["object_description_events_per_second"] = round(
+                embeddings_metrics.object_desc_dps.value, 2
+            )
 
     return stats
 

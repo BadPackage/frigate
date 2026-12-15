@@ -2,24 +2,15 @@ import json
 import os
 import socket
 import struct
-import sys
 import tempfile
 import threading
 import time
 import unittest
 from collections.abc import Callable
 from typing import Any
-from unittest.mock import patch
 
 import numpy as np
 
-from frigate.detectors import detection_runners, enrichment_client
-from frigate.detectors.detection_runners import (
-    RemoteOnnxRunner,
-    clear_loaded_devices,
-    get_optimized_runner,
-    snapshot_loaded_devices,
-)
 from frigate.detectors.enrichment_client import (
     _WIRE_TO_DTYPE,
     EnrichmentClient,
@@ -578,7 +569,6 @@ class MockEnrichmentServer:
 
 class TestEnrichmentClient(unittest.TestCase):
     def setUp(self) -> None:
-        clear_loaded_devices()
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.socket_path = os.path.join(self.tmp.name, "enrichment.sock")
@@ -679,173 +669,6 @@ class TestEnrichmentClient(unittest.TestCase):
         self.assertEqual(outputs[12].shape, ())
         self.assertEqual(int(outputs[12]), 42)
 
-    def test_remote_runner_shapes_input_width_and_device_recording(self) -> None:
-        self._start_server(
-            model_specs={
-                "/models/static.onnx": {
-                    "device": "CUDA",
-                    "inputs": [
-                        {"name": "images", "dtype": "f32", "shape": [1, 3, 48, 320]}
-                    ],
-                    "outputs": [{"name": "out", "dtype": "f32", "shape": [1, 10]}],
-                },
-                "/models/dynamic_none.onnx": {
-                    "device": "CPU",
-                    "inputs": [
-                        {"name": "x", "dtype": "f32", "shape": [None, 3, 48, None]}
-                    ],
-                    "outputs": [{"name": "out", "dtype": "f32", "shape": [None, 10]}],
-                },
-                "/models/dynamic_neg.onnx": {
-                    "device": "MIGraphX",
-                    "inputs": [{"name": "x", "dtype": "f32", "shape": [-1, 3, 48, -1]}],
-                    "outputs": [{"name": "out", "dtype": "f32", "shape": [-1, 10]}],
-                },
-                "/models/text.onnx": {
-                    "device": "TensorRT",
-                    "inputs": [
-                        {"name": "input_ids", "dtype": "i64", "shape": [None, None]},
-                        {
-                            "name": "attention_mask",
-                            "dtype": "i64",
-                            "shape": [None, None],
-                        },
-                    ],
-                    "outputs": [{"name": "emb", "dtype": "f32", "shape": [None, 768]}],
-                },
-            }
-        )
-        client = self._client()
-
-        static_runner = RemoteOnnxRunner(
-            "/models/static.onnx", "GPU", "paddleocr", client=client
-        )
-        self.assertEqual(static_runner.get_input_names(), ["images"])
-        self.assertEqual(static_runner.get_input_width(), 320)
-        self.assertEqual(static_runner.device_name, "CUDA")
-
-        dynamic_runner = RemoteOnnxRunner(
-            "/models/dynamic_none.onnx", "CPU", "paddleocr", client=client
-        )
-        self.assertEqual(dynamic_runner.get_input_width(), "x")
-        self.assertEqual(dynamic_runner.device_name, "CPU")
-
-        neg_runner = RemoteOnnxRunner(
-            "/models/dynamic_neg.onnx", "AUTO", "arcface", client=client
-        )
-        self.assertEqual(neg_runner.get_input_width(), "x")
-
-        text_runner = RemoteOnnxRunner(
-            "/models/text.onnx", "GPU", "jina_v1", client=client
-        )
-        self.assertEqual(text_runner.get_input_names(), ["input_ids", "attention_mask"])
-        self.assertEqual(text_runner.get_input_width(), "x")
-
-        self.assertEqual(
-            snapshot_loaded_devices(),
-            {
-                "/models/static.onnx": ("paddleocr", "CUDA"),
-                "/models/dynamic_none.onnx": ("paddleocr", "CPU"),
-                "/models/dynamic_neg.onnx": ("arcface", "MIGraphX"),
-                "/models/text.onnx": ("jina_v1", "TensorRT"),
-            },
-        )
-
-    def test_server_errors_raise_enrichment_error_without_spurious_reload(self) -> None:
-        server = self._start_server()
-        client = self._client()
-
-        server.fail_load_error = "model file not found"
-        with self.assertRaisesRegex(EnrichmentError, "model file not found"):
-            RemoteOnnxRunner("/models/missing.onnx", "CPU", "arcface", client=client)
-
-        server.fail_load_error = None
-        runner = RemoteOnnxRunner("/models/ok.onnx", "CPU", "arcface", client=client)
-        self.assertEqual(len(server.load_calls), 2)
-
-        server.fail_run_error = "input shape mismatch"
-        with self.assertRaisesRegex(EnrichmentError, "input shape mismatch"):
-            runner.run({"x": np.zeros((1, 3), dtype=np.float32)})
-
-        self.assertEqual(len(server.load_calls), 2)
-
-    def test_startup_wait_retries_until_socket_exists(self) -> None:
-        server = MockEnrichmentServer(self.socket_path, device="CPU", auto_start=False)
-        self.addCleanup(server.stop)
-
-        threading.Timer(0.15, server.start).start()
-        client = self._client()
-        runner = RemoteOnnxRunner(
-            "/models/delayed.onnx", "CPU", "arcface", client=client
-        )
-
-        self.assertEqual(runner.device_name, "CPU")
-        self.assertEqual(len(server.load_calls), 1)
-
-    def test_auto_reconnect_and_reload_after_server_restart(self) -> None:
-        server = self._start_server(device="CUDA")
-        client = self._client()
-        runner = RemoteOnnxRunner("/models/face.onnx", "GPU", "arcface", client=client)
-
-        sample = np.array([[1.0, 2.0, 3.0]], dtype=np.float32)
-        np.testing.assert_array_equal(runner.run({"x": sample})[0], sample)
-        self.assertEqual(len(server.load_calls), 1)
-
-        server.drop_connections_and_restart(delay=0.15)
-        time.sleep(0.05)
-
-        out = runner.run({"x": sample * 3.0})
-        np.testing.assert_array_equal(out[0], sample * 3.0)
-        self.assertEqual(len(server.load_calls), 2)
-
-    def test_reloads_model_when_server_reports_unknown_model_id(self) -> None:
-        server = self._start_server(device="CUDA")
-        client = self._client()
-        runner = RemoteOnnxRunner("/models/face.onnx", "GPU", "arcface", client=client)
-
-        sample = np.array([[4.0, 5.0]], dtype=np.float32)
-        np.testing.assert_array_equal(runner.run({"x": sample})[0], sample)
-
-        server.clear_models()
-
-        out = runner.run({"x": sample})
-        np.testing.assert_array_equal(out[0], sample)
-        self.assertEqual(len(server.load_calls), 2)
-
-    def test_concurrent_threads_use_independent_connections(self) -> None:
-        def handler(
-            _model: dict[str, Any], inputs: dict[str, np.ndarray]
-        ) -> list[tuple[str, np.ndarray]]:
-            return [("out", inputs["x"] + 10.0)]
-
-        server = self._start_server(run_handler=handler)
-        client = self._client()
-        runner = RemoteOnnxRunner(
-            "/models/shared.onnx", "GPU", "jina_v2", client=client
-        )
-
-        errors: list[Exception] = []
-        barrier = threading.Barrier(4)
-
-        def worker(worker_id: int) -> None:
-            try:
-                barrier.wait(timeout=5)
-                for step in range(5):
-                    arr = np.full((1, 4), float(worker_id * 100 + step), np.float32)
-                    out = runner.run({"x": arr})[0]
-                    np.testing.assert_allclose(out, arr + 10.0)
-            except Exception as err:
-                errors.append(err)
-
-        threads = [threading.Thread(target=worker, args=(i,)) for i in range(4)]
-        for thread in threads:
-            thread.start()
-        for thread in threads:
-            thread.join(timeout=10)
-
-        self.assertEqual(errors, [])
-        self.assertEqual(len(server.run_calls), 20)
-
     def test_finished_threads_release_their_connections(self) -> None:
         server = self._start_server()
         client = self._client()
@@ -870,23 +693,6 @@ class TestEnrichmentClient(unittest.TestCase):
         self.assertEqual(len(client._connections), 0)
 
         self.assertTrue(client.ping())
-
-    def test_get_optimized_runner_uses_env_socket_and_avoids_onnxruntime(self) -> None:
-        self._start_server(device="CUDA")
-
-        with patch.dict(
-            os.environ, {"FRIGATE_ENRICHMENT_SOCKET": self.socket_path}, clear=False
-        ):
-            runner = get_optimized_runner("/models/scrfd.onnx", "GPU", "scrfd")
-            self.addCleanup(enrichment_client.get_enrichment_client().close)
-
-        self.assertIsInstance(runner, RemoteOnnxRunner)
-        self.assertEqual(runner.device_name, "CUDA")
-        self.assertEqual(
-            snapshot_loaded_devices()["/models/scrfd.onnx"], ("scrfd", "CUDA")
-        )
-        self.assertNotIn("onnxruntime", sys.modules)
-        self.assertFalse(hasattr(detection_runners, "ort"))
 
     def test_semantic_and_face_rpc_client_round_trips(self) -> None:
         server = self._start_server(device="CUDA")

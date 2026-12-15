@@ -61,7 +61,7 @@ class ReviewDescriptionProcessor(PostProcessorApi):
         metrics: DataProcessorMetrics,
         genai_manager: GenAIClientManager,
     ):
-        super().__init__(config, metrics, None)
+        super().__init__(config, metrics)
         self.requestor = requestor
         self.metrics = metrics
         self.genai_manager = genai_manager

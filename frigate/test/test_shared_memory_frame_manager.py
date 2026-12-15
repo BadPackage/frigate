@@ -13,8 +13,7 @@ from unittest.mock import MagicMock, patch
 
 import numpy as np
 
-from frigate.embeddings.maintainer import EmbeddingMaintainer
-from frigate.events.types import EventStateEnum, EventTypeEnum
+from frigate.events.types import EventStateEnum
 from frigate.track.object_processing import TrackedObjectProcessor
 from frigate.util.image import SharedMemoryFrameManager
 
@@ -359,32 +358,6 @@ class TestTrackedObjectEventsCarryFrameTime(unittest.TestCase):
                 (EventStateEnum.end, "cam_frame5", 13.5),
             ],
         )
-
-
-class TestEmbeddingsObjectUpdateVerifiesFrame(unittest.TestCase):
-    def test_object_update_reads_frame_at_event_frame_time(self) -> None:
-        maintainer = EmbeddingMaintainer.__new__(EmbeddingMaintainer)
-        maintainer.config = SimpleNamespace(
-            cameras={"cam": SimpleNamespace(frame_shape_yuv=(6, 4))},
-            semantic_search=SimpleNamespace(enabled=False),
-        )
-        maintainer.event_subscriber = MagicMock()
-        maintainer.event_subscriber.check_for_update.return_value = (
-            EventTypeEnum.tracked_object,
-            EventStateEnum.update,
-            "cam",
-            "cam_frame4",
-            {"id": "1", "label": "person", "frame_time": 10.0},
-            13.0,
-        )
-        maintainer.realtime_processors = [MagicMock()]
-        maintainer.post_processors = []
-        maintainer.frame_manager = MagicMock()
-
-        maintainer._process_updates()
-
-        maintainer.frame_manager.get.assert_called_once_with("cam_frame4", (6, 4), 13.0)
-        maintainer.frame_manager.close.assert_not_called()
 
 
 if __name__ == "__main__":

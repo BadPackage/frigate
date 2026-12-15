@@ -9,15 +9,10 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from frigate.config.camera.review import ImageSourceEnum
-
-# imported from the maintainer to avoid tripping the circular import between
-# the maintainer and the processor modules
-from frigate.embeddings.maintainer import (
-    EmbeddingMaintainer,
-    ObjectDescriptionProcessor,
-    PostProcessDataEnum,
-    ReviewDescriptionProcessor,
-)
+from frigate.data_processing.post.object_descriptions import ObjectDescriptionProcessor
+from frigate.data_processing.post.review_descriptions import ReviewDescriptionProcessor
+from frigate.data_processing.types import PostProcessDataEnum
+from frigate.embeddings.genai_maintainer import GenAiMaintainer
 
 
 class TestGenAIProcessorSync(unittest.TestCase):
@@ -29,11 +24,13 @@ class TestGenAIProcessorSync(unittest.TestCase):
         objects: bool = False,
         review_in_config: bool | None = None,
         objects_in_config: bool | None = None,
-    ) -> EmbeddingMaintainer:
+    ) -> GenAiMaintainer:
         # Bypass the heavy __init__; only the attributes touched by
-        # _sync_genai_processors are needed for these tests.
-        maintainer = EmbeddingMaintainer.__new__(EmbeddingMaintainer)
-        maintainer.post_processors = []
+        # _sync_processors / _step are needed for these tests.
+        maintainer = GenAiMaintainer.__new__(GenAiMaintainer)
+        maintainer._lock = threading.Lock()
+        maintainer.object_processor = None
+        maintainer.review_processor = None
         maintainer.config = MagicMock()
         maintainer.config.cameras = {
             "front": self._make_camera(
@@ -44,11 +41,25 @@ class TestGenAIProcessorSync(unittest.TestCase):
             )
         }
         maintainer.config_updater = MagicMock()
-        maintainer.embeddings = None
+        maintainer.config_updater.check_for_updates.return_value = {}
+        maintainer.genai_config_subscriber = MagicMock()
+        maintainer.genai_config_subscriber.check_for_update.return_value = (None, None)
+        maintainer.event_subscriber = MagicMock()
+        maintainer.event_subscriber.check_for_update.return_value = None
+        maintainer.event_end_subscriber = MagicMock()
+        maintainer.event_end_subscriber.check_for_update.return_value = None
+        maintainer.review_subscriber = MagicMock()
+        maintainer.review_subscriber.check_for_update.return_value = None
+        maintainer.event_metadata_subscriber = MagicMock()
+        maintainer.event_metadata_subscriber.check_for_update.return_value = (
+            None,
+            None,
+        )
+        maintainer.frame_manager = MagicMock()
+        maintainer.embeddings_context = None
         maintainer.requestor = MagicMock()
         maintainer.metrics = MagicMock()
         maintainer.genai_manager = MagicMock()
-        maintainer.semantic_trigger_processor = None
         return maintainer
 
     def _make_camera(
@@ -65,26 +76,31 @@ class TestGenAIProcessorSync(unittest.TestCase):
         camera.objects.genai.enabled_in_config = objects_in_config
         return camera
 
-    def _processor_types(self, maintainer: EmbeddingMaintainer) -> list[type]:
-        return [type(p) for p in maintainer.post_processors]
+    def _processor_types(self, maintainer: GenAiMaintainer) -> list[type]:
+        processors = [
+            p
+            for p in (maintainer.review_processor, maintainer.object_processor)
+            if p is not None
+        ]
+        return [type(p) for p in processors]
 
     def test_no_processors_when_genai_disabled(self):
         """A config with no GenAI cameras registers neither processor."""
         maintainer = self._make_maintainer()
 
-        maintainer._sync_genai_processors()
+        maintainer._sync_processors()
 
-        self.assertEqual(maintainer.post_processors, [])
+        self.assertEqual(self._processor_types(maintainer), [])
 
     def test_review_processor_added_when_enabled_after_startup(self):
         """Enabling review GenAI on the first camera registers the processor."""
         maintainer = self._make_maintainer()
-        maintainer._sync_genai_processors()
+        maintainer._sync_processors()
 
         camera = maintainer.config.cameras["front"]
         camera.review.genai.enabled = True
         camera.review.genai.enabled_in_config = True
-        maintainer._sync_genai_processors()
+        maintainer._sync_processors()
 
         self.assertEqual(
             self._processor_types(maintainer), [ReviewDescriptionProcessor]
@@ -93,12 +109,12 @@ class TestGenAIProcessorSync(unittest.TestCase):
     def test_object_processor_added_when_enabled_after_startup(self):
         """Enabling object GenAI on the first camera registers the processor."""
         maintainer = self._make_maintainer()
-        maintainer._sync_genai_processors()
+        maintainer._sync_processors()
 
         camera = maintainer.config.cameras["front"]
         camera.objects.genai.enabled = True
         camera.objects.genai.enabled_in_config = True
-        maintainer._sync_genai_processors()
+        maintainer._sync_processors()
 
         self.assertEqual(
             self._processor_types(maintainer), [ObjectDescriptionProcessor]
@@ -110,7 +126,7 @@ class TestGenAIProcessorSync(unittest.TestCase):
             review=True, objects=True, review_in_config=False, objects_in_config=False
         )
 
-        maintainer._sync_genai_processors()
+        maintainer._sync_processors()
 
         self.assertEqual(
             self._processor_types(maintainer),
@@ -121,20 +137,20 @@ class TestGenAIProcessorSync(unittest.TestCase):
         """Repeated config updates must not register a second processor."""
         maintainer = self._make_maintainer(review=True, objects=True)
 
-        maintainer._sync_genai_processors()
-        maintainer._sync_genai_processors()
+        maintainer._sync_processors()
+        first_review = maintainer.review_processor
+        first_object = maintainer.object_processor
+        maintainer._sync_processors()
 
-        self.assertEqual(
-            self._processor_types(maintainer),
-            [ReviewDescriptionProcessor, ObjectDescriptionProcessor],
-        )
+        self.assertIs(maintainer.review_processor, first_review)
+        self.assertIs(maintainer.object_processor, first_object)
 
     def test_genai_topic_triggers_sync(self):
         """A camera config update on a GenAI topic registers the processor."""
         maintainer = self._make_maintainer(review=True)
         maintainer.config_updater.check_for_updates.return_value = {"review": ["front"]}
 
-        maintainer._check_camera_config_updates()
+        maintainer._step()
 
         self.assertEqual(
             self._processor_types(maintainer), [ReviewDescriptionProcessor]
@@ -145,9 +161,9 @@ class TestGenAIProcessorSync(unittest.TestCase):
         maintainer = self._make_maintainer(review=True)
         maintainer.config_updater.check_for_updates.return_value = {"motion": ["front"]}
 
-        maintainer._check_camera_config_updates()
+        maintainer._step()
 
-        self.assertEqual(maintainer.post_processors, [])
+        self.assertEqual(self._processor_types(maintainer), [])
 
 
 class TestObjectDescriptionCameraGating(unittest.TestCase):
@@ -164,7 +180,7 @@ class TestObjectDescriptionCameraGating(unittest.TestCase):
         genai_manager.description_client = MagicMock()
 
         return ObjectDescriptionProcessor(
-            config, None, MagicMock(), MagicMock(), genai_manager, None
+            config, None, MagicMock(), MagicMock(), genai_manager
         )
 
     def _update(self, processor: ObjectDescriptionProcessor) -> None:

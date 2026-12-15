@@ -9,9 +9,6 @@ from frigate.data_processing.post.review_descriptions import (
     ReviewDescriptionProcessor,
     format_classification_state_changes,
 )
-from frigate.data_processing.real_time.custom_classification import (
-    CustomStateClassificationProcessor,
-)
 from frigate.models import ReviewSegment
 from frigate.review.maintainer import (
     CLASSIFICATION_STATE_PRE_ROLL,
@@ -39,53 +36,6 @@ cameras:
 
 def gate_change(timestamp: float, before: str = "closed", after: str = "open"):
     return {"model": "front_gate", "from": before, "to": after, "timestamp": timestamp}
-
-
-class TestVerifyStateChange(unittest.TestCase):
-    def setUp(self):
-        self.processor = CustomStateClassificationProcessor.__new__(
-            CustomStateClassificationProcessor
-        )
-        self.processor.state_history = {}
-
-    def verify(self, state: str, timestamp: float):
-        return self.processor.verify_state_change("front_door", state, timestamp)
-
-    def test_first_verified_state_has_no_previous_state(self):
-        self.assertIsNone(self.verify("closed", 1.0))
-        self.assertIsNone(self.verify("closed", 2.0))
-        self.assertEqual(self.verify("closed", 3.0), (None, 1.0))
-
-    def test_change_reports_previous_state_and_first_sighting(self):
-        for timestamp in (1.0, 2.0, 3.0):
-            self.verify("closed", timestamp)
-
-        self.assertIsNone(self.verify("open", 10.0))
-        self.assertIsNone(self.verify("open", 11.0))
-        self.assertEqual(self.verify("open", 12.0), ("closed", 10.0))
-
-    def test_interrupted_verification_restarts_the_first_sighting(self):
-        for timestamp in (1.0, 2.0, 3.0):
-            self.verify("closed", timestamp)
-
-        self.verify("open", 10.0)
-        self.verify("closed", 11.0)
-        self.verify("open", 20.0)
-        self.verify("open", 21.0)
-        self.assertEqual(self.verify("open", 22.0), ("closed", 20.0))
-
-    def test_reload_forgets_states_the_model_no_longer_has(self):
-        for timestamp in (1.0, 2.0, 3.0):
-            self.verify("closed", timestamp)
-
-        self.processor.state_history["back_door"] = {"current_state": "open"}
-        self.processor.labelmap = {0: "open", 1: "shut"}
-        self.processor._forget_unknown_states()
-
-        self.assertEqual(list(self.processor.state_history), ["back_door"])
-        self.assertIsNone(self.verify("shut", 10.0))
-        self.assertIsNone(self.verify("shut", 11.0))
-        self.assertEqual(self.verify("shut", 12.0), (None, 10.0))
 
 
 class TestReviewSegmentAttachment(unittest.TestCase):

@@ -6,7 +6,7 @@ from typing import Any
 
 from frigate.config import FrigateConfig
 
-from ..types import DataProcessorMetrics, DataProcessorModelRunner, PostProcessDataEnum
+from ..types import DataProcessorMetrics, PostProcessDataEnum
 
 logger = logging.getLogger(__name__)
 
@@ -17,12 +17,9 @@ class PostProcessorApi(ABC):
         self,
         config: FrigateConfig,
         metrics: DataProcessorMetrics,
-        model_runner: DataProcessorModelRunner | None,
     ) -> None:
         self.config = config
         self.metrics = metrics
-        self.model_runner = model_runner
-        pass
 
     @abstractmethod
     def process_data(

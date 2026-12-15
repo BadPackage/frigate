@@ -136,11 +136,10 @@ class GenAiMaintainer:
                 logger.debug("Initializing object description processor")
                 self.object_processor = ObjectDescriptionProcessor(
                     self.config,
-                    _RemoteEmbeddingsAdapter(self.embeddings_context),  # type: ignore[arg-type]
+                    _RemoteEmbeddingsAdapter(self.embeddings_context),
                     self.requestor,
                     self.metrics,
                     self.genai_manager,
-                    None,
                 )
 
     def handle_genai_embed(self, payload: dict[str, Any]) -> list[list[float]]:
@@ -233,7 +232,10 @@ class GenAiMaintainer:
                     and event_type != EventStateEnum.end
                 ):
                     camera_config = self.config.cameras.get(camera)
-                    if camera_config is not None and camera_config.objects.genai.enabled:
+                    if (
+                        camera_config is not None
+                        and camera_config.objects.genai.enabled
+                    ):
                         yuv_frame = self.frame_manager.get(
                             frame_name, camera_config.frame_shape_yuv, frame_time
                         )
