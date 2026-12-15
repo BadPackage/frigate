@@ -27,7 +27,7 @@ const OUTAGE_CLOSE: Duration = Duration::from_secs(5);
 pub fn segment_name(camera: &str, tag: &str, wall: f64) -> String {
     let date = jiff::Timestamp::from_second(wall as i64)
         .map(|t| {
-            t.to_zoned(jiff::tz::TimeZone::system())
+            t.to_zoned_datetime(jiff::tz::TimeZone::system())
                 .strftime("%Y%m%d%H%M%S%z")
                 .to_string()
         })

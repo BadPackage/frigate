@@ -506,7 +506,8 @@ mod tests {
     #[test]
     fn reads_an_http_date_retry_after() {
         let when = jiff::Timestamp::now() + jiff::SignedDuration::from_secs(30);
-        let date = jiff::fmt::rfc2822::to_string(&when.to_zoned(jiff::tz::TimeZone::UTC)).unwrap();
+        let date = jiff::fmt::rfc2822::to_string(&when.to_zoned_datetime(jiff::tz::TimeZone::UTC))
+            .unwrap();
         let after = retry_after(&reply(429, &[("retry-after", &date)], "")).unwrap();
 
         assert!((28.0..=30.0).contains(&after), "{after}");
