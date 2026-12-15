@@ -122,6 +122,7 @@ type HlsVideoPlayerProps = {
   supportsFullscreen: boolean;
   fullscreen: boolean;
   frigateControls?: boolean;
+  hideControls?: boolean;
   inpointOffset?: number;
   onClipEnded?: (currentTime: number) => void;
   onClipPrevious?: (diff: number) => void;
@@ -162,6 +163,7 @@ export default function HlsVideoPlayer({
   supportsFullscreen,
   fullscreen,
   frigateControls = true,
+  hideControls = false,
   inpointOffset = 0,
   onClipEnded,
   onClipPrevious,
@@ -642,7 +644,7 @@ export default function HlsVideoPlayer({
           )}
           video={videoRef.current}
           isPlaying={isPlaying}
-          show={visible && (controls || controlsOpen)}
+          show={visible && !hideControls && (controls || controlsOpen)}
           muted={muted}
           volume={volume}
           features={{

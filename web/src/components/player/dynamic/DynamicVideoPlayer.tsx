@@ -66,6 +66,7 @@ type DynamicVideoPlayerProps = {
   startTimestamp?: number;
   isScrubbing: boolean;
   hotKeys: boolean;
+  hideControls?: boolean;
   supportsFullscreen: boolean;
   fullscreen: boolean;
   onControllerReady: (controller: DynamicVideoController) => void;
@@ -91,6 +92,7 @@ export default function DynamicVideoPlayer({
   startTimestamp,
   isScrubbing,
   hotKeys,
+  hideControls,
   supportsFullscreen,
   fullscreen,
   onControllerReady,
@@ -827,6 +829,7 @@ export default function DynamicVideoPlayer({
           visible={!(isScrubbing || isLoading || releaseHold)}
           currentSource={source}
           hotKeys={hotKeys}
+          hideControls={hideControls}
           supportsFullscreen={supportsFullscreen}
           fullscreen={fullscreen}
           inpointOffset={inpointOffset}
