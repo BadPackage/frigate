@@ -5,11 +5,23 @@ use std::time::{Duration, Instant};
 
 use crate::stats::IngestSnapshot;
 
+/// How much later than at the start of the session the camera may send its
+/// pictures, by its own sender reports, before the session is replaced. The
+/// start is the median of the first reports, so one odd report can't set it.
+const MAX_LEAD_GROWTH: f64 = 1.5;
+const BASELINE_REPORTS: usize = 5;
+const LAGGING_REPORTS: u32 = 3;
+const MIN_SESSION_MS: u64 = 60_000;
+
 #[derive(Default)]
 pub(super) struct Timing {
     first: Option<(Instant, f64, f64)>,
     last: Option<(Instant, f64)>,
     first_report: Option<(Instant, u64)>,
+    leads: Vec<f64>,
+    baseline: Option<f64>,
+    growth: f64,
+    lagging_reports: u32,
     next_update: Option<Instant>,
     stats: IngestSnapshot,
 }
@@ -52,9 +64,25 @@ impl Timing {
         // Compare the report with the last picture at the same local instant.
         // A growing lead can reveal video queued ahead of the RTSP client.
         if let Some((end, last)) = self.last {
-            s.report_lead_ms = Some(millis(
-                rtp - last - received.duration_since(end).as_secs_f64(),
-            ));
+            let lead = rtp - last - received.duration_since(end).as_secs_f64();
+            s.report_lead_ms = Some(millis(lead));
+            match self.baseline {
+                Some(baseline) => {
+                    self.growth = lead - baseline;
+                    if self.growth > MAX_LEAD_GROWTH {
+                        self.lagging_reports += 1;
+                    } else {
+                        self.lagging_reports = 0;
+                    }
+                }
+                None => {
+                    self.leads.push(lead);
+                    if self.leads.len() == BASELINE_REPORTS {
+                        self.leads.sort_by(f64::total_cmp);
+                        self.baseline = Some(self.leads[BASELINE_REPORTS / 2]);
+                    }
+                }
+            }
         }
         if ntp != 0 {
             let (origin, first) = *self.first_report.get_or_insert((received, ntp));
@@ -64,6 +92,15 @@ impl Timing {
                 received.duration_since(origin).as_secs_f64() - sender_elapsed,
             ));
         }
+    }
+
+    /// Seconds the camera has fallen behind its own clock since the session
+    /// started, once enough reports agree. Such a camera queues pictures for
+    /// this connection and sends them no faster than it makes new ones, so
+    /// the delay never shrinks until the connection is replaced.
+    pub(super) fn behind(&self) -> Option<f64> {
+        (self.lagging_reports >= LAGGING_REPORTS && self.stats.elapsed_ms >= MIN_SESSION_MS)
+            .then_some(self.growth)
     }
 
     pub(super) fn published(
@@ -108,6 +145,39 @@ mod tests {
         timing.report(later, 3600.0, 3700 << 32);
         assert_eq!(timing.stats.report_drift_ms, Some(0));
         assert_eq!(timing.stats.report_lead_ms, Some(3000));
+    }
+
+    /// Reports every 10 s on a camera whose reports lead its pictures by
+    /// `lead(t)` and whose pictures are on time.
+    fn session(lead: impl Fn(u32) -> f64, reports: u32) -> Timing {
+        let start = Instant::now();
+        let mut timing = Timing::default();
+        for i in 0..reports {
+            let t = f64::from(i) * 10.0;
+            let at = start + Duration::from_secs_f64(t);
+            timing.video(at, at, at, t, t);
+            timing.report(at, t + lead(i), (100 + u64::from(i) * 10) << 32);
+        }
+        timing
+    }
+
+    #[test]
+    fn a_camera_queueing_pictures_is_behind() {
+        let late = |i: u32| if i < 5 { 0.2 } else { 0.2 + f64::from(i - 4) };
+        assert_eq!(session(late, 6).behind(), None);
+        assert_eq!(session(late, 8).behind(), None);
+        let behind = session(late, 9).behind().unwrap();
+        assert!((behind - 4.0).abs() < 1e-9, "{behind}");
+    }
+
+    #[test]
+    fn odd_reports_and_steady_offsets_are_not_behind() {
+        // An odd first report, then steady video 3 s behind the reports.
+        let odd_first = |i: u32| if i == 0 { -5.0 } else { 3.0 };
+        assert_eq!(session(odd_first, 100).behind(), None);
+        // Two odd reports in a row later on.
+        let odd_later = |i: u32| if (20..22).contains(&i) { 9.0 } else { 0.1 };
+        assert_eq!(session(odd_later, 100).behind(), None);
     }
 
     #[test]

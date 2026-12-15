@@ -280,6 +280,9 @@ impl Worker {
         let empty = Vec::new();
         let objects = payload[3].as_array().unwrap_or(&empty);
         let motion = payload[4].as_array().is_some_and(|m| !m.is_empty());
+        if motion {
+            self.hub.note_motion(camera);
+        }
         let size = config.width as usize * config.height as usize * 3 / 2;
         let birdseye_consumed = self.birdseye_consumed();
         let mut pixels: Option<Option<Arc<Vec<u8>>>> = None;
