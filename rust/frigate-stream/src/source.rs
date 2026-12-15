@@ -240,9 +240,17 @@ pub fn masked(text: &str) -> String {
 const NATIVE_SHORT_SESSION: Duration = Duration::from_secs(30);
 const NATIVE_SHORT_FAILURES: u32 = 3;
 
+/// A session the camera fell behind in is replaced at most this often, so a
+/// camera whose reports drift on their own can't keep interrupting it.
+const BEHIND_COOLDOWN: Duration = Duration::from_secs(600);
+
+/// Nor is it replaced while the camera sees motion, which the gap would miss.
+const BEHIND_MOTION_HOLD: Duration = Duration::from_secs(30);
+
 pub async fn run(stream: Arc<Stream>) {
     let mut ffmpeg_only = std::collections::HashSet::new();
     let mut short_failures = std::collections::HashMap::<String, u32>::new();
+    let mut behind_at = None;
 
     loop {
         for source in stream.sources() {
@@ -251,7 +259,7 @@ pub async fn run(stream: Arc<Stream>) {
 
             let result = match parse(&source) {
                 Source::Rtsp { url, transport } => {
-                    read_rtsp(&stream, &url, transport, NativeAudio::Copy).await
+                    read_rtsp(&stream, &url, transport, NativeAudio::Copy, &mut behind_at).await
                 }
                 Source::Ffmpeg(ffmpeg) => {
                     let native = ffmpeg.native().filter(|_| !ffmpeg_only.contains(&source));
@@ -263,7 +271,8 @@ pub async fn run(stream: Arc<Stream>) {
                     if let Some((url, audio)) = native {
                         let before = stream.connections();
                         let started = std::time::Instant::now();
-                        result = read_rtsp(&stream, url, RtspTransport::Tcp, audio).await;
+                        result = read_rtsp(&stream, url, RtspTransport::Tcp, audio, &mut behind_at)
+                            .await;
                         let failures = short_failures.entry(source.clone()).or_default();
 
                         if result.is_err() && started.elapsed() < NATIVE_SHORT_SESSION {
@@ -336,6 +345,7 @@ async fn read_rtsp(
     source: &str,
     transport: RtspTransport,
     audio_mode: NativeAudio,
+    behind_at: &mut Option<Instant>,
 ) -> Result<(), String> {
     let shown = masked(source);
     let mut url = Url::parse(source).map_err(|e| format!("invalid URL: {e}"))?;
@@ -458,6 +468,15 @@ async fn read_rtsp(
                         ts.elapsed_secs(),
                         sr.ntp_timestamp().0,
                     );
+                    if behind_at.is_none_or(|at| at.elapsed() >= BEHIND_COOLDOWN)
+                        && !stream.moved_within(BEHIND_MOTION_HOLD)
+                        && let Some(behind) = timing.behind()
+                    {
+                        *behind_at = Some(Instant::now());
+                        return Err(format!(
+                            "the camera sent video {behind:.1} s later than when it connected"
+                        ));
+                    }
                 }
                 continue;
             }

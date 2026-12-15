@@ -96,6 +96,14 @@ impl Cameras {
             ),
         };
 
+        self.hub.set_camera_streams(
+            name,
+            config
+                .inputs
+                .iter()
+                .map(|input| input.stream.clone())
+                .collect(),
+        );
         *lock(&audio) = config.audio.clone();
         transcribe.store(config.transcription, Ordering::Relaxed);
         let stop = Arc::new(AtomicBool::new(false));
@@ -120,6 +128,7 @@ impl Cameras {
     }
 
     pub fn remove(&self, name: &str) {
+        self.hub.remove_camera_streams(name);
         if let Some(mut running) = lock(&self.cameras).remove(name) {
             running.stop();
 

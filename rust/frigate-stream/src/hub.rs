@@ -70,6 +70,7 @@ impl Context {
 pub struct Hub {
     pub ctx: Arc<Context>,
     streams: Mutex<BTreeMap<String, Arc<Stream>>>,
+    camera_streams: Mutex<HashMap<String, Vec<String>>>,
 }
 
 impl Hub {
@@ -77,6 +78,22 @@ impl Hub {
         Self {
             ctx,
             streams: Mutex::new(BTreeMap::new()),
+            camera_streams: Mutex::new(HashMap::new()),
+        }
+    }
+
+    pub fn set_camera_streams(&self, camera: &str, streams: Vec<String>) {
+        lock(&self.camera_streams).insert(camera.to_string(), streams);
+    }
+
+    pub fn remove_camera_streams(&self, camera: &str) {
+        lock(&self.camera_streams).remove(camera);
+    }
+
+    pub fn note_motion(&self, camera: &str) {
+        let names = lock(&self.camera_streams).get(camera).cloned();
+        for stream in names.iter().flatten().filter_map(|name| self.get(name)) {
+            *lock(&stream.last_motion) = Some(Instant::now());
         }
     }
 
@@ -176,6 +193,7 @@ pub struct Stream {
     tx: broadcast::Sender<Arc<Frame>>,
     closed: watch::Sender<bool>,
     pub bytes: AtomicU64,
+    last_motion: Mutex<Option<Instant>>,
 }
 
 impl Stream {
@@ -196,7 +214,13 @@ impl Stream {
             tx: broadcast::channel(CHANNEL_FRAMES).0,
             closed: watch::channel(false).0,
             bytes: AtomicU64::new(0),
+            last_motion: Mutex::new(None),
         }
+    }
+
+    /// Whether a camera reading this stream saw motion within `window`.
+    pub fn moved_within(&self, window: Duration) -> bool {
+        lock(&self.last_motion).is_some_and(|at| at.elapsed() < window)
     }
 
     pub fn ctx(&self) -> &Arc<Context> {
@@ -504,4 +528,35 @@ pub fn is_internal(name: &str) -> bool {
 /// stays consistent when a holder panics.
 pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn motion_marks_only_the_cameras_streams() {
+        let hub = Hub::new(Arc::new(Context::new(
+            Handle::current(),
+            "ffmpeg".into(),
+            Hwaccel::None,
+            None,
+            None,
+            Duration::from_secs(1),
+        )));
+        let main = hub.set("main", vec![]);
+        let other = hub.set("other", vec![]);
+        hub.set_camera_streams("front", vec!["main".into(), "missing".into()]);
+
+        hub.note_motion("back");
+        assert!(!main.moved_within(Duration::from_secs(30)));
+
+        hub.note_motion("front");
+        assert!(main.moved_within(Duration::from_secs(30)));
+        assert!(!other.moved_within(Duration::from_secs(30)));
+
+        hub.remove_camera_streams("front");
+        hub.note_motion("front");
+        assert!(!main.moved_within(Duration::ZERO));
+    }
 }

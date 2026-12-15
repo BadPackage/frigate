@@ -199,41 +199,6 @@ enum Event {
     Stop,
 }
 
-fn start_hub(
-    config: &Config,
-    rtsp_auth: Option<(String, String)>,
-) -> Result<(tokio::runtime::Runtime, Arc<Hub>), String> {
-    // Viewer packetization, encryption and audio encoding can occupy a
-    // worker until the next yield. Keep camera sockets and their timers on
-    // their own workers so a busy viewer cannot monopolize their executor.
-    let ingest = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(2)
-        .enable_all()
-        .thread_name("ingest")
-        .build()
-        .map_err(|e| format!("can't start the ingest runtime: {e}"))?;
-    let rtsp_port = if config.rtsp.listen.is_empty() {
-        None
-    } else {
-        config.rtsp_port()
-    };
-    let ctx = Arc::new(Context::new(
-        ingest.handle().clone(),
-        config.ffmpeg_path.clone(),
-        config.ffmpeg_hardware,
-        rtsp_port,
-        rtsp_auth,
-        Duration::from_secs_f64(config.retry_interval.max(1.0)),
-    ));
-    let hub = Arc::new(Hub::new(ctx));
-
-    for (name, sources) in &config.streams {
-        hub.set(name, sources.clone());
-    }
-
-    Ok((ingest, hub))
-}
-
 fn session() -> Result<(), String> {
     let mut lines = std::io::stdin().lock().lines();
     let line = lines
@@ -256,7 +221,24 @@ fn session() -> Result<(), String> {
         (Some(user), Some(password)) if !user.is_empty() => Some((user.clone(), password.clone())),
         _ => None,
     };
-    let (_ingest, hub) = start_hub(&config, rtsp_auth.clone())?;
+    let rtsp_port = if config.rtsp.listen.is_empty() {
+        None
+    } else {
+        config.rtsp_port()
+    };
+    let ctx = Arc::new(Context::new(
+        runtime.handle().clone(),
+        config.ffmpeg_path.clone(),
+        config.ffmpeg_hardware,
+        rtsp_port,
+        rtsp_auth.clone(),
+        Duration::from_secs_f64(config.retry_interval.max(1.0)),
+    ));
+    let hub = Arc::new(Hub::new(ctx));
+
+    for (name, sources) in &config.streams {
+        hub.set(name, sources.clone());
+    }
 
     if !config.rtsp.listen.is_empty() {
         let listener = runtime
@@ -460,25 +442,21 @@ mod tests {
     use frigate_stream::media::{Frame, Kind, Tracks, unix_now};
     use frigate_stream::output::video::h264_track;
 
-    #[test]
-    fn native_rtsp_keeps_reading_while_a_viewer_is_stalled() {
-        let runtime = || {
-            tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .unwrap()
-        };
-        let viewers = runtime();
-        let _guard = viewers.enter();
-        let (_ingest, hub) = start_hub(&Config::from_json("{}").unwrap(), None).unwrap();
-        let camera_runtime = runtime();
-        let listener = camera_runtime
-            .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
-            .unwrap();
+    #[tokio::test]
+    async fn native_rtsp_keeps_reading_with_an_idle_viewer() {
+        let hub = Arc::new(Hub::new(Arc::new(Context::new(
+            tokio::runtime::Handle::current(),
+            "ffmpeg".into(),
+            frigate_stream::config::Hwaccel::None,
+            None,
+            None,
+            Duration::from_secs(1),
+        ))));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let camera = hub.set("camera", vec![]);
         let stream = hub.set("native", vec![format!("rtsp://{addr}/camera")]);
-        let server = camera_runtime.spawn(rtsp::serve(listener, hub, None));
+        let server = tokio::spawn(rtsp::serve(listener, hub, None));
 
         // One black 32x32 x264 IDR and its SPS/PPS.
         let video = h264_track(b"\0\0\x01\x67\x42\xc0\x0a\xda\x25\xb0\x11\x00\x00\x03\x00\x01\x00\x00\x03\x00\x32\x0f\x12\x26\xa0\0\0\x01\x68\xce\x0f\xc8").unwrap();
@@ -491,42 +469,37 @@ mod tests {
         let viewer = stream
             .subscribe("webrtc")
             .live(frigate_stream::hub::VIEWER_MAX_DELAY);
-        // Drive only the mock camera and detector. Neither the viewer's
-        // executor nor its subscription can make progress.
-        camera_runtime.block_on(async {
-            tokio::time::timeout(Duration::from_secs(10), async {
-                // Advance past a 32-bit RTP wrap, waiting for each picture before
-                // sending the next so buffering even one would stall the test.
-                for i in 0..=5400 {
-                    let pts = i * 9 * 90000;
-                    camera.publish(Frame {
-                        tracks: tracks.clone(),
-                        kind: Kind::Video,
-                        pts,
-                        cts: 0,
-                        key: true,
-                        data: bytes::Bytes::from_static(
-                            b"\0\0\0\x0c\x65\x88\x84\x3a\x26\x28\x00\x09\x02\xc9\xd7\x5e",
-                        ),
-                        wall: unix_now(),
-                    });
-                    let frame = sub.recv().await.ok().expect("native video");
-                    assert_eq!(frame.pts, pts);
-                }
-            })
-            .await
-            .unwrap();
-        });
+        // A viewer that never drains its queue must not hold up detection.
+        tokio::time::timeout(Duration::from_secs(10), async {
+            // Advance past a 32-bit RTP wrap, waiting for each picture before
+            // sending the next so buffering even one would stall the test.
+            for i in 0..=5400 {
+                let pts = i * 9 * 90000;
+                camera.publish(Frame {
+                    tracks: tracks.clone(),
+                    kind: Kind::Video,
+                    pts,
+                    cts: 0,
+                    key: true,
+                    data: bytes::Bytes::from_static(
+                        b"\0\0\0\x0c\x65\x88\x84\x3a\x26\x28\x00\x09\x02\xc9\xd7\x5e",
+                    ),
+                    wall: unix_now(),
+                });
+                let frame = sub.recv().await.ok().expect("native video");
+                assert_eq!(frame.pts, pts);
+            }
+        })
+        .await
+        .unwrap();
         // A refresh should join the current GOP on the same connection.
         drop(viewer);
         let mut refreshed = stream.subscribe("mse");
-        let latest = camera_runtime.block_on(async {
-            tokio::time::timeout(Duration::from_secs(2), refreshed.recv())
-                .await
-                .unwrap()
-                .ok()
-                .expect("latest key frame")
-        });
+        let latest = tokio::time::timeout(Duration::from_secs(2), refreshed.recv())
+            .await
+            .unwrap()
+            .ok()
+            .expect("latest key frame");
         assert_eq!(latest.pts, 5400 * 9 * 90000);
         assert_eq!(stream.connections(), 1);
         assert!(stream.with_status(|s| s.ingest.is_some()));
