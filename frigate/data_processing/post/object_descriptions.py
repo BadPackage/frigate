@@ -5,7 +5,7 @@ import logging
 import os
 import threading
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import cv2
 import numpy as np
@@ -14,7 +14,6 @@ from peewee import DoesNotExist
 from frigate.comms.inter_process import InterProcessRequestor
 from frigate.config import CameraConfig, FrigateConfig
 from frigate.const import CLIPS_DIR, UPDATE_EVENT_DESCRIPTION
-from frigate.data_processing.post.semantic_trigger import SemanticTriggerProcessor
 from frigate.data_processing.types import PostProcessDataEnum
 from frigate.genai.manager import GenAIClientManager
 from frigate.models import Event
@@ -22,9 +21,6 @@ from frigate.types import TrackedObjectUpdateTypesEnum
 from frigate.util.builtin import EventsPerSecond, InferenceSpeed
 from frigate.util.file import get_event_thumbnail_bytes, load_event_snapshot_image
 from frigate.util.image import create_thumbnail, ensure_jpeg_bytes
-
-if TYPE_CHECKING:
-    from frigate.embeddings.embeddings import Embeddings
 
 from ..post.api import PostProcessorApi
 from ..types import DataProcessorMetrics
@@ -38,19 +34,17 @@ class ObjectDescriptionProcessor(PostProcessorApi):
     def __init__(
         self,
         config: FrigateConfig,
-        embeddings: Embeddings,
+        embeddings: Any,
         requestor: InterProcessRequestor,
         metrics: DataProcessorMetrics,
         genai_manager: GenAIClientManager,
-        semantic_trigger_processor: SemanticTriggerProcessor | None,
     ):
-        super().__init__(config, metrics, None)
+        super().__init__(config, metrics)
         self.config = config
         self.embeddings = embeddings
         self.requestor = requestor
         self.metrics = metrics
         self.genai_manager = genai_manager
-        self.semantic_trigger_processor = semantic_trigger_processor
         self.tracked_events: dict[str, list[Any]] = {}
         self.early_request_sent: dict[str, bool] = {}
         self.object_desc_speed = InferenceSpeed(self.metrics.object_desc_speed)
@@ -377,13 +371,6 @@ class ObjectDescriptionProcessor(PostProcessorApi):
         # Embed the description
         if self.config.semantic_search.enabled:
             self.embeddings.embed_description(str(event.id), description)
-
-            # Check semantic trigger for this description
-            if self.semantic_trigger_processor is not None:
-                self.semantic_trigger_processor.process_data(
-                    {"event_id": event.id, "camera": event.camera, "type": "text"},
-                    PostProcessDataEnum.tracked_object,
-                )
 
         # Update inference timing metrics
         self.object_desc_speed.update(datetime.datetime.now().timestamp() - start)

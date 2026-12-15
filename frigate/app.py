@@ -5,7 +5,6 @@ import os
 import secrets
 import shutil
 import sys
-from collections.abc import Callable
 from multiprocessing import Queue
 from multiprocessing.managers import DictProxy, SyncManager
 from multiprocessing.synchronize import Event as MpEvent
@@ -95,7 +94,6 @@ from frigate.track.object_processing import TrackedObjectProcessor
 from frigate.track.receiver import TrackedObjectReceiver
 from frigate.util.builtin import empty_and_close_queue
 from frigate.util.ownership import chown_to_runtime, find_unwritable_database_path
-from frigate.util.process import FrigateProcess
 from frigate.util.services import set_file_limit
 from frigate.util.thread_guard import ThreadGuard
 from frigate.version import VERSION
@@ -383,7 +381,9 @@ class FrigateApp:
             runner.name: os.path.join(SHM_DIR, f"frigate_detector_{runner.index}")
             for runner in runners
         }
-        embeddings_stats_path = os.path.join(SHM_DIR, "frigate_detector_embeddings.json")
+        embeddings_stats_path = os.path.join(
+            SHM_DIR, "frigate_detector_embeddings.json"
+        )
         self.inference_server = InferenceServer(
             runners,
             self.stop_event,

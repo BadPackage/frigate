@@ -340,7 +340,7 @@ class InferenceServer:
             with open(self.embeddings_stats_path, encoding="utf-8") as f:
                 data = json.load(f)
             return data if isinstance(data, dict) else {}
-        except (OSError, ValueError):
+        except OSError, ValueError:
             return {}
 
     def _reset_detection_starts(self) -> None:
