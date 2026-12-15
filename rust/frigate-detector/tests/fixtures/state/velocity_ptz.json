@@ -1,0 +1,229 @@
+{
+  "velocity": [
+    {
+      "speed": 1.8229166666666663,
+      "angle": 0.0
+    },
+    {
+      "speed": 3.0046260628866577,
+      "angle": 146.30993247402023
+    }
+  ],
+  "max_target_box_03": 0.1821814557051778,
+  "ptz_moving_cases": [
+    {
+      "args": [
+        10.0,
+        0.0,
+        0.0
+      ],
+      "result": false
+    },
+    {
+      "args": [
+        10.0,
+        5.0,
+        0.0
+      ],
+      "result": true
+    },
+    {
+      "args": [
+        10.0,
+        5.0,
+        12.0
+      ],
+      "result": true
+    },
+    {
+      "args": [
+        13.0,
+        5.0,
+        12.0
+      ],
+      "result": false
+    }
+  ],
+  "ptz_steps": [
+    {
+      "input": {
+        "id": "obj1",
+        "box": [
+          900,
+          260,
+          1020,
+          480
+        ],
+        "centroid": [
+          960,
+          370
+        ],
+        "vel": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0
+          ]
+        ],
+        "frame_time": 1700000100.0
+      },
+      "moves": [
+        {
+          "camera": "ptz_cam",
+          "frame_time": 1700000100.0,
+          "pan": 0.5,
+          "tilt": -0.02777777777777768,
+          "zoom": -0.5868660658643832
+        }
+      ],
+      "metrics": {}
+    },
+    {
+      "input": {
+        "id": "obj1",
+        "box": [
+          920,
+          260,
+          1040,
+          480
+        ],
+        "centroid": [
+          980,
+          370
+        ],
+        "vel": [
+          [
+            10.0,
+            0.0
+          ],
+          [
+            10.0,
+            0.0
+          ]
+        ],
+        "frame_time": 1700000100.4
+      },
+      "moves": [
+        {
+          "camera": "ptz_cam",
+          "frame_time": 1700000100.4,
+          "pan": 0.6046875,
+          "tilt": -0.02777777777777768,
+          "zoom": -0.22410042686044873
+        }
+      ],
+      "metrics": {
+        "target_box": 0.4131339341356169,
+        "original_target_box": 0.4131339341356169,
+        "valid_velocity": true,
+        "velocity": [
+          10.0,
+          0.0,
+          10.0,
+          0.0
+        ],
+        "distance": 125.89192314188578,
+        "below_distance_threshold": false
+      }
+    },
+    {
+      "input": {
+        "id": "obj1",
+        "box": [
+          590,
+          310,
+          690,
+          410
+        ],
+        "centroid": [
+          640,
+          360
+        ],
+        "vel": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0
+          ]
+        ],
+        "frame_time": 1700000100.8
+      },
+      "moves": [
+        {
+          "camera": "ptz_cam",
+          "frame_time": 1700000100.8,
+          "pan": 0.0,
+          "tilt": 0.0,
+          "zoom": -0.35652388095412935
+        }
+      ],
+      "metrics": {
+        "target_box": 0.3550194244652119,
+        "original_target_box": 0.4131339341356169,
+        "valid_velocity": true,
+        "velocity": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "distance": 363.4631855027785,
+        "below_distance_threshold": true
+      }
+    },
+    {
+      "input": {
+        "id": "obj1",
+        "box": [
+          200,
+          150,
+          420,
+          550
+        ],
+        "centroid": [
+          310,
+          350
+        ],
+        "vel": [
+          [
+            12.0,
+            -4.0
+          ],
+          [
+            14.0,
+            -2.0
+          ]
+        ],
+        "frame_time": 1700000101.2
+      },
+      "moves": [
+        {
+          "camera": "ptz_cam",
+          "frame_time": 1700000101.2,
+          "pan": -0.421875,
+          "tilt": 0.06666666666666665,
+          "zoom": -0.34806852296810664
+        }
+      ],
+      "metrics": {
+        "target_box": 0.3550194244652119,
+        "original_target_box": 0.4131339341356169,
+        "valid_velocity": true,
+        "velocity": [
+          12.0,
+          -4.0,
+          14.0,
+          -2.0
+        ],
+        "distance": 91.45651189836207,
+        "below_distance_threshold": false
+      }
+    }
+  ]
+}

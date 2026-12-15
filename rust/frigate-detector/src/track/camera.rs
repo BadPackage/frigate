@@ -128,7 +128,7 @@ pub struct PtzState {
     pub reset: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Attribute {
     pub label: String,
     pub score: f64,

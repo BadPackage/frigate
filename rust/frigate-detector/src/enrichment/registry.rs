@@ -9,6 +9,7 @@ use crate::classify::ClassifyEngine;
 use crate::config::ProviderOptions;
 use crate::face::FaceEngine;
 use crate::semantic::SemanticEngine;
+use crate::state::coordinator::StateRegistry;
 use crate::whisper::{WhisperBackend, WhisperEngine};
 
 fn default_shm_dir() -> PathBuf {
@@ -25,6 +26,7 @@ pub struct EnrichmentRegistry {
     pub(super) face: Arc<FaceEngine>,
     pub(super) classify: Arc<ClassifyEngine>,
     pub(super) whisper: Arc<dyn WhisperBackend>,
+    pub(super) state: Arc<StateRegistry>,
 }
 
 impl EnrichmentRegistry {
@@ -58,6 +60,7 @@ impl EnrichmentRegistry {
             face: Arc::new(FaceEngine::new(runner.clone(), shm_dir.clone())),
             classify: Arc::new(ClassifyEngine::new(runner, shm_dir)),
             whisper,
+            state: Arc::new(StateRegistry::new()),
         }
     }
 
@@ -79,6 +82,10 @@ impl EnrichmentRegistry {
 
     pub fn whisper_backend(&self) -> Arc<dyn WhisperBackend> {
         self.whisper.clone()
+    }
+
+    pub fn state_registry(&self) -> Arc<StateRegistry> {
+        self.state.clone()
     }
 
     pub(super) fn unload_model(&self, model_id: u64) {

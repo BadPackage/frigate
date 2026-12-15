@@ -186,6 +186,7 @@ class InferenceServer:
         camera_stats_path: str | None = None,
         embeddings_stats_path: str | None = None,
         embeddings_config: dict[str, Any] | None = None,
+        state_ipc: dict[str, str] | None = None,
         enrichment_socket: str | None = None,
         output_endpoint: str = TRACKED_OBJECTS_ENDPOINT,
         shm_dir: str = SHM_DIR,
@@ -200,6 +201,7 @@ class InferenceServer:
             shm_dir, "frigate_detector_embeddings.json"
         )
         self.embeddings_config = embeddings_config
+        self.state_ipc = state_ipc
         self.enrichment_socket = enrichment_socket or enrichment_socket_path()
         self.output_endpoint = output_endpoint
         self.shm_dir = shm_dir
@@ -214,6 +216,7 @@ class InferenceServer:
         self._lock = threading.Lock()
         # latest camera commands across all runners, replayed after a restart
         self._cameras: dict[str, dict[str, Any]] = {}
+        self._ptz_runtime: dict[str, dict[str, Any]] = {}
         self._stdin_lock = threading.Lock()
 
         self._detector_configs: dict[str, DetectorConfig] = {}
@@ -327,12 +330,32 @@ class InferenceServer:
         }
         if self.embeddings_config is not None:
             cfg["embeddings"] = self.embeddings_config
+        if self.state_ipc is not None:
+            cfg["state_ipc"] = self.state_ipc
         return cfg
 
     def send_embeddings_update(self, update: dict[str, Any]) -> None:
         """Forward a live embeddings/enrichment config update to frigate-detector."""
         with self._stdin_lock:
             self._send({"command": "embeddings_update", **update})
+
+    def send_ptz_runtime(
+        self,
+        camera: str,
+        status: dict[str, Any],
+        *,
+        clear_tracking: bool = False,
+    ) -> None:
+        """Forward PTZ autotracker initialization/calibration runtime status."""
+        cmd = {
+            "command": "ptz_runtime",
+            "name": camera,
+            "status": status,
+            "clear_tracking": clear_tracking,
+        }
+        with self._stdin_lock:
+            self._ptz_runtime[camera] = {**cmd, "clear_tracking": False}
+            self._send(cmd)
 
     def embeddings_stats(self) -> dict[str, Any]:
         """Read the latest embeddings & enrichment metrics snapshot from /dev/shm."""
@@ -399,6 +422,7 @@ class InferenceServer:
                 return
 
             self._cameras.pop(camera, None)
+            self._ptz_runtime.pop(camera, None)
             self._send({"command": "remove_camera", "name": camera})
 
     def camera_stats(self) -> dict[str, Any]:
@@ -482,6 +506,9 @@ class InferenceServer:
 
                     for command in self._cameras.values():
                         self._send(command)
+
+                    for ptz_cmd in self._ptz_runtime.values():
+                        self._send(ptz_cmd)
 
             self._forward_logs(process)
             code = process.wait()

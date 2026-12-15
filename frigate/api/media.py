@@ -36,7 +36,6 @@ from frigate.api.defs.query.media_query_parameters import (
     MediaMjpegFeedQueryParams,
 )
 from frigate.api.defs.tags import Tags
-from frigate.camera.state import CameraState
 from frigate.config import FrigateConfig
 from frigate.config.camera.snapshots import SnapshotsConfig
 from frigate.const import (
@@ -933,38 +932,39 @@ async def event_snapshot(
                 status_code=404,
             )
     else:
-        # see if the object is currently being tracked
-        camera_states: list[CameraState] = (
-            request.app.detected_frames_processor.get_camera_states()
-        )
-
-        for camera_state in camera_states:
-            tracked_obj = camera_state.tracked_objects.get(event_id)
-
-            if tracked_obj is None:
-                continue
-
-            await require_camera_access(camera_state.name, request=request)
-
+        # see if the object is currently being tracked in frigate-detector
+        cam_name = request.app.detected_frames_processor.has_tracked_object(event_id)
+        if cam_name is not None:
+            await require_camera_access(cam_name, request=request)
+            camera_config = request.app.frigate_config.cameras.get(cam_name)
             try:
-                snapshot_settings = _resolve_snapshot_settings(
-                    camera_state.camera_config.snapshots, params
+                snapshot_settings = (
+                    _resolve_snapshot_settings(camera_config.snapshots, params)
+                    if camera_config is not None
+                    else {
+                        "timestamp": params.timestamp,
+                        "bounding_box": params.bbox,
+                        "crop": params.crop,
+                        "height": params.h,
+                        "quality": params.quality,
+                    }
                 )
-                jpg_bytes, frame_time = tracked_obj.get_img_bytes(
-                    ext="jpg",
-                    timestamp=snapshot_settings["timestamp"],
-                    bounding_box=snapshot_settings["bounding_box"],
-                    crop=snapshot_settings["crop"],
-                    height=snapshot_settings["height"],
-                    quality=snapshot_settings["quality"],
+                _, jpg_bytes, frame_time = (
+                    request.app.detected_frames_processor.get_event_snapshot(
+                        event_id,
+                        ext="jpg",
+                        timestamp=snapshot_settings["timestamp"],
+                        bounding_box=snapshot_settings["bounding_box"],
+                        crop=snapshot_settings["crop"],
+                        height=snapshot_settings["height"],
+                        quality=snapshot_settings["quality"],
+                    )
                 )
             except Exception:
                 return JSONResponse(
                     content={"success": False, "message": "Ongoing event not found"},
                     status_code=404,
                 )
-
-            break
 
     if jpg_bytes is None:
         return JSONResponse(
@@ -1013,26 +1013,21 @@ async def event_thumbnail(
         thumbnail_bytes = None
 
     if not thumbnail_bytes:
-        # see if the object is currently being tracked
-        camera_states = request.app.detected_frames_processor.get_camera_states()
-
-        for camera_state in camera_states:
-            tracked_obj = camera_state.tracked_objects.get(event_id)
-
-            if tracked_obj is None:
-                continue
-
-            await require_camera_access(camera_state.name, request=request)
-
+        # see if the object is currently being tracked in frigate-detector
+        cam_name = request.app.detected_frames_processor.has_tracked_object(event_id)
+        if cam_name is not None:
+            await require_camera_access(cam_name, request=request)
             try:
-                thumbnail_bytes = tracked_obj.get_thumbnail(extension.value)
+                _, thumbnail_bytes = (
+                    request.app.detected_frames_processor.get_event_thumbnail(
+                        event_id, extension.value
+                    )
+                )
             except Exception:
                 return JSONResponse(
                     content={"success": False, "message": "Event not found"},
                     status_code=404,
                 )
-
-            break
 
     if not thumbnail_bytes:
         return JSONResponse(
@@ -1254,17 +1249,11 @@ async def event_snapshot_clean(request: Request, event_id: str, download: bool =
                 status_code=404,
             )
         if event.end_time is None:
-            # see if the object is currently being tracked
+            # see if the object is currently being tracked in frigate-detector
             try:
-                camera_states = (
-                    request.app.detected_frames_processor.get_camera_states()
+                _, webp_bytes = (
+                    request.app.detected_frames_processor.get_event_clean_webp(event_id)
                 )
-                for camera_state in camera_states:
-                    if event_id in camera_state.tracked_objects:
-                        tracked_obj = camera_state.tracked_objects.get(event_id)
-                        if tracked_obj is not None:
-                            webp_bytes = tracked_obj.get_clean_webp()
-                            break
             except Exception:
                 return JSONResponse(
                     content={"success": False, "message": "Event not found"},

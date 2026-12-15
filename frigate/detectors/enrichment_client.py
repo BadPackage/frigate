@@ -777,6 +777,126 @@ class EnrichmentClient:
             model_size=str(resp.get("model_size") or model_size),
         )
 
+    def state_current_frame(
+        self,
+        camera: str,
+        draw_options: dict[str, Any] | None = None,
+    ) -> tuple[np.ndarray | None, float]:
+        """Fetch the latest BGR frame (with optional overlays) from frigate-detector."""
+        opts = draw_options or {}
+        header: dict[str, Any] = {
+            "op": "state_current_frame",
+            "camera": camera,
+            "draw_options": {
+                "bounding_boxes": bool(opts.get("bounding_boxes", False)),
+                "timestamp": bool(opts.get("timestamp", False)),
+                "zones": bool(opts.get("zones", False)),
+                "mask": bool(opts.get("mask", False)),
+                "motion_boxes": bool(opts.get("motion_boxes", False)),
+                "regions": bool(opts.get("regions", False)),
+                "paths": bool(opts.get("paths", False)),
+            },
+        }
+        resp, payload = self._rpc(header, timeout=5.0, retry_on_stale=True)
+        if not resp.get("found"):
+            return None, 0.0
+        h = int(resp["height"])
+        w = int(resp["width"])
+        c = int(resp["channels"])
+        ft = float(resp["frame_time"])
+        if len(payload) != h * w * c:
+            return None, ft
+        frame = np.frombuffer(payload, dtype=np.uint8).reshape((h, w, c)).copy()
+        return frame, ft
+
+    def state_current_frame_time(self, camera: str) -> float:
+        """Fetch the latest tracked frame timestamp for a camera."""
+        resp, _ = self._rpc(
+            {"op": "state_current_frame_time", "camera": camera},
+            timeout=2.0,
+            retry_on_stale=True,
+        )
+        return float(resp.get("frame_time", 0.0))
+
+    def state_event_snapshot(
+        self,
+        event_id: str,
+        ext: str = "jpg",
+        *,
+        timestamp: bool | None = None,
+        bounding_box: bool | None = None,
+        crop: bool | None = None,
+        height: int | None = None,
+        quality: int | None = None,
+    ) -> tuple[str | None, bytes | None, float]:
+        """Fetch an encoded snapshot for an ongoing tracked object."""
+        header: dict[str, Any] = {
+            "op": "state_event_snapshot",
+            "event_id": event_id,
+            "ext": ext,
+        }
+        if timestamp is not None:
+            header["timestamp"] = timestamp
+        if bounding_box is not None:
+            header["bounding_box"] = bounding_box
+        if crop is not None:
+            header["crop"] = crop
+        if height is not None:
+            header["height"] = height
+        if quality is not None:
+            header["quality"] = quality
+        resp, payload = self._rpc(header, timeout=5.0, retry_on_stale=True)
+        if not resp.get("found"):
+            return None, None, 0.0
+        return resp.get("camera"), bytes(payload), float(resp.get("frame_time", 0.0))
+
+    def state_event_thumbnail(
+        self, event_id: str, ext: str = "webp"
+    ) -> tuple[str | None, bytes | None]:
+        """Fetch an encoded thumbnail for an ongoing tracked object."""
+        resp, payload = self._rpc(
+            {"op": "state_event_thumbnail", "event_id": event_id, "ext": ext},
+            timeout=5.0,
+            retry_on_stale=True,
+        )
+        if not resp.get("found"):
+            return None, None
+        return resp.get("camera"), bytes(payload)
+
+    def state_event_clean_webp(self, event_id: str) -> tuple[str | None, bytes | None]:
+        """Fetch a clean WebP snapshot for an ongoing tracked object."""
+        resp, payload = self._rpc(
+            {"op": "state_event_clean_webp", "event_id": event_id},
+            timeout=5.0,
+            retry_on_stale=True,
+        )
+        if not resp.get("found"):
+            return None, None
+        return resp.get("camera"), bytes(payload)
+
+    def state_has_tracked_object(self, event_id: str) -> str | None:
+        """Return the camera name if event_id is an active tracked object, else None."""
+        resp, _ = self._rpc(
+            {"op": "state_has_tracked_object", "event_id": event_id},
+            timeout=2.0,
+            retry_on_stale=True,
+        )
+        cam = resp.get("camera")
+        return str(cam) if cam is not None else None
+
+    def state_live_objects(
+        self, camera: str
+    ) -> tuple[float, list[dict[str, Any]]] | None:
+        """Fetch the current frame time and active tracked object dicts for a camera."""
+        resp, _ = self._rpc(
+            {"op": "state_live_objects", "camera": camera},
+            timeout=2.0,
+            retry_on_stale=True,
+        )
+        if not resp.get("found"):
+            return None
+        return float(resp.get("frame_time", 0.0)), list(resp.get("objects") or [])
+
 
 _default_client: EnrichmentClient | None = None
 _default_client_lock = threading.Lock()

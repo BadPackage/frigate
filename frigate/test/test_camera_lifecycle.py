@@ -3,118 +3,13 @@
 import asyncio
 import os
 import tempfile
-import threading
 import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from frigate.ptz.autotrack import PtzAutoTracker
 from frigate.review.maintainer import ReviewSegmentMaintainer
-from frigate.track.object_processing import TrackedObjectProcessor
 from frigate.util import camera_cleanup
-
-
-def _make_processor() -> TrackedObjectProcessor:
-    """Build a processor with no cameras, bypassing __init__."""
-    processor = TrackedObjectProcessor.__new__(TrackedObjectProcessor)
-    processor.camera_states = {}
-    processor.camera_states_lock = threading.Lock()
-    processor.config = SimpleNamespace(cameras={})
-    processor.event_sender = MagicMock()
-    processor.detection_publisher = MagicMock()
-    processor.ongoing_manual_events = {}
-    return processor
-
-
-class TestObjectProcessorUnknownCamera(unittest.TestCase):
-    def test_save_lpr_snapshot_ignores_unknown_camera(self):
-        processor = _make_processor()
-
-        # 1x1 png, base64; decoding must not be what fails
-        payload = (
-            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
-            "1234.5-abcdef",
-            "deleted_cam",
-        )
-
-        processor.save_lpr_snapshot(payload)
-
-        processor.event_sender.publish.assert_not_called()
-
-    def test_create_manual_event_ignores_unknown_camera(self):
-        processor = _make_processor()
-
-        payload = (
-            1234.5,
-            "deleted_cam",
-            "person",
-            "1234.5-abcdef",
-            True,
-            0.9,
-            None,
-            None,
-            "api",
-            False,
-            None,
-        )
-
-        processor.create_manual_event(payload)
-
-        processor.event_sender.publish.assert_not_called()
-        self.assertEqual(processor.ongoing_manual_events, {})
-
-    def test_create_lpr_event_ignores_unknown_camera(self):
-        processor = _make_processor()
-
-        payload = (
-            1234.5,
-            "deleted_cam",
-            "license_plate",
-            "1234.5-abcdef",
-            True,
-            0.9,
-            None,
-            "ABC123",
-        )
-
-        processor.create_lpr_event(payload)
-
-        processor.event_sender.publish.assert_not_called()
-        self.assertEqual(processor.ongoing_manual_events, {})
-
-    def test_create_manual_event_ignores_camera_added_but_not_yet_drained(self):
-        """The add window: present in config.cameras, absent from camera_states.
-
-        debug_replay writes the camera into the shared config before publishing
-        add, so a guard on config.cameras passes here and falls through to
-        camera_states. This test fails against such a guard.
-        """
-        processor = _make_processor()
-        processor.config = SimpleNamespace(
-            cameras={
-                "new_cam": SimpleNamespace(
-                    record=SimpleNamespace(event_pre_capture=5, enabled=True)
-                )
-            }
-        )
-
-        payload = (
-            1234.5,
-            "new_cam",
-            "person",
-            "1234.5-abcdef",
-            True,
-            0.9,
-            None,
-            None,
-            "api",
-            False,
-            None,
-        )
-
-        processor.create_manual_event(payload)
-
-        processor.event_sender.publish.assert_not_called()
 
 
 class TestReviewMaintainerRemoval(unittest.TestCase):
@@ -154,26 +49,24 @@ class TestAutotrackerMoveQueue(unittest.TestCase):
         tracker.onvif._move_relative.assert_not_called()
 
 
-class TestCameraStateAccessors(unittest.TestCase):
-    def test_get_camera_state_returns_none_for_unknown_camera(self):
-        processor = _make_processor()
+class TestDetectedFramesProxyFallback(unittest.TestCase):
+    def test_get_current_frame_time_is_zero_when_rpc_unavailable(self):
+        from frigate.detectors.enrichment_client import EnrichmentError
+        from frigate.track.object_processing import DetectedFramesProxy
 
-        self.assertIsNone(processor.get_camera_state("deleted_cam"))
+        client = MagicMock()
+        client.state_current_frame_time.side_effect = EnrichmentError("offline")
+        client.state_has_tracked_object.side_effect = EnrichmentError("offline")
+        client.state_live_objects.side_effect = EnrichmentError("offline")
+        cfg = SimpleNamespace(
+            cameras={},
+            birdseye=SimpleNamespace(enabled=False, restream=False),
+        )
+        proxy = DetectedFramesProxy(cfg, enrichment_client=client)  # type: ignore[arg-type]
 
-    def test_get_camera_states_returns_a_snapshot_not_a_view(self):
-        """A live values() view raises RuntimeError if the writer pops mid-iteration."""
-        processor = _make_processor()
-        processor.camera_states = {"one": MagicMock(), "two": MagicMock()}
-
-        states = processor.get_camera_states()
-        processor.camera_states.pop("one")
-
-        self.assertEqual(len(states), 2)
-
-    def test_get_current_frame_time_is_zero_for_unknown_camera(self):
-        processor = _make_processor()
-
-        self.assertEqual(processor.get_current_frame_time("deleted_cam"), 0.0)
+        self.assertEqual(proxy.get_current_frame_time("deleted_cam"), 0.0)
+        self.assertIsNone(proxy.has_tracked_object("1234.5-abcdef"))
+        self.assertIsNone(proxy.get_live_objects("deleted_cam"))
 
 
 class TestCameraFileCleanup(unittest.TestCase):

@@ -20,6 +20,7 @@ use frigate_detector::enrichment::{EnrichmentRegistry, EnrichmentServer};
 use frigate_detector::host::{Command, DetectorFactory, EngineDetector, Host, write_stats};
 use frigate_detector::maintainer::MaintainerHandle;
 use frigate_detector::shm::Stats;
+use frigate_detector::state::coordinator::{StateCoordinatorHandle, StateRegistry};
 use frigate_detector::{error, info};
 
 /// How often the camera stats file is written. Frigate's camera watchdog
@@ -156,7 +157,27 @@ fn run() -> Result<(), String> {
         factories.insert(runner.name.clone(), factory);
     }
 
-    let mut host = Host::new(factories, &config.output_endpoint, &config.shm_dir);
+    let state_registry = registry
+        .as_ref()
+        .map(|r| r.state_registry())
+        .unwrap_or_else(|| Arc::new(StateRegistry::new()));
+
+    let state_coordinator = if let Some(ipc_cfg) = &config.state_ipc {
+        Some(Arc::new(StateCoordinatorHandle::spawn(
+            ipc_cfg.to_endpoints(),
+            state_registry.clone(),
+        )?))
+    } else {
+        None
+    };
+
+    let mut host = Host::with_state(
+        factories,
+        &config.output_endpoint,
+        &config.shm_dir,
+        Some(state_registry),
+        state_coordinator.clone(),
+    );
 
     if let Some(path) = config.camera_stats_path.clone() {
         let stats = host.stats.clone();
@@ -203,6 +224,12 @@ fn run() -> Result<(), String> {
     }
 
     host.shutdown();
+    drop(host);
+    if let Some(coord) = state_coordinator
+        && let Ok(mut c) = Arc::try_unwrap(coord)
+    {
+        c.stop();
+    }
     if let Some(mut m) = maintainer.take() {
         m.stop();
     }

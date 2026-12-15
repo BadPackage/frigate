@@ -8,6 +8,42 @@ use serde::Deserialize;
 
 use crate::decode::ModelType;
 use crate::maintainer::config::EmbeddingsMaintainerConfig;
+use crate::state::coordinator::{
+    DEFAULT_COMMS_ENDPOINT, DEFAULT_PROXY_PUB, DEFAULT_PROXY_SUB, StateIpcEndpoints,
+};
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StateIpcConfig {
+    #[serde(default = "default_proxy_pub")]
+    pub proxy_pub: String,
+    #[serde(default = "default_proxy_sub")]
+    pub proxy_sub: String,
+    #[serde(default = "default_comms")]
+    pub comms: String,
+}
+
+impl StateIpcConfig {
+    pub fn to_endpoints(&self) -> StateIpcEndpoints {
+        StateIpcEndpoints {
+            proxy_pub: self.proxy_pub.clone(),
+            proxy_sub: self.proxy_sub.clone(),
+            comms: self.comms.clone(),
+        }
+    }
+}
+
+fn default_proxy_pub() -> String {
+    DEFAULT_PROXY_PUB.to_string()
+}
+
+fn default_proxy_sub() -> String {
+    DEFAULT_PROXY_SUB.to_string()
+}
+
+fn default_comms() -> String {
+    DEFAULT_COMMS_ENDPOINT.to_string()
+}
 
 /// Layout the model wants its input in. Frames always arrive as NHWC.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
@@ -110,6 +146,8 @@ pub struct ServerConfig {
     #[serde(default)]
     pub embeddings: Option<EmbeddingsMaintainerConfig>,
     #[serde(default)]
+    pub state_ipc: Option<StateIpcConfig>,
+    #[serde(default)]
     pub tensorrt_fp16: bool,
     #[serde(default)]
     pub migraphx_library: Option<PathBuf>,
@@ -186,6 +224,7 @@ impl Config {
             camera_stats_path: self.camera_stats_path,
             enrichment_socket: None,
             embeddings: None,
+            state_ipc: None,
             tensorrt_fp16: self.tensorrt_fp16,
             migraphx_library: self.migraphx_library,
         }

@@ -12,6 +12,7 @@ use crate::face::{
     FaceProcessShmParams, FaceProcessShmResult,
 };
 use crate::semantic::SemanticKind;
+use crate::state::config::DrawOptions;
 use crate::whisper::{WhisperSegmentsResult, WhisperWavResult};
 
 pub const MAX_HEADER_BYTES: usize = 16 * 1024 * 1024;
@@ -138,6 +139,41 @@ pub(super) enum Request {
         model_dir: Option<PathBuf>,
         audio_bytes: usize,
     },
+    StateCurrentFrame {
+        camera: String,
+        #[serde(default)]
+        draw_options: DrawOptions,
+    },
+    StateCurrentFrameTime {
+        camera: String,
+    },
+    StateEventSnapshot {
+        event_id: String,
+        ext: String,
+        #[serde(default)]
+        timestamp: Option<bool>,
+        #[serde(default)]
+        bounding_box: Option<bool>,
+        #[serde(default)]
+        crop: Option<bool>,
+        #[serde(default)]
+        height: Option<u32>,
+        #[serde(default)]
+        quality: Option<u8>,
+    },
+    StateEventThumbnail {
+        event_id: String,
+        ext: String,
+    },
+    StateEventCleanWebp {
+        event_id: String,
+    },
+    StateHasTrackedObject {
+        event_id: String,
+    },
+    StateLiveObjects {
+        camera: String,
+    },
 }
 
 #[derive(Debug, Serialize)]
@@ -212,6 +248,42 @@ pub(super) enum ResponseHeader {
         ok: bool,
         #[serde(flatten)]
         result: WhisperSegmentsResult,
+    },
+    StateCurrentFrame {
+        ok: bool,
+        found: bool,
+        frame_time: f64,
+        width: usize,
+        height: usize,
+        channels: usize,
+        bytes: usize,
+    },
+    StateCurrentFrameTime {
+        ok: bool,
+        frame_time: f64,
+    },
+    StateEventSnapshot {
+        ok: bool,
+        found: bool,
+        camera: Option<String>,
+        frame_time: f64,
+        bytes: usize,
+    },
+    StateEventBinary {
+        ok: bool,
+        found: bool,
+        camera: Option<String>,
+        bytes: usize,
+    },
+    StateHasTrackedObject {
+        ok: bool,
+        camera: Option<String>,
+    },
+    StateLiveObjects {
+        ok: bool,
+        found: bool,
+        frame_time: f64,
+        objects: Vec<serde_json::Value>,
     },
 }
 

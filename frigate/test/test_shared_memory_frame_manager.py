@@ -6,15 +6,12 @@ in-process cache (e.g. TrackedObjectProcessor) still holds a ref to
 the old, smaller segment.
 """
 
-import threading
 import unittest
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import numpy as np
 
-from frigate.events.types import EventStateEnum
-from frigate.track.object_processing import TrackedObjectProcessor
 from frigate.util.image import SharedMemoryFrameManager
 
 
@@ -309,55 +306,6 @@ class TestSharedMemoryFrameManagerFrameTimes(unittest.TestCase):
 
         self.assertIsNotNone(arr)
         self.assertNotIn("cam_frame_times", manager.shm_store)
-
-
-class TestTrackedObjectEventsCarryFrameTime(unittest.TestCase):
-    """Tracked object events carry the time of the frame they name, which can
-    differ from the object's own frame_time when it wasn't detected in that
-    frame."""
-
-    def _callbacks(self) -> tuple[dict, MagicMock]:
-        processor = TrackedObjectProcessor.__new__(TrackedObjectProcessor)
-        processor.config = SimpleNamespace(cameras={"cam": SimpleNamespace(name="cam")})
-        processor.event_sender = MagicMock()
-        processor.dispatcher = MagicMock()
-        processor.ptz_autotracker_thread = MagicMock()
-        processor.camera_states = {}
-        processor.camera_states_lock = threading.Lock()
-        processor.frame_manager = MagicMock()
-        processor.should_save_snapshot = MagicMock(return_value=False)
-        processor.should_retain_recording = MagicMock(return_value=False)
-        callbacks: dict = {}
-
-        with patch("frigate.track.object_processing.CameraState") as state_cls:
-            state_cls.return_value.on.side_effect = lambda name, fn: callbacks.update(
-                {name: fn}
-            )
-            processor.create_camera_state("cam")
-
-        return callbacks, processor.event_sender
-
-    def test_start_update_end_publish_frame_time(self) -> None:
-        callbacks, sender = self._callbacks()
-        obj = MagicMock()
-        obj.to_dict.return_value = {"id": "1", "frame_time": 10.0}
-        obj.obj_data = {"frame_time": 10.0}
-        obj.previous = {"false_positive": True}
-        obj.false_positive = True
-
-        callbacks["start"]("cam", obj, "cam_frame3", 12.5)
-        callbacks["update"]("cam", obj, "cam_frame4", 13.0)
-        callbacks["end"]("cam", obj, "cam_frame5", 13.5)
-
-        payloads = [c.args[0] for c in sender.publish.call_args_list]
-        self.assertEqual(
-            [(p[1], p[3], p[5]) for p in payloads],
-            [
-                (EventStateEnum.start, "cam_frame3", 12.5),
-                (EventStateEnum.update, "cam_frame4", 13.0),
-                (EventStateEnum.end, "cam_frame5", 13.5),
-            ],
-        )
 
 
 if __name__ == "__main__":
