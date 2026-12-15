@@ -20,9 +20,10 @@ fn default_shm_dir() -> PathBuf {
 
 pub struct EnrichmentRegistry {
     pub(super) store: Arc<dyn ModelStore>,
-    pub(super) semantic: SemanticEngine,
-    pub(super) face: FaceEngine,
-    pub(super) classify: ClassifyEngine,
+    pub(super) runner: Arc<dyn ModelRunner>,
+    pub(super) semantic: Arc<SemanticEngine>,
+    pub(super) face: Arc<FaceEngine>,
+    pub(super) classify: Arc<ClassifyEngine>,
     pub(super) whisper: Arc<dyn WhisperBackend>,
 }
 
@@ -52,11 +53,32 @@ impl EnrichmentRegistry {
         let runner: Arc<dyn ModelRunner> = store.clone();
         Self {
             store,
-            semantic: SemanticEngine::new(runner.clone()),
-            face: FaceEngine::new(runner.clone(), shm_dir.clone()),
-            classify: ClassifyEngine::new(runner, shm_dir),
+            runner: runner.clone(),
+            semantic: Arc::new(SemanticEngine::new(runner.clone())),
+            face: Arc::new(FaceEngine::new(runner.clone(), shm_dir.clone())),
+            classify: Arc::new(ClassifyEngine::new(runner, shm_dir)),
             whisper,
         }
+    }
+
+    pub fn model_runner(&self) -> Arc<dyn ModelRunner> {
+        self.runner.clone()
+    }
+
+    pub fn semantic_engine(&self) -> Arc<SemanticEngine> {
+        self.semantic.clone()
+    }
+
+    pub fn face_engine(&self) -> Arc<FaceEngine> {
+        self.face.clone()
+    }
+
+    pub fn classify_engine(&self) -> Arc<ClassifyEngine> {
+        self.classify.clone()
+    }
+
+    pub fn whisper_backend(&self) -> Arc<dyn WhisperBackend> {
+        self.whisper.clone()
     }
 
     pub(super) fn unload_model(&self, model_id: u64) {

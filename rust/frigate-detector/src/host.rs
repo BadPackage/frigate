@@ -63,6 +63,7 @@ pub enum Command {
     Camera(Box<CameraSetup>),
     RemoveCamera { name: String },
     RegionGrid { name: String, grid: RegionGrid },
+    EmbeddingsUpdate(Box<crate::maintainer::config::MaintainerUpdate>),
 }
 
 /// Events per second over the last ten seconds, as Frigate's
@@ -756,6 +757,7 @@ impl Host {
 
                 Ok(())
             }
+            Command::EmbeddingsUpdate(_) => Ok(()),
         }
     }
 

@@ -1,81 +1,32 @@
-"""SQLite-vec embeddings database."""
+"""Embeddings client context communicating with Rust frigate-detector."""
 
 import base64
 import json
 import logging
 import os
-import sys
 import threading
 from json.decoder import JSONDecodeError
-from multiprocessing.synchronize import Event as MpEvent
 from typing import Any
 
-import cv2
 import regex
 from pathvalidate import ValidationError, sanitize_filename
 
 from frigate.comms.embeddings_updater import EmbeddingsRequestEnum, EmbeddingsRequestor
-from frigate.config import FrigateConfig
-from frigate.const import CONFIG_DIR, FACE_DIR, PROCESS_PRIORITY_HIGH
-from frigate.data_processing.types import DataProcessorMetrics
+from frigate.const import CONFIG_DIR, FACE_DIR
 from frigate.db.sqlitevecq import SqliteVecQueueDatabase
 from frigate.models import Event
-from frigate.util.builtin import serialize
 from frigate.util.classification import kickoff_model_training
 from frigate.util.path import safe_join
-from frigate.util.process import FrigateProcess
 
 from .util import ZScoreNormalization
 
 logger = logging.getLogger(__name__)
 
 
-class EmbeddingProcess(FrigateProcess):
-    def __init__(
-        self,
-        config: FrigateConfig,
-        metrics: DataProcessorMetrics,
-        stop_event: MpEvent,
-    ) -> None:
-        super().__init__(
-            stop_event,
-            PROCESS_PRIORITY_HIGH,
-            name="frigate.embeddings_manager",
-            daemon=True,
-        )
-        self.config = config
-        self.metrics = metrics
-
-    def run(self) -> None:
-        # imported here so that importing this package does not pull in the
-        # processors, which import back into it and form a cycle
-        from .maintainer import EmbeddingMaintainer
-
-        self.pre_run_setup(self.config.logger)
-
-        # frame conversions and crops here are one-off calls, and OpenCV's
-        # per-core thread pool burns ~8x the CPU of running them inline
-        cv2.setNumThreads(1)
-
-        maintainer = EmbeddingMaintainer(
-            self.config,
-            self.metrics,
-            self.stop_event,
-        )
-        maintainer.start()
-        maintainer.join()
-
-        # If the maintainer thread exited but no shutdown was requested, it
-        # crashed. Surface as a non-zero exit so the watchdog restarts us
-        # instead of treating the silent thread death as a clean shutdown.
-        if not self.stop_event.is_set():
-            logger.error("Embeddings maintainer thread exited unexpectedly")
-            sys.exit(1)
-
-
 class EmbeddingsContext:
-    def __init__(self, db: SqliteVecQueueDatabase):
+    def __init__(self, db: SqliteVecQueueDatabase, genai_maintainer: Any = None):
         self.db = db
+        self.genai_maintainer = genai_maintainer
         self.thumb_stats = ZScoreNormalization()
         self.desc_stats = ZScoreNormalization()
         self.requestor = EmbeddingsRequestor()
@@ -110,101 +61,36 @@ class EmbeddingsContext:
     def search_thumbnail(
         self, query: Event | str, event_ids: list[str] = None
     ) -> list[tuple[str, float]]:
+        payload: dict[str, Any] = {}
         if query.__class__ == Event:
-            cursor = self.db.execute_sql(
-                """
-                SELECT thumbnail_embedding FROM vec_thumbnails WHERE id = ?
-                """,
-                [query.id],
-            )
-
-            row = cursor.fetchone() if cursor else None
-
-            if row:
-                query_embedding = row[0]
-            else:
-                # If no embedding found, generate it and return it
-                data = self.requestor.send_data(
-                    EmbeddingsRequestEnum.embed_thumbnail.value,
-                    {"id": str(query.id), "thumbnail": str(query.thumbnail)},
-                )
-
-                if not data:
-                    return []
-
-                query_embedding = serialize(data)
+            payload["event_id"] = str(query.id)
+            if query.thumbnail:
+                payload["thumbnail"] = str(query.thumbnail)
         else:
-            data = self.requestor.send_data(
-                EmbeddingsRequestEnum.generate_search.value, query
-            )
-
-            if not data:
-                return []
-
-            query_embedding = serialize(data)
-
-        sql_query = """
-            SELECT
-                id,
-                distance
-            FROM vec_thumbnails
-            WHERE thumbnail_embedding MATCH ?
-                AND k = 100
-        """
-
-        # Add the IN clause if event_ids is provided and not empty
-        # this is the only filter supported by sqlite-vec as of 0.1.3
-        # but it seems to be broken in this version
+            payload["query"] = str(query)
         if event_ids:
-            sql_query += " AND id IN ({})".format(",".join("?" * len(event_ids)))
+            payload["event_ids"] = list(event_ids)
 
-        # order by distance DESC is not implemented in this version of sqlite-vec
-        # when it's implemented, we can use cosine similarity
-        sql_query += " ORDER BY distance"
-
-        parameters = [query_embedding] + event_ids if event_ids else [query_embedding]
-
-        results = self.db.execute_sql(sql_query, parameters).fetchall()
-
-        return results
+        data = self.requestor.send_data(
+            EmbeddingsRequestEnum.search_thumbnail.value, payload
+        )
+        if isinstance(data, list):
+            return [(str(row[0]), float(row[1])) for row in data if len(row) >= 2]
+        return []
 
     def search_description(
         self, query_text: str, event_ids: list[str] = None
     ) -> list[tuple[str, float]]:
-        data = self.requestor.send_data(
-            EmbeddingsRequestEnum.generate_search.value, query_text
-        )
-
-        if not data:
-            return []
-
-        query_embedding = serialize(data)
-
-        # Prepare the base SQL query
-        sql_query = """
-            SELECT
-                id,
-                distance
-            FROM vec_descriptions
-            WHERE description_embedding MATCH ?
-                AND k = 100
-        """
-
-        # Add the IN clause if event_ids is provided and not empty
-        # this is the only filter supported by sqlite-vec as of 0.1.3
-        # but it seems to be broken in this version
+        payload: dict[str, Any] = {"query": str(query_text)}
         if event_ids:
-            sql_query += " AND id IN ({})".format(",".join("?" * len(event_ids)))
+            payload["event_ids"] = list(event_ids)
 
-        # order by distance DESC is not implemented in this version of sqlite-vec
-        # when it's implemented, we can use cosine similarity
-        sql_query += " ORDER BY distance"
-
-        parameters = [query_embedding] + event_ids if event_ids else [query_embedding]
-
-        results = self.db.execute_sql(sql_query, parameters).fetchall()
-
-        return results
+        data = self.requestor.send_data(
+            EmbeddingsRequestEnum.search_description.value, payload
+        )
+        if isinstance(data, list):
+            return [(str(row[0]), float(row[1])) for row in data if len(row) >= 2]
+        return []
 
     def register_face(self, face_name: str, image_data: bytes) -> dict[str, Any]:
         return self.requestor.send_data(
@@ -339,12 +225,17 @@ class EmbeddingsContext:
         )
 
     def generate_review_summary(self, start_ts: float, end_ts: float) -> str | None:
+        if self.genai_maintainer is not None:
+            return self.genai_maintainer.summarize_review(start_ts, end_ts)
         return self.requestor.send_data(
             EmbeddingsRequestEnum.summarize_review.value,
             {"start_ts": start_ts, "end_ts": end_ts},
         )
 
     def regenerate_review_description(self, review_id: str) -> None:
+        if self.genai_maintainer is not None:
+            self.genai_maintainer.regenerate_review_description(review_id)
+            return
         self.requestor.send_data(
             EmbeddingsRequestEnum.regenerate_review_description.value,
             {"review_id": review_id},

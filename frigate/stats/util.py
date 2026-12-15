@@ -88,14 +88,16 @@ def is_newer_version(current: str, latest: str) -> bool:
 def stats_init(
     config: FrigateConfig,
     camera_metrics: DictProxy,
-    embeddings_metrics: DataProcessorMetrics,
+    embeddings_metrics: DataProcessorMetrics | None,
     detectors: dict[str, ObjectDetectProcess],
     processes: dict[str, int],
     storage_maintainer: StorageMaintainer | None = None,
+    embeddings_stats_reader: Any = None,
 ) -> StatsTrackingTypes:
     stats_tracking: StatsTrackingTypes = {
         "camera_metrics": camera_metrics,
         "embeddings_metrics": embeddings_metrics,
+        "embeddings_stats_reader": embeddings_stats_reader,
         "detectors": detectors,
         "started": int(time.time()),
         "latest_frigate_version": get_latest_version(config),
@@ -131,10 +133,79 @@ def get_detector_stats(
 
 
 def embeddings_stats(
-    config: FrigateConfig, embeddings_metrics: DataProcessorMetrics | None
+    config: FrigateConfig,
+    embeddings_metrics: DataProcessorMetrics | None,
+    rust_stats: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Enrichment speed metrics plus the device each enrichment loaded on."""
     stats: dict[str, Any] = {}
+
+    if rust_stats:
+        if config.semantic_search.enabled:
+            stats.update(
+                {
+                    "image_embedding_speed": round(
+                        float(rust_stats.get("image_embedding_speed", 0.0)) * 1000, 2
+                    ),
+                    "image_embedding": round(
+                        float(rust_stats.get("image_embedding", 0.0)), 2
+                    ),
+                    "text_embedding_speed": round(
+                        float(rust_stats.get("text_embedding_speed", 0.0)) * 1000, 2
+                    ),
+                    "text_embedding": round(
+                        float(rust_stats.get("text_embedding", 0.0)), 2
+                    ),
+                }
+            )
+        if config.face_recognition.enabled:
+            stats["face_recognition_speed"] = round(
+                float(rust_stats.get("face_recognition_speed", 0.0)) * 1000, 2
+            )
+            stats["face_recognition"] = round(
+                float(rust_stats.get("face_recognition", 0.0)), 2
+            )
+        if config.lpr.enabled:
+            stats["plate_recognition_speed"] = round(
+                float(rust_stats.get("plate_recognition_speed", 0.0)) * 1000, 2
+            )
+            stats["plate_recognition"] = round(
+                float(rust_stats.get("plate_recognition", 0.0)), 2
+            )
+            if float(rust_stats.get("yolov9_plate_detection", 0.0)) > 0.0:
+                stats["yolov9_plate_detection_speed"] = round(
+                    float(rust_stats.get("yolov9_plate_detection_speed", 0.0)) * 1000,
+                    2,
+                )
+                stats["yolov9_plate_detection"] = round(
+                    float(rust_stats.get("yolov9_plate_detection", 0.0)), 2
+                )
+        speeds = rust_stats.get("classification_speeds") or {}
+        cps = rust_stats.get("classification_cps") or {}
+        for key, speed in speeds.items():
+            stats[f"{key}_classification_speed"] = round(float(speed) * 1000, 2)
+            stats[f"{key}_classification_events_per_second"] = round(
+                float(cps.get(key, 0.0)), 2
+            )
+        devices = rust_stats.get("devices") or {}
+        if devices:
+            stats["devices"] = dict(devices)
+        if embeddings_metrics is not None:
+            if embeddings_metrics.review_desc_speed.value > 0.0:
+                stats["review_description_speed"] = round(
+                    embeddings_metrics.review_desc_speed.value * 1000, 2
+                )
+                stats["review_description_events_per_second"] = round(
+                    embeddings_metrics.review_desc_dps.value, 2
+                )
+            if embeddings_metrics.object_desc_speed.value > 0.0:
+                stats["object_description_speed"] = round(
+                    embeddings_metrics.object_desc_speed.value * 1000, 2
+                )
+                stats["object_description_events_per_second"] = round(
+                    embeddings_metrics.object_desc_dps.value, 2
+                )
+        return stats
 
     if not embeddings_metrics:
         return stats
@@ -337,8 +408,12 @@ def stats_snapshot(
     stats["dropped_fps"] = round(total_dropped_fps, 2)
     stats["detection_fps"] = round(total_detection_fps, 2)
 
+    stats_reader = stats_tracking.get("embeddings_stats_reader")
+    rust_emb_stats = stats_reader() if callable(stats_reader) else None
     stats["embeddings"] = embeddings_stats(
-        config, stats_tracking.get("embeddings_metrics")
+        config,
+        stats_tracking.get("embeddings_metrics"),
+        rust_stats=rust_emb_stats,
     )
 
     hardware_stats.update_stats(stats)

@@ -48,7 +48,12 @@ from frigate.debug_replay import (
     DebugReplayManager,
     cleanup_replay_cameras,
 )
-from frigate.embeddings import EmbeddingProcess, EmbeddingsContext
+from frigate.embeddings import EmbeddingsContext
+from frigate.embeddings.config_sync import (
+    EmbeddingsConfigSync,
+    embeddings_server_config,
+)
+from frigate.embeddings.genai_maintainer import GenAiMaintainer
 from frigate.events.cleanup import EventCleanup
 from frigate.events.maintainer import EventProcessor
 from frigate.jobs.export import reap_stale_exports
@@ -277,16 +282,6 @@ class FrigateApp:
         )
         self.review_segment_maintainer.start()
 
-    def init_embeddings_manager(self) -> None:
-        # always start the embeddings process
-        embedding_process = EmbeddingProcess(
-            self.config, self.embeddings_metrics, self.stop_event
-        )
-        self.embedding_process = embedding_process
-        embedding_process.start()
-        self.processes["embeddings"] = embedding_process.pid or 0
-        logger.info(f"Embedding process started: {embedding_process.pid}")
-
     def bind_database(self) -> None:
         """Bind db to the main process."""
         # NOTE: all db accessing processes need to be created before the db can be bound to the main process
@@ -388,10 +383,15 @@ class FrigateApp:
             runner.name: os.path.join(SHM_DIR, f"frigate_detector_{runner.index}")
             for runner in runners
         }
+        embeddings_stats_path = os.path.join(SHM_DIR, "frigate_detector_embeddings.json")
         self.inference_server = InferenceServer(
             runners,
             self.stop_event,
             stats_paths=stats_paths,
+            embeddings_stats_path=embeddings_stats_path,
+            embeddings_config=embeddings_server_config(
+                self.config, embeddings_stats_path
+            ),
         )
 
         for runner in runners:
@@ -428,6 +428,40 @@ class FrigateApp:
             self.stop_event,
         )
         self.output_sync.start()
+
+    def start_embeddings_sync(self) -> None:
+        # Embeddings, face recognition, LPR, bird/custom classification, and
+        # triggers run in frigate-detector; this forwards live config updates.
+        assert self.inference_server is not None
+        server = self.inference_server
+        self.embeddings_sync = ThreadGuard(
+            "embeddings_sync",
+            lambda: EmbeddingsConfigSync(self.config, self.stop_event, server),
+            self.stop_event,
+        )
+        self.embeddings_sync.start()
+
+    def start_genai_maintainer(self) -> None:
+        # GenAI object/review descriptions, summaries, and provider-backed
+        # embeddings/transcription callbacks run in a guarded main-process thread.
+        def _factory() -> GenAiMaintainer:
+            maintainer = GenAiMaintainer(
+                self.config,
+                self.embeddings_metrics,
+                self.stop_event,
+                self.embeddings,
+            )
+            self.dispatcher.genai_handler = maintainer
+            if self.embeddings is not None:
+                self.embeddings.genai_maintainer = maintainer
+            return maintainer
+
+        self.genai_maintainer = ThreadGuard(
+            "genai_maintainer",
+            _factory,
+            self.stop_event,
+        )
+        self.genai_maintainer.start()
 
     def start_camera_processor(self) -> None:
         self.camera_maintainer = CameraMaintainer(
@@ -477,6 +511,11 @@ class FrigateApp:
                 self.detectors,
                 self.processes,
                 self.storage_maintainer,
+                embeddings_stats_reader=(
+                    self.inference_server.embeddings_stats
+                    if self.inference_server is not None
+                    else None
+                ),
             ),
             self.stop_event,
         )
@@ -484,32 +523,6 @@ class FrigateApp:
 
     def start_watchdog(self) -> None:
         self.frigate_watchdog = FrigateWatchdog(self.detectors, self.stop_event)
-
-        # (attribute on self, key in self.processes, factory)
-        specs: list[tuple[str, str, Callable[[], FrigateProcess]]] = [
-            (
-                "embedding_process",
-                "embeddings",
-                lambda: EmbeddingProcess(
-                    self.config, self.embeddings_metrics, self.stop_event
-                ),
-            ),
-        ]
-
-        for attr, key, factory in specs:
-            if getattr(self, attr, None) is None:
-                continue
-
-            def on_restart(
-                proc: FrigateProcess, _attr: str = attr, _key: str = key
-            ) -> None:
-                setattr(self, _attr, proc)
-                self.processes[_key] = proc.pid or 0
-
-            self.frigate_watchdog.register(
-                key, getattr(self, attr), factory, on_restart
-            )
-
         self.frigate_watchdog.start()
 
     def init_auth(self) -> None:
@@ -596,7 +609,6 @@ class FrigateApp:
         self.init_onvif()
         self.start_stream_server()
         self.start_detectors()
-        self.init_embeddings_manager()
         self.bind_database()
         self.check_db_data_migrations()
         self.install_notice_registry()
@@ -621,6 +633,8 @@ class FrigateApp:
 
         self.init_embeddings_client()
         self.start_output_sync()
+        self.start_embeddings_sync()
+        self.start_genai_maintainer()
         self.start_ptz_autotracker()
         self.start_detected_frames_processor()
         self.start_review_segment_maintainer()
@@ -701,6 +715,8 @@ class FrigateApp:
         logger.info("Timeline queue closed")
 
         self.output_sync.join()
+        self.embeddings_sync.join()
+        self.genai_maintainer.join()
         self.review_segment_maintainer.join()
 
         # set an end_time on entries without an end_time before flushing recordings
@@ -719,11 +735,6 @@ class FrigateApp:
 
         self.recording_stop_event.set()
         self.recording_maintainer.join()
-
-        self.embedding_process.join(timeout=5)
-        if self.embedding_process.is_alive():
-            self.embedding_process.terminate()
-            self.embedding_process.join(timeout=2)
 
         if self.inference_server is not None:
             self.inference_server.stop()

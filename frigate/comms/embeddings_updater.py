@@ -28,6 +28,8 @@ class EmbeddingsRequestEnum(Enum):
     embed_description = "embed_description"
     embed_thumbnail = "embed_thumbnail"
     generate_search = "generate_search"
+    search_thumbnail = "search_thumbnail"
+    search_description = "search_description"
     reindex = "reindex"
     # LPR
     reprocess_plate = "reprocess_plate"

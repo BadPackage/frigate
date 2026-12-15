@@ -18,6 +18,7 @@ use frigate_detector::config::{Config, ServerConfig};
 use frigate_detector::engine::{Engine, init_runtime};
 use frigate_detector::enrichment::{EnrichmentRegistry, EnrichmentServer};
 use frigate_detector::host::{Command, DetectorFactory, EngineDetector, Host, write_stats};
+use frigate_detector::maintainer::MaintainerHandle;
 use frigate_detector::shm::Stats;
 use frigate_detector::{error, info};
 
@@ -97,15 +98,21 @@ fn run() -> Result<(), String> {
 
     let env = init_runtime()?;
 
-    // Start the enrichment RPC server immediately so Python enrichment startup
-    // does not wait on detector runner warm-up. Concurrent GPU session builds
-    // are serialized inside engine.rs.
-    let mut enrichment_server = if let Some(socket_path) = config.enrichment_socket.clone() {
-        let registry = Arc::new(EnrichmentRegistry::new(
+    // Start the enrichment RPC server and/or Rust embeddings maintainer
+    // immediately so enrichment startup does not wait on detector runner warm-up.
+    let registry = if config.enrichment_socket.is_some() || config.embeddings.is_some() {
+        Some(Arc::new(EnrichmentRegistry::new(
             env.clone(),
             config.provider_options(),
-        ));
-        let server = EnrichmentServer::start(socket_path.clone(), registry)?;
+        )))
+    } else {
+        None
+    };
+
+    let mut enrichment_server = if let (Some(socket_path), Some(reg)) =
+        (config.enrichment_socket.clone(), registry.clone())
+    {
+        let server = EnrichmentServer::start(socket_path.clone(), reg)?;
         info!(
             "Enrichment RPC server listening on {}",
             socket_path.display()
@@ -114,6 +121,13 @@ fn run() -> Result<(), String> {
     } else {
         None
     };
+
+    let mut maintainer =
+        if let (Some(emb_cfg), Some(reg)) = (config.embeddings.clone(), registry.clone()) {
+            Some(MaintainerHandle::start(emb_cfg, reg)?)
+        } else {
+            None
+        };
 
     // Load and warm up each detection runner sequentially so TensorRT and cuDNN
     // caches are never built concurrently.
@@ -174,12 +188,24 @@ fn run() -> Result<(), String> {
             }
         };
 
-        if let Err(e) = host.handle(command) {
-            error!("{e}");
+        match command {
+            Command::EmbeddingsUpdate(upd) => {
+                if let Some(m) = &maintainer {
+                    m.send_update(*upd);
+                }
+            }
+            other => {
+                if let Err(e) = host.handle(other) {
+                    error!("{e}");
+                }
+            }
         }
     }
 
     host.shutdown();
+    if let Some(mut m) = maintainer.take() {
+        m.stop();
+    }
     if let Some(mut server) = enrichment_server.take() {
         server.shutdown();
     }
