@@ -22,6 +22,8 @@ test.describe("Logs — service tabs @medium", () => {
         json: logsJsonBody([
           "2026-04-06T10:00:00.000000+00:00  INFO frigate.app: Frigate started",
           "2026-04-06T10:00:01.000000+00:00  INFO frigate.app: Cameras loaded",
+          "2026-04-06 10:00:01  Traceback (most recent call last):",
+          "2026-04-06 10:00:01.123456  RuntimeError: failed",
         ]),
       }),
     );
@@ -36,6 +38,12 @@ test.describe("Logs — service tabs @medium", () => {
     await expect(frigateApp.page.getByText(/Frigate started/)).toBeVisible({
       timeout: 10_000,
     });
+    await expect(
+      frigateApp.page.getByText("Traceback (most recent call last):"),
+    ).toBeVisible();
+    await expect(
+      frigateApp.page.getByText("RuntimeError: failed"),
+    ).toBeVisible();
   });
 
   test("switching to the stream tab fires a GET to /logs/stream", async ({

@@ -1161,63 +1161,65 @@ async def get_video_properties(
     return result
 
 
+S6_TIMESTAMP_PREFIX = re.compile(
+    r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?)  (.*)$"
+)
+RFC3339_PREFIX = re.compile(r"^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})\S*\s+(.*)$")
+FRIGATE_LOG_SERVICES = ("frigate", "stream", "go2rtc")
+
+
 def process_logs(
     contents: str,
     service: str | None = None,
     start: int | None = None,
     end: int | None = None,
 ) -> tuple[int, list[str]]:
+    """Normalize timestamps and collapse consecutive duplicate log messages."""
     log_lines = []
     last_message = None
+    previous_timestamp = None
     last_timestamp = None
     repeat_count = 0
 
     for raw_line in contents.splitlines():
         clean_line = strip_ansi(raw_line).strip()
 
-        if len(clean_line) < 10:
+        if not clean_line:
             continue
 
-        # Handle cases where S6 does not include date in log line
-        if "  " not in clean_line:
-            clean_line = f"{datetime.now()}  {clean_line}"
+        if s6_match := S6_TIMESTAMP_PREFIX.match(clean_line):
+            timestamp = s6_match.group(1)
+            full_message = s6_match.group(2).strip()
 
-        try:
-            # Find the position of the first double space to extract timestamp and message
-            date_end = clean_line.index("  ")
-            timestamp = clean_line[:date_end]
-            full_message = clean_line[date_end:].strip()
-
-            # For frigate, remove the date part from message comparison
-            if service == "frigate":
-                # Skip the date at the start of the message if it exists
-                date_parts = full_message.split(None, 1)
-                if len(date_parts) > 1:
-                    message_part = date_parts[1].strip()
-                else:
-                    message_part = full_message
+            if service in FRIGATE_LOG_SERVICES and (
+                rfc_match := RFC3339_PREFIX.match(full_message)
+            ):
+                message_part = rfc_match.group(3).strip()
             else:
                 message_part = full_message
+        elif rfc_match := RFC3339_PREFIX.match(clean_line):
+            timestamp = f"{rfc_match.group(1)} {rfc_match.group(2)}"
+            message_part = rfc_match.group(3).strip()
+        else:
+            timestamp = previous_timestamp or str(datetime.now())
+            message_part = clean_line
+            clean_line = f"{timestamp}  {clean_line}"
 
-            if message_part == last_message:
-                repeat_count += 1
-                continue
-            else:
-                if repeat_count > 0:
-                    # Insert a deduplication message formatted the same way as logs
-                    dedup_message = f"{last_timestamp}  [LOGGING] Last message repeated {repeat_count} times"
-                    log_lines.append(dedup_message)
-                    repeat_count = 0
-
-                log_lines.append(clean_line)
-                last_timestamp = timestamp
-
-                last_message = message_part
-
-        except ValueError:
-            # If we can't parse the line properly, just add it as is
-            log_lines.append(clean_line)
+        # Continuations belong to the most recent line, even after a repeat.
+        previous_timestamp = timestamp
+        if message_part == last_message:
+            repeat_count += 1
             continue
+
+        if repeat_count > 0:
+            # Insert a deduplication message formatted the same way as logs
+            dedup_message = f"{last_timestamp}  [LOGGING] Last message repeated {repeat_count} times"
+            log_lines.append(dedup_message)
+            repeat_count = 0
+
+        log_lines.append(clean_line)
+        last_timestamp = timestamp
+        last_message = message_part
 
     # If there were repeated messages at the end, log the count
     if repeat_count > 0:
