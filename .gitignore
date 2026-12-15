@@ -33,3 +33,6 @@ docs/src/components/DockerComposeGenerator/config/ports.ts
 testing-scripts/genai-review-examples/*
 !testing-scripts/genai-review-examples/README.md
 !rust/frigate-stream/tests/fixtures/**/*.mp4
+
+# footprint_baseline.py output
+baseline*.json
