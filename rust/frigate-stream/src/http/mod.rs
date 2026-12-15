@@ -306,7 +306,7 @@ impl Server {
             }
         }
 
-        if log {
+        if log && (status.is_client_error() || status.is_server_error()) {
             access_log(&line, &response, &method, started);
         }
 
