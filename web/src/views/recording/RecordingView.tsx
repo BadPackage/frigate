@@ -1229,6 +1229,7 @@ export function RecordingView({
                     exportMode != "select" &&
                     debugReplayMode != "select"
                   }
+                  hideControls={isLive}
                   fullscreen={fullscreen}
                   onTimestampUpdate={(timestamp) => {
                     if (isLive) {
