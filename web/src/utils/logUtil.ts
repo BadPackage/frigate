@@ -1,5 +1,8 @@
 import { LogLine, LogSeverity, LogType } from "@/types/log";
 
+const timestampPrefix =
+  /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?\s+/;
+
 const frigateLine =
   /(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})\S*\s+(DEBUG|INFO|WARN|ERROR)\s+([^\s:]+): ?(.*)$/;
 
@@ -19,12 +22,14 @@ export function parseLogLines(logService: LogType, logs: string[]) {
         const match = frigateLine.exec(line);
 
         if (!match) {
+          const timestamp = timestampPrefix.exec(line);
+          const dateStamp = timestamp ? `${timestamp[1]} ${timestamp[2]}` : "";
           const infoIndex = line.indexOf("[INFO]");
           const loggingIndex = line.indexOf("[LOGGING]");
 
           if (loggingIndex != -1) {
             return {
-              dateStamp: line.substring(0, 19),
+              dateStamp,
               severity: "info",
               section: "logging",
               content: line
@@ -36,7 +41,7 @@ export function parseLogLines(logService: LogType, logs: string[]) {
 
           if (infoIndex != -1) {
             return {
-              dateStamp: line.substring(0, 19),
+              dateStamp,
               severity: "info",
               section: "startup",
               content: line
@@ -47,11 +52,11 @@ export function parseLogLines(logService: LogType, logs: string[]) {
           }
 
           return {
-            dateStamp: line.substring(0, 19),
+            dateStamp,
             severity: "unknown",
             section: "unknown",
             content: line
-              .substring(30)
+              .slice(timestamp?.[0].length ?? 0)
               .trim()
               .replace(/\u200b/g, "\n"),
           };

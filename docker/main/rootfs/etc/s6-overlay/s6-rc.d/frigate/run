@@ -28,7 +28,7 @@ function set_libva_version() {
     export LIBAVFORMAT_VERSION_MAJOR
 }
 
-echo "[INFO] Preparing Frigate..."
+echo "$(date +"%Y-%m-%d %H:%M:%S")  [INFO] Preparing Frigate..."
 set_libva_version
 
 # HOME=/root survives s6-setuidgid, so any run that is not root gets
@@ -48,9 +48,9 @@ run_as+=(env
     "LD_LIBRARY_PATH=${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${runtime_home}/.local/lib"
     "PATH=${PATH}:${runtime_home}/.local/bin")
 
-echo "[INFO] Starting Frigate..."
+echo "$(date +"%Y-%m-%d %H:%M:%S")  [INFO] Starting Frigate..."
 
-cd /opt/frigate || echo "[ERROR] Failed to change working directory to /opt/frigate"
+cd /opt/frigate || echo "$(date +"%Y-%m-%d %H:%M:%S")  [ERROR] Failed to change working directory to /opt/frigate"
 
 # Replace the bash process with the Frigate process, redirecting stderr to stdout
 exec 2>&1
