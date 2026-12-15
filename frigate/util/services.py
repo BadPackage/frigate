@@ -25,6 +25,7 @@ from frigate.const import (
     FFMPEG_HWACCEL_VAAPI,
     SHM_FRAMES_VAR,
 )
+from frigate.log import strip_ansi
 from frigate.util.builtin import clean_camera_user_pass, escape_special_characters
 from frigate.util.env import (
     UnknownVariableError,
@@ -1172,7 +1173,7 @@ def process_logs(
     repeat_count = 0
 
     for raw_line in contents.splitlines():
-        clean_line = raw_line.strip()
+        clean_line = strip_ansi(raw_line).strip()
 
         if len(clean_line) < 10:
             continue
@@ -1190,7 +1191,7 @@ def process_logs(
             # For frigate, remove the date part from message comparison
             if service == "frigate":
                 # Skip the date at the start of the message if it exists
-                date_parts = full_message.split("]", 1)
+                date_parts = full_message.split(None, 1)
                 if len(date_parts) > 1:
                     message_part = date_parts[1].strip()
                 else:

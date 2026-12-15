@@ -562,10 +562,10 @@ class TestHttpApp(BaseTestHttp):
 
 class TestHttpServiceLogs(BaseTestHttp):
     LOG = (
-        "2026-12-06 06:20:56.1  [2026-12-06 06:20:56] frigate.app"
-        "                    INFO    : Starting Frigate\n"
-        "2026-12-06 06:20:57.2  [2026-12-06 06:20:57] frigate.stream"
-        "                 INFO    : RTSP restream on :8554\n"
+        "2026-12-06 06:20:56.1  \x1b[2m2026-12-06T06:20:56.100000+00:00\x1b[0m"
+        " \x1b[32m INFO\x1b[0m \x1b[2mfrigate.app:\x1b[0m Starting Frigate\n"
+        "2026-12-06 06:20:57.2  \x1b[2m2026-12-06T06:20:57.200000+00:00\x1b[0m"
+        " \x1b[32m INFO\x1b[0m \x1b[2mfrigate.stream:\x1b[0m RTSP restream on :8554\n"
     )
 
     def setUp(self):
@@ -585,3 +585,4 @@ class TestHttpServiceLogs(BaseTestHttp):
         assert "Starting Frigate" not in stream
         assert go2rtc == stream
         assert "Starting Frigate" in frigate_log
+        assert "\x1b" not in frigate_log
