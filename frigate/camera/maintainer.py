@@ -142,6 +142,7 @@ class CameraMaintainer(threading.Thread):
             self.ptz_metrics[name],
             self.region_grids[name],
             camera_stop_event,
+            global_config=self.config,
         )
         self.camera_processes[name] = tracker
         tracker.start()

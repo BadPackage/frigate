@@ -16,6 +16,7 @@ pub mod lpr;
 pub mod maintainer;
 pub mod semantic;
 pub mod shm;
+pub mod state;
 pub mod track;
 pub mod transform;
 pub mod whisper;

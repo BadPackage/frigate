@@ -22,6 +22,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::engine::Engine;
 use crate::shm::{Frames, Stats, monotonic};
+use crate::state::camera_state::CameraState;
+use crate::state::config::CameraStateConfig;
+use crate::state::coordinator::{
+    CoordinatorMsg, PtzRuntimeUpdate, StateCoordinatorHandle, StateRegistry,
+};
+use crate::state::ptz_math::{PtzMetricsSnapshot, PtzTrackerMath};
+use crate::state::tracked_object::DetectionInput;
 use crate::track::camera::{
     Camera, CameraConfig, PtzState, RegionDetection, RegionDetector, frame_name,
 };
@@ -51,6 +58,14 @@ pub struct CameraSetup {
     pub ptz_path: Option<PathBuf>,
     #[serde(default)]
     pub labelmap: HashMap<String, String>,
+    /// Full per-camera object state config (zones, snapshots, review, mqtt,
+    /// autotracking). When present, object state runs in-process inside the
+    /// camera thread instead of pushing raw frames over `output_endpoint`.
+    #[serde(default)]
+    pub state: Option<CameraStateConfig>,
+    /// Force-end ongoing events and reset CameraState (e.g. after model change).
+    #[serde(default)]
+    pub refresh: bool,
 }
 
 fn enabled() -> bool {
@@ -64,6 +79,7 @@ pub enum Command {
     RemoveCamera { name: String },
     RegionGrid { name: String, grid: RegionGrid },
     EmbeddingsUpdate(Box<crate::maintainer::config::MaintainerUpdate>),
+    PtzRuntime(Box<PtzRuntimeUpdate>),
 }
 
 /// Events per second over the last ten seconds, as Frigate's
@@ -162,6 +178,9 @@ pub const PTZ_SIZE: usize = 64;
 const PTZ_START: usize = 0;
 const PTZ_STOP: usize = 8;
 const PTZ_FRAME_TIME: usize = 16;
+const PTZ_ZOOM_LEVEL: usize = 24;
+const PTZ_MAX_ZOOM: usize = 32;
+const PTZ_MIN_ZOOM: usize = 40;
 const PTZ_MOTOR_STOPPED: usize = 48;
 const PTZ_RESET: usize = 49;
 
@@ -205,6 +224,16 @@ impl PtzMetrics {
             stop_time: self.f64_at(PTZ_STOP),
             motor_stopped: self.flag(PTZ_MOTOR_STOPPED),
             reset: self.flag(PTZ_RESET),
+        }
+    }
+
+    pub fn read_metrics_snapshot(&self) -> PtzMetricsSnapshot {
+        PtzMetricsSnapshot {
+            start_time: self.f64_at(PTZ_START),
+            stop_time: self.f64_at(PTZ_STOP),
+            zoom_level: self.f64_at(PTZ_ZOOM_LEVEL),
+            min_zoom: self.f64_at(PTZ_MIN_ZOOM),
+            max_zoom: self.f64_at(PTZ_MAX_ZOOM),
         }
     }
 
@@ -330,6 +359,7 @@ pub type DetectorFactory =
 enum Message {
     Update(Box<CameraSetup>, String, DetectorFactory),
     Grid(RegionGrid),
+    PtzRuntime(PtzRuntimeUpdate),
     Stop,
 }
 
@@ -442,7 +472,11 @@ struct Worker {
     frames: Frames,
     socket: FrameSocket,
     ptz: Option<PtzMetrics>,
-    output: zmq::Socket,
+    output: Option<zmq::Socket>,
+    state: Option<Arc<Mutex<CameraState>>>,
+    ptz_math: Option<PtzTrackerMath>,
+    state_registry: Option<Arc<StateRegistry>>,
+    coordinator: Option<Arc<StateCoordinatorHandle>>,
     stats: SharedStats,
     process_fps: Eps,
     dropped_fps: Eps,
@@ -486,11 +520,95 @@ impl Worker {
         if !setup.enabled && self.enabled {
             self.camera.clear();
             self.socket.drain();
+            if let Some(state_arc) = &self.state {
+                let outputs = state_arc.lock().unwrap().force_end_all_events(true);
+                let mut ptz_actions = Vec::new();
+                if let Some(pm) = &mut self.ptz_math {
+                    let cfg = state_arc.lock().unwrap().config.clone();
+                    for oid in &outputs.autotrack_ends {
+                        ptz_actions.extend(pm.end_object(&cfg, oid));
+                    }
+                    state_arc.lock().unwrap().autotracked_obj_id = pm.tracked_object_id.clone();
+                }
+                if let Some(coord) = &self.coordinator {
+                    coord.send(CoordinatorMsg::ForceEnded {
+                        camera: self.setup.name.clone(),
+                        outputs,
+                        ptz_actions,
+                    });
+                }
+            }
+        }
+
+        if let Some(state_cfg) = setup.state.clone() {
+            if setup.refresh
+                && let Some(old_state) = &self.state
+            {
+                let outputs = old_state.lock().unwrap().force_end_all_events(true);
+                old_state.lock().unwrap().shutdown();
+                if let Some(coord) = &self.coordinator {
+                    coord.send(CoordinatorMsg::ForceEnded {
+                        camera: setup.name.clone(),
+                        outputs,
+                        ptz_actions: Vec::new(),
+                    });
+                }
+                let fresh = Arc::new(Mutex::new(CameraState::new(
+                    setup.name.clone(),
+                    state_cfg.clone(),
+                )));
+                if let Some(reg) = &self.state_registry {
+                    reg.insert(setup.name.clone(), fresh.clone());
+                }
+                self.state = Some(fresh);
+            } else if let Some(existing) = &self.state {
+                existing.lock().unwrap().update_config(state_cfg.clone());
+            } else {
+                let fresh = Arc::new(Mutex::new(CameraState::new(
+                    setup.name.clone(),
+                    state_cfg.clone(),
+                )));
+                if let Some(reg) = &self.state_registry {
+                    reg.insert(setup.name.clone(), fresh.clone());
+                }
+                self.state = Some(fresh);
+            }
+
+            let pm = self
+                .ptz_math
+                .get_or_insert_with(|| PtzTrackerMath::new(state_cfg.detect_fps));
+            pm.update_fps(state_cfg.detect_fps);
+            pm.apply_weights_from_config(&state_cfg.autotracking.movement_weights);
+            if !state_cfg.autotracking.enabled {
+                pm.clear_tracking();
+                if let Some(st) = &self.state {
+                    st.lock().unwrap().autotracked_obj_id = None;
+                }
+            }
+
+            if let Some(coord) = &self.coordinator {
+                coord.send(CoordinatorMsg::CameraConfig {
+                    name: setup.name.clone(),
+                    config: Box::new(state_cfg),
+                });
+            }
         }
 
         self.enabled = setup.enabled;
         self.camera.update_config(setup.config.clone());
         self.setup = setup;
+    }
+
+    fn apply_ptz_runtime(&mut self, update: PtzRuntimeUpdate) {
+        if let Some(pm) = &mut self.ptz_math {
+            pm.runtime = update.status;
+            if update.clear_tracking {
+                pm.clear_tracking();
+                if let Some(st) = &self.state {
+                    st.lock().unwrap().autotracked_obj_id = None;
+                }
+            }
+        }
     }
 
     fn track(&mut self, slot: u32, frame_time: f64) {
@@ -540,13 +658,107 @@ impl Worker {
             }
         }
 
-        let message = result.to_json(&self.setup.name, &name).to_string();
+        if let Some(state_arc) = &self.state {
+            let detections: Vec<DetectionInput> = result
+                .objects
+                .into_iter()
+                .map(|(obj, attributes)| {
+                    let f = &obj.data.found;
+                    DetectionInput {
+                        id: obj.id,
+                        label: f.label.clone(),
+                        score: f.score,
+                        bbox: f.bbox,
+                        area: f.area,
+                        ratio: f.ratio,
+                        region: f.region,
+                        frame_time: obj.data.frame_time,
+                        centroid: obj.data.centroid,
+                        estimate: obj.estimate,
+                        estimate_velocity: obj.estimate_velocity,
+                        start_time: obj.start_time,
+                        motionless_count: obj.motionless_count,
+                        position_changes: obj.position_changes,
+                        score_history: obj.score_history,
+                        attributes,
+                    }
+                })
+                .collect();
 
-        match self.output.send(message.as_bytes(), zmq::DONTWAIT) {
-            Ok(()) => self.process_fps.update(),
-            // Frigate is behind
-            Err(zmq::Error::EAGAIN) => self.dropped_fps.update(),
-            Err(e) => error!("Failed to send the objects of {}: {e}", self.setup.name),
+            let motion_boxes = result.motion_boxes;
+            let regions = result.regions;
+            let maybe_outputs = {
+                let mut guard = state_arc.lock().unwrap();
+                guard.update(
+                    &name,
+                    frame_time,
+                    Some(frame),
+                    detections,
+                    motion_boxes.clone(),
+                    regions.clone(),
+                    None,
+                    true,
+                )
+            };
+
+            if let Some(outputs) = maybe_outputs {
+                let mut ptz_actions = Vec::new();
+                if let Some(pm) = &mut self.ptz_math {
+                    let ptz_snap = self
+                        .ptz
+                        .as_ref()
+                        .map(PtzMetrics::read_metrics_snapshot)
+                        .unwrap_or_default();
+                    let cfg = state_arc.lock().unwrap().config.clone();
+                    for snap in &outputs.autotrack_updates {
+                        ptz_actions.extend(pm.autotrack_object(&cfg, ptz_snap, snap));
+                    }
+                    for oid in &outputs.autotrack_ends {
+                        ptz_actions.extend(pm.end_object(&cfg, oid));
+                    }
+                    state_arc.lock().unwrap().autotracked_obj_id = pm.tracked_object_id.clone();
+                }
+
+                if let Some(coord) = &self.coordinator {
+                    coord.send(CoordinatorMsg::FrameOutputs {
+                        camera: self.setup.name.clone(),
+                        frame_name: name,
+                        frame_time,
+                        motion_boxes,
+                        regions,
+                        outputs,
+                        ptz_actions,
+                    });
+                }
+            }
+
+            self.process_fps.update();
+            return;
+        }
+
+        if let Some(output) = &self.output {
+            let message = result.to_json(&self.setup.name, &name).to_string();
+
+            match output.send(message.as_bytes(), zmq::DONTWAIT) {
+                Ok(()) => self.process_fps.update(),
+                // Frigate is behind
+                Err(zmq::Error::EAGAIN) => self.dropped_fps.update(),
+                Err(e) => error!("Failed to send the objects of {}: {e}", self.setup.name),
+            }
+        }
+    }
+
+    fn shutdown_state(&mut self) {
+        if let Some(state_arc) = self.state.take() {
+            state_arc.lock().unwrap().shutdown();
+        }
+        if let Some(reg) = &self.state_registry {
+            reg.remove(&self.setup.name);
+        }
+        if let Some(coord) = &self.coordinator {
+            coord.send(CoordinatorMsg::CameraRemoved {
+                name: self.setup.name.clone(),
+            });
         }
     }
 
@@ -561,7 +773,9 @@ impl Worker {
                         self.apply(*setup, runner_name, factory);
                     }
                     Ok(Message::Grid(grid)) => self.camera.set_region_grid(grid),
+                    Ok(Message::PtzRuntime(upd)) => self.apply_ptz_runtime(upd),
                     Ok(Message::Stop) | Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        self.shutdown_state();
                         self.stats
                             .lock()
                             .unwrap_or_else(|p| p.into_inner())
@@ -583,7 +797,9 @@ impl Worker {
                         self.apply(*setup, runner_name, factory);
                     }
                     Ok(Message::Grid(grid)) => self.camera.set_region_grid(grid),
+                    Ok(Message::PtzRuntime(upd)) => self.apply_ptz_runtime(upd),
                     Ok(Message::Stop) | Err(RecvTimeoutError::Disconnected) => {
+                        self.shutdown_state();
                         self.stats
                             .lock()
                             .unwrap_or_else(|p| p.into_inner())
@@ -624,6 +840,8 @@ pub struct Host {
     context: zmq::Context,
     output_endpoint: String,
     shm_dir: PathBuf,
+    state_registry: Option<Arc<StateRegistry>>,
+    coordinator: Option<Arc<StateCoordinatorHandle>>,
     pub stats: SharedStats,
 }
 
@@ -633,12 +851,24 @@ impl Host {
         output_endpoint: &str,
         shm_dir: &Path,
     ) -> Self {
+        Self::with_state(factories, output_endpoint, shm_dir, None, None)
+    }
+
+    pub fn with_state(
+        factories: HashMap<String, DetectorFactory>,
+        output_endpoint: &str,
+        shm_dir: &Path,
+        state_registry: Option<Arc<StateRegistry>>,
+        coordinator: Option<Arc<StateCoordinatorHandle>>,
+    ) -> Self {
         Self {
             workers: HashMap::new(),
             factories,
             context: zmq::Context::new(),
             output_endpoint: output_endpoint.to_string(),
             shm_dir: shm_dir.to_path_buf(),
+            state_registry,
+            coordinator,
             stats: Arc::new(Mutex::new(HashMap::new())),
         }
     }
@@ -698,7 +928,28 @@ impl Host {
         factory: DetectorFactory,
     ) -> Result<(), String> {
         let name = setup.name.clone();
-        let output = self.output()?;
+        let output = if setup.state.is_some() {
+            None
+        } else {
+            Some(self.output()?)
+        };
+        let (state, ptz_math) = if let Some(sc) = setup.state.clone() {
+            let st = Arc::new(Mutex::new(CameraState::new(name.clone(), sc.clone())));
+            if let Some(reg) = &self.state_registry {
+                reg.insert(name.clone(), st.clone());
+            }
+            if let Some(coord) = &self.coordinator {
+                coord.send(CoordinatorMsg::CameraConfig {
+                    name: name.clone(),
+                    config: Box::new(sc.clone()),
+                });
+            }
+            let mut pm = PtzTrackerMath::new(sc.detect_fps);
+            pm.apply_weights_from_config(&sc.autotracking.movement_weights);
+            (Some(st), Some(pm))
+        } else {
+            (None, None)
+        };
         let worker = Worker {
             camera: Camera::new(setup.config.clone(), setup.region_grid.clone()),
             detector: (factory)(&setup),
@@ -708,6 +959,10 @@ impl Host {
             socket: FrameSocket::new(setup.frame_socket.clone()),
             ptz: Worker::open_ptz(&setup),
             output,
+            state,
+            ptz_math,
+            state_registry: self.state_registry.clone(),
+            coordinator: self.coordinator.clone(),
             stats: self.stats.clone(),
             process_fps: Eps::default(),
             dropped_fps: Eps::default(),
@@ -758,6 +1013,12 @@ impl Host {
                 Ok(())
             }
             Command::EmbeddingsUpdate(_) => Ok(()),
+            Command::PtzRuntime(upd) => {
+                if let Some((tx, _)) = self.workers.get(&upd.name) {
+                    let _ = tx.send(Message::PtzRuntime(*upd));
+                }
+                Ok(())
+            }
         }
     }
 

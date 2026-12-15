@@ -1,5 +1,6 @@
 """Handle communication between Frigate and other applications."""
 
+import base64
 import datetime
 import json
 import logging
@@ -82,6 +83,9 @@ class Dispatcher:
 
         self.camera_activity = CameraActivityManager(config, self.publish)
         self.audio_activity = AudioActivityManager(config, self.publish)
+        self.ptz_autotrack_handler: (
+            Callable[[str, list[dict[str, Any]]], None] | None
+        ) = None
         self.model_state: dict[str, ModelStatusTypesEnum] = {}
         self.job_state: dict[str, dict[str, Any]] = {}  # {job_type: job_data}
         self.embeddings_reindex: dict[str, Any] = {}
@@ -301,6 +305,40 @@ class Dispatcher:
         def handle_update_camera_activity() -> None:
             self.camera_activity.update_activity(payload)
 
+        def handle_update_camera_activity_snapshot() -> None:
+            if isinstance(payload, dict):
+                self.camera_activity.last_camera_activity = payload
+
+        def handle_publish_dispatcher_batch() -> None:
+            if not isinstance(payload, list):
+                return
+            for item in payload:
+                if not isinstance(item, dict):
+                    continue
+                item_topic = item.get("topic")
+                if not isinstance(item_topic, str):
+                    continue
+                item_payload = item.get("payload")
+                if item.get("binary") and isinstance(item_payload, str):
+                    try:
+                        item_payload = base64.b64decode(item_payload)
+                    except ValueError:
+                        continue
+                self.publish(
+                    item_topic,
+                    item_payload,
+                    retain=bool(item.get("retain", False)),
+                )
+
+        def handle_ptz_autotrack_actions() -> None:
+            if (
+                self.ptz_autotrack_handler is not None
+                and isinstance(payload, dict)
+                and isinstance(payload.get("camera"), str)
+                and isinstance(payload.get("actions"), list)
+            ):
+                self.ptz_autotrack_handler(payload["camera"], payload["actions"])
+
         def handle_update_audio_activity() -> None:
             self.audio_activity.update_activity(payload)
 
@@ -430,6 +468,9 @@ class Dispatcher:
             UPSERT_REVIEW_SEGMENT: handle_upsert_review_segment,
             CLEAR_ONGOING_REVIEW_SEGMENTS: handle_clear_ongoing_review_segments,
             UPDATE_CAMERA_ACTIVITY: handle_update_camera_activity,
+            "update_camera_activity_snapshot": handle_update_camera_activity_snapshot,
+            "publish_dispatcher_batch": handle_publish_dispatcher_batch,
+            "ptz_autotrack_actions": handle_ptz_autotrack_actions,
             UPDATE_AUDIO_ACTIVITY: handle_update_audio_activity,
             EXPIRE_AUDIO_ACTIVITY: handle_expire_audio_activity,
             UPDATE_EVENT_DESCRIPTION: handle_update_event_description,

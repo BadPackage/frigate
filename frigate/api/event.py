@@ -56,7 +56,6 @@ from frigate.config.classification import ObjectClassificationType
 from frigate.const import CLIPS_DIR
 from frigate.embeddings import EmbeddingsContext
 from frigate.models import Event, ReviewSegment, Timeline, Trigger
-from frigate.track.object_processing import TrackedObject
 from frigate.util.file import get_event_thumbnail_bytes
 from frigate.util.path import get_trigger_thumbnail_path, safe_join
 from frigate.util.time import get_dst_transitions, get_tz_modifiers
@@ -1020,17 +1019,13 @@ async def set_sub_label(
         event = None
 
     if request.app.detected_frames_processor:
-        tracked_obj: TrackedObject = None
-
-        for state in request.app.detected_frames_processor.get_camera_states():
-            tracked_obj = state.tracked_objects.get(event_id)
-
-            if tracked_obj is not None:
-                break
+        tracked_camera = request.app.detected_frames_processor.has_tracked_object(
+            event_id
+        )
     else:
-        tracked_obj = None
+        tracked_camera = None
 
-    if not event and not tracked_obj:
+    if not event and not tracked_camera:
         return JSONResponse(
             content=(
                 {"success": False, "message": "Event " + event_id + " not found."}
@@ -1079,17 +1074,13 @@ async def set_plate(
         event = None
 
     if request.app.detected_frames_processor:
-        tracked_obj: TrackedObject = None
-
-        for state in request.app.detected_frames_processor.get_camera_states():
-            tracked_obj = state.tracked_objects.get(event_id)
-
-            if tracked_obj is not None:
-                break
+        tracked_camera = request.app.detected_frames_processor.has_tracked_object(
+            event_id
+        )
     else:
-        tracked_obj = None
+        tracked_camera = None
 
-    if not event and not tracked_obj:
+    if not event and not tracked_camera:
         return JSONResponse(
             content=(
                 {"success": False, "message": "Event " + event_id + " not found."}

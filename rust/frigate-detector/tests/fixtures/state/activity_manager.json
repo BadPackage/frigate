@@ -1,0 +1,331 @@
+{
+  "steps": [
+    {
+      "input": {
+        "front": {
+          "motion": true,
+          "objects": [
+            {
+              "id": "1",
+              "label": "person-verified",
+              "stationary": false,
+              "area": 1000,
+              "ratio": 0.5,
+              "score": 0.9,
+              "sub_label": null,
+              "current_zones": [
+                "yard",
+                "shared"
+              ]
+            },
+            {
+              "id": "2",
+              "label": "car",
+              "stationary": true,
+              "area": 5000,
+              "ratio": 1.5,
+              "score": 0.85,
+              "sub_label": null,
+              "current_zones": [
+                "yard"
+              ]
+            }
+          ]
+        },
+        "back": {
+          "motion": false,
+          "objects": []
+        }
+      },
+      "published": [
+        [
+          "front/person",
+          1
+        ],
+        [
+          "front/person/active",
+          1
+        ],
+        [
+          "front/car",
+          1
+        ],
+        [
+          "front/car/active",
+          0
+        ],
+        [
+          "front/all",
+          2
+        ],
+        [
+          "front/all/active",
+          1
+        ],
+        [
+          "back/person",
+          0
+        ],
+        [
+          "back/person/active",
+          0
+        ],
+        [
+          "back/dog",
+          0
+        ],
+        [
+          "back/dog/active",
+          0
+        ],
+        [
+          "back/all",
+          0
+        ],
+        [
+          "back/all/active",
+          0
+        ],
+        [
+          "yard/car",
+          1
+        ],
+        [
+          "yard/car/active",
+          0
+        ],
+        [
+          "yard/person",
+          1
+        ],
+        [
+          "yard/person/active",
+          1
+        ],
+        [
+          "yard/all",
+          2
+        ],
+        [
+          "yard/all/active",
+          1
+        ],
+        [
+          "shared/car",
+          0
+        ],
+        [
+          "shared/car/active",
+          0
+        ],
+        [
+          "shared/person",
+          1
+        ],
+        [
+          "shared/person/active",
+          1
+        ],
+        [
+          "shared/dog",
+          0
+        ],
+        [
+          "shared/dog/active",
+          0
+        ],
+        [
+          "shared/all",
+          1
+        ],
+        [
+          "shared/all/active",
+          1
+        ]
+      ]
+    },
+    {
+      "input": {
+        "front": {
+          "motion": true,
+          "objects": [
+            {
+              "id": "1",
+              "label": "person",
+              "stationary": true,
+              "area": 1000,
+              "ratio": 0.5,
+              "score": 0.9,
+              "sub_label": null,
+              "current_zones": [
+                "yard",
+                "shared"
+              ]
+            }
+          ]
+        },
+        "back": {
+          "motion": true,
+          "objects": [
+            {
+              "id": "3",
+              "label": "dog",
+              "stationary": false,
+              "area": 800,
+              "ratio": 1.0,
+              "score": 0.8,
+              "sub_label": null,
+              "current_zones": [
+                "shared"
+              ]
+            }
+          ]
+        }
+      },
+      "published": [
+        [
+          "front/person/active",
+          0
+        ],
+        [
+          "front/car",
+          0
+        ],
+        [
+          "front/all",
+          1
+        ],
+        [
+          "front/all/active",
+          0
+        ],
+        [
+          "back/dog",
+          1
+        ],
+        [
+          "back/dog/active",
+          1
+        ],
+        [
+          "back/all",
+          1
+        ],
+        [
+          "back/all/active",
+          1
+        ],
+        [
+          "yard/car",
+          0
+        ],
+        [
+          "yard/person/active",
+          0
+        ],
+        [
+          "yard/all",
+          1
+        ],
+        [
+          "yard/all/active",
+          0
+        ],
+        [
+          "shared/person/active",
+          0
+        ],
+        [
+          "shared/dog",
+          1
+        ],
+        [
+          "shared/dog/active",
+          1
+        ],
+        [
+          "shared/all",
+          2
+        ],
+        [
+          "shared/all/active",
+          1
+        ]
+      ]
+    },
+    {
+      "input": {
+        "front": {
+          "motion": false,
+          "objects": []
+        },
+        "back": {
+          "motion": false,
+          "objects": []
+        }
+      },
+      "published": [
+        [
+          "front/person",
+          0
+        ],
+        [
+          "front/all",
+          0
+        ],
+        [
+          "front/all/active",
+          0
+        ],
+        [
+          "back/dog",
+          0
+        ],
+        [
+          "back/dog/active",
+          0
+        ],
+        [
+          "back/all",
+          0
+        ],
+        [
+          "back/all/active",
+          0
+        ],
+        [
+          "yard/person",
+          0
+        ],
+        [
+          "yard/all",
+          0
+        ],
+        [
+          "yard/all/active",
+          0
+        ],
+        [
+          "shared/person",
+          0
+        ],
+        [
+          "shared/dog",
+          0
+        ],
+        [
+          "shared/dog/active",
+          0
+        ],
+        [
+          "shared/all",
+          0
+        ],
+        [
+          "shared/all/active",
+          0
+        ]
+      ]
+    }
+  ]
+}

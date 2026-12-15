@@ -236,6 +236,163 @@ fn dispatch(
                 |result| ResponseHeader::WhisperTranscribeSegments { ok: true, result },
             )
         }
+        Request::StateCurrentFrame {
+            camera,
+            draw_options,
+        } => match registry.state.current_frame(&camera, &draw_options) {
+            Some((img, frame_time)) => {
+                let bytes = img.data.len();
+                (
+                    ResponseHeader::StateCurrentFrame {
+                        ok: true,
+                        found: true,
+                        frame_time,
+                        width: img.width,
+                        height: img.height,
+                        channels: img.channels,
+                        bytes,
+                    },
+                    img.data,
+                )
+            }
+            None => (
+                ResponseHeader::StateCurrentFrame {
+                    ok: true,
+                    found: false,
+                    frame_time: 0.0,
+                    width: 0,
+                    height: 0,
+                    channels: 0,
+                    bytes: 0,
+                },
+                Vec::new(),
+            ),
+        },
+        Request::StateCurrentFrameTime { camera } => (
+            ResponseHeader::StateCurrentFrameTime {
+                ok: true,
+                frame_time: registry.state.current_frame_time(&camera),
+            },
+            Vec::new(),
+        ),
+        Request::StateEventSnapshot {
+            event_id,
+            ext,
+            timestamp,
+            bounding_box,
+            crop,
+            height,
+            quality,
+        } => match registry.state.event_snapshot(
+            &event_id,
+            &ext,
+            timestamp,
+            bounding_box,
+            crop,
+            height,
+            quality,
+        ) {
+            Some((camera, data, frame_time)) => {
+                let bytes = data.len();
+                (
+                    ResponseHeader::StateEventSnapshot {
+                        ok: true,
+                        found: true,
+                        camera: Some(camera),
+                        frame_time,
+                        bytes,
+                    },
+                    data,
+                )
+            }
+            None => (
+                ResponseHeader::StateEventSnapshot {
+                    ok: true,
+                    found: false,
+                    camera: None,
+                    frame_time: 0.0,
+                    bytes: 0,
+                },
+                Vec::new(),
+            ),
+        },
+        Request::StateEventThumbnail { event_id, ext } => {
+            match registry.state.event_thumbnail(&event_id, &ext) {
+                Some((camera, data)) => {
+                    let bytes = data.len();
+                    (
+                        ResponseHeader::StateEventBinary {
+                            ok: true,
+                            found: true,
+                            camera: Some(camera),
+                            bytes,
+                        },
+                        data,
+                    )
+                }
+                None => (
+                    ResponseHeader::StateEventBinary {
+                        ok: true,
+                        found: false,
+                        camera: None,
+                        bytes: 0,
+                    },
+                    Vec::new(),
+                ),
+            }
+        }
+        Request::StateEventCleanWebp { event_id } => {
+            match registry.state.event_clean_webp(&event_id) {
+                Some((camera, data)) => {
+                    let bytes = data.len();
+                    (
+                        ResponseHeader::StateEventBinary {
+                            ok: true,
+                            found: true,
+                            camera: Some(camera),
+                            bytes,
+                        },
+                        data,
+                    )
+                }
+                None => (
+                    ResponseHeader::StateEventBinary {
+                        ok: true,
+                        found: false,
+                        camera: None,
+                        bytes: 0,
+                    },
+                    Vec::new(),
+                ),
+            }
+        }
+        Request::StateHasTrackedObject { event_id } => (
+            ResponseHeader::StateHasTrackedObject {
+                ok: true,
+                camera: registry.state.has_tracked_object(&event_id),
+            },
+            Vec::new(),
+        ),
+        Request::StateLiveObjects { camera } => match registry.state.live_objects(&camera) {
+            Some((frame_time, objects)) => (
+                ResponseHeader::StateLiveObjects {
+                    ok: true,
+                    found: true,
+                    frame_time,
+                    objects,
+                },
+                Vec::new(),
+            ),
+            None => (
+                ResponseHeader::StateLiveObjects {
+                    ok: true,
+                    found: false,
+                    frame_time: 0.0,
+                    objects: Vec::new(),
+                },
+                Vec::new(),
+            ),
+        },
     };
 
     Ok(response)

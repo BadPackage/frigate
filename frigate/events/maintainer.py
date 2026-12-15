@@ -4,12 +4,19 @@ from multiprocessing import Queue
 from multiprocessing.synchronize import Event as MpEvent
 from typing import Any
 
+from peewee import SQL, DoesNotExist
+
+from frigate.comms.event_metadata_updater import (
+    EventMetadataSubscriber,
+    EventMetadataTypeEnum,
+)
 from frigate.comms.events_updater import EventEndPublisher, EventUpdateSubscriber
+from frigate.comms.inter_process import InterProcessRequestor
 from frigate.config import FrigateConfig
 from frigate.config.classification import ObjectClassificationType
-from frigate.const import REPLAY_CAMERA_PREFIX
+from frigate.const import REPLAY_CAMERA_PREFIX, UPSERT_REVIEW_SEGMENT
 from frigate.events.types import EventStateEnum, EventTypeEnum
-from frigate.models import Event
+from frigate.models import Event, ReviewSegment, Timeline
 from frigate.util.builtin import to_relative_box
 
 logger = logging.getLogger(__name__)
@@ -82,6 +89,8 @@ class EventProcessor(threading.Thread):
 
         self.event_receiver = EventUpdateSubscriber()
         self.event_end_publisher = EventEndPublisher()
+        self.metadata_subscriber = EventMetadataSubscriber(EventMetadataTypeEnum.all)
+        self.requestor = InterProcessRequestor()
 
     def run(self) -> None:
         # set an end_time on events without an end_time on startup
@@ -90,7 +99,8 @@ class EventProcessor(threading.Thread):
         ).execute()
 
         while not self.stop_event.is_set():
-            update = self.event_receiver.check_for_update(timeout=1)
+            self._drain_metadata_updates()
+            update = self.event_receiver.check_for_update(timeout=0.5)
 
             if update == None:
                 continue
@@ -137,7 +147,123 @@ class EventProcessor(threading.Thread):
 
         self.event_receiver.stop()
         self.event_end_publisher.stop()
+        self.metadata_subscriber.stop()
+        self.requestor.stop()
         logger.info("Exiting event processor...")
+
+    def _drain_metadata_updates(self) -> None:
+        """Apply sub_label and attribute database updates from event_metadata/*."""
+        while True:
+            update = self.metadata_subscriber.check_for_update(timeout=0)
+            if not update:
+                break
+            topic, payload = update
+            if topic == EventMetadataTypeEnum.sub_label.value:
+                event_id, sub_label, score = payload
+                self.set_sub_label(event_id, sub_label, score)
+            elif topic == EventMetadataTypeEnum.attribute.value:
+                event_id, field_name, field_value, score = payload
+                self.set_object_attribute(event_id, field_name, field_value, score)
+
+    def set_sub_label(
+        self, event_id: str, sub_label: str | None, score: float | None
+    ) -> None:
+        """Persist sub_label updates on Event, Timeline, and ended ReviewSegment."""
+        try:
+            event: Event | None = Event.get(Event.id == event_id)
+        except DoesNotExist:
+            return
+
+        if event is None:
+            return
+
+        event.sub_label = sub_label
+        data = event.data
+        if sub_label is None:
+            data["sub_label_score"] = None
+        elif score is not None:
+            data["sub_label_score"] = score
+        event.data = data
+        event.save()
+
+        Timeline.update(
+            data=Timeline.data.update({"sub_label": (sub_label, score)})
+        ).where(Timeline.source_id == event_id).execute()
+
+        try:
+            review_segment = ReviewSegment.get(
+                (
+                    SQL(
+                        "json_extract(data, '$.detections') LIKE ?",
+                        [f'%"{event_id}"%'],
+                    )
+                )
+                & (ReviewSegment.end_time.is_null(False))
+            )
+
+            segment_data = review_segment.data
+            detection_ids = segment_data.get("detections", [])
+
+            objects_list = []
+            sub_labels = set()
+            events = Event.select(Event.id, Event.label, Event.sub_label).where(
+                Event.id.in_(detection_ids)
+            )
+            for det_event in events:
+                if det_event.sub_label:
+                    sub_labels.add(det_event.sub_label)
+                    objects_list.append(f"{det_event.label}-verified")
+                else:
+                    objects_list.append(det_event.label)
+
+            segment_data["sub_labels"] = list(sub_labels)
+            segment_data["objects"] = objects_list
+
+            updated_data = {
+                ReviewSegment.id.name: review_segment.id,
+                ReviewSegment.camera.name: review_segment.camera,
+                ReviewSegment.start_time.name: review_segment.start_time,
+                ReviewSegment.end_time.name: review_segment.end_time,
+                ReviewSegment.severity.name: review_segment.severity,
+                ReviewSegment.thumb_path.name: review_segment.thumb_path,
+                ReviewSegment.data.name: segment_data,
+            }
+            self.requestor.send_data(UPSERT_REVIEW_SEGMENT, updated_data)
+            logger.debug(
+                "Updated sub_label for event %s in review segment %s",
+                event_id,
+                review_segment.id,
+            )
+        except DoesNotExist:
+            logger.debug(
+                "No review segment found with event ID %s when updating sub_label",
+                event_id,
+            )
+
+    def set_object_attribute(
+        self,
+        event_id: str,
+        field_name: str,
+        field_value: Any,
+        score: float | None,
+    ) -> None:
+        """Persist custom attribute updates on Event."""
+        try:
+            event: Event | None = Event.get(Event.id == event_id)
+        except DoesNotExist:
+            return
+
+        if event is None:
+            return
+
+        data = event.data
+        data[field_name] = field_value
+        if field_value is None:
+            data[f"{field_name}_score"] = None
+        elif score is not None:
+            data[f"{field_name}_score"] = score
+        event.data = data
+        event.save()
 
     def handle_object_detection(
         self,

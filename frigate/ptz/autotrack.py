@@ -27,7 +27,6 @@ from frigate.const import (
     AUTOTRACKING_ZOOM_OUT_HYSTERESIS,
 )
 from frigate.ptz.onvif import OnvifController
-from frigate.track.tracked_object import TrackedObject
 from frigate.util.builtin import update_yaml_file_bulk
 from frigate.util.config import find_config_file
 from frigate.util.image import intersection_over_union
@@ -58,6 +57,7 @@ class PtzAutoTracker(threading.Thread):
         ptz_metrics: dict[str, PTZMetrics],
         dispatcher: Dispatcher,
         stop_event: MpEvent,
+        inference_server: Any | None = None,
     ) -> None:
         super().__init__(name="ptz_autotracker")
         self.config = config
@@ -65,7 +65,8 @@ class PtzAutoTracker(threading.Thread):
         self.ptz_metrics = ptz_metrics
         self.dispatcher = dispatcher
         self.stop_event = stop_event
-        self.tracked_object: dict[str, TrackedObject | None] = {}
+        self.inference_server = inference_server
+        self.tracked_object: dict[str, Any] = {}
         self.tracked_object_history: dict[str, object] = {}
         self.tracked_object_metrics: dict[str, dict[str, Any]] = {}
         self.move_queues: dict[str, object] = {}
@@ -124,6 +125,7 @@ class PtzAutoTracker(threading.Thread):
                     if self.tracked_object.get(camera):
                         self.tracked_object[camera] = None
                         self.tracked_object_history[camera].clear()
+                        self._sync_runtime_to_detector(camera, clear_tracking=True)
 
         self.config_subscriber.stop()
         logger.info("Exiting autotracker...")
@@ -194,6 +196,62 @@ class PtzAutoTracker(threading.Thread):
 
         self.dispatcher.publish(f"{camera}/ptz_autotracker/active", "OFF", retain=False)
         self.autotracker_init[camera] = True
+        self._sync_runtime_to_detector(camera)
+
+    def _sync_runtime_to_detector(
+        self, camera: str, *, clear_tracking: bool = False
+    ) -> None:
+        server = getattr(self, "inference_server", None)
+        if server is None:
+            return
+        intercept = self.intercept.get(camera)
+        coeffs = self.move_coefficients.get(camera) or []
+        server.send_ptz_runtime(
+            camera,
+            {
+                "initialized": bool(self.autotracker_init.get(camera, False)),
+                "calibrating": bool(self.calibrating.get(camera, False)),
+                "intercept": float(intercept) if intercept is not None else None,
+                "move_coefficients": [float(c) for c in coeffs],
+                "zoom_time": float(self.zoom_time.get(camera, 0.0)),
+            },
+            clear_tracking=clear_tracking,
+        )
+
+    def handle_rust_actions(self, camera: str, actions: list[dict[str, Any]]) -> None:
+        """Execute PTZ autotracker actions calculated by frigate-detector."""
+        if camera not in self.config.cameras:
+            return
+        camera_config = self.config.cameras[camera]
+        if not camera_config.onvif.autotracking.enabled:
+            return
+
+        for action in actions:
+            kind = action.get("kind")
+            if kind == "init_request":
+                if not self.autotracker_init.get(camera):
+                    future = asyncio.run_coroutine_threadsafe(
+                        self._autotracker_setup(camera_config, camera),
+                        self.onvif.loop,
+                    )
+                    future.result()
+            elif kind == "active":
+                obj_id = action.get("object_id")
+                self.dispatcher.publish(
+                    f"{camera}/ptz_autotracker/active", "ON", retain=False
+                )
+                self.tracked_object[camera] = obj_id  # type: ignore[assignment]
+            elif kind == "move":
+                ft = float(action["frame_time"])
+                pan = float(action["pan"])
+                tilt = float(action["tilt"])
+                zoom = float(action["zoom"])
+                if camera in self.tracked_object_history:
+                    self.tracked_object_history[camera].append({"frame_time": ft})
+                self._enqueue_move(camera, ft, pan, tilt, zoom)
+            elif kind == "end":
+                self.tracked_object[camera] = None
+                self._reset_tracked_object_metrics(camera)
 
     def _disable(self, camera: str, reason: str) -> None:
         logger.warning(f"Disabling autotracking for {camera}: {reason}")
@@ -206,6 +264,7 @@ class PtzAutoTracker(threading.Thread):
             autotracking_config,
         )
         self.dispatcher.publish(f"{camera}/ptz_autotracker/state", "OFF", retain=True)
+        self._sync_runtime_to_detector(camera, clear_tracking=True)
 
     def _reset_tracked_object_metrics(self, camera: str) -> None:
         self.tracked_object_metrics[camera] = {}
@@ -454,6 +513,7 @@ class PtzAutoTracker(threading.Thread):
                     ].onvif.autotracking.movement_weights
                 },
             )
+            self._sync_runtime_to_detector(camera)
 
     def _predict_movement_time(self, camera, pan, tilt):
         combined_movement = abs(pan) + abs(tilt)
@@ -766,7 +826,7 @@ class PtzAutoTracker(threading.Thread):
             logger.debug(f"{camera}: Valid velocity ")
             return True, velocities.flatten()
 
-    def _get_distance_threshold(self, camera: str, obj: TrackedObject):
+    def _get_distance_threshold(self, camera: str, obj: Any):
         # Returns true if Euclidean distance from object to center of frame is
         # less than 10% of the of the larger dimension (width or height) of the frame,
         # multiplied by a scaling factor for object size.
@@ -918,7 +978,7 @@ class PtzAutoTracker(threading.Thread):
         # Don't zoom at all
         return None
 
-    def _autotrack_move_ptz(self, camera: str, obj: TrackedObject):
+    def _autotrack_move_ptz(self, camera: str, obj: Any):
         camera_config = self.config.cameras[camera]
         camera_width = camera_config.frame_shape[1]
         camera_height = camera_config.frame_shape[0]
@@ -1034,7 +1094,7 @@ class PtzAutoTracker(threading.Thread):
     def _get_zoom_amount(
         self,
         camera: str,
-        obj: TrackedObject,
+        obj: Any,
         predicted_box,
         predicted_movement_time,
     ):
@@ -1121,7 +1181,7 @@ class PtzAutoTracker(threading.Thread):
 
         return zoom
 
-    def autotrack_object(self, camera: str, obj: TrackedObject):
+    def autotrack_object(self, camera: str, obj: Any):
         if camera not in self.config.cameras:
             return
         camera_config = self.config.cameras[camera]
@@ -1292,3 +1352,4 @@ class PtzAutoTracker(threading.Thread):
                 f"{camera}/ptz_autotracker/active", "OFF", retain=False
             )
             self.ptz_metrics[camera].reset.set()
+            self._sync_runtime_to_detector(camera, clear_tracking=True)

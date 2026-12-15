@@ -618,21 +618,18 @@ async def _execute_get_live_context(
 
     try:
         frame_processor = request.app.detected_frames_processor
-        camera_state = frame_processor.get_camera_state(camera)
+        live = frame_processor.get_live_objects(camera)
 
-        if camera_state is None:
+        if live is None:
             return {
                 "error": f"Camera '{camera}' state not available",
             }
 
+        frame_time, live_objects = live
         tracked_objects_dict = {}
-        with camera_state.current_frame_lock:
-            tracked_objects = camera_state.tracked_objects.copy()
-            frame_time = camera_state.current_frame_time
-
-        for obj_id, tracked_obj in tracked_objects.items():
-            obj_dict = tracked_obj.to_dict()
-            if obj_dict.get("frame_time") == frame_time:
+        for obj_dict in live_objects:
+            obj_id = obj_dict.get("id")
+            if obj_id is not None:
                 tracked_objects_dict[obj_id] = {
                     "label": obj_dict.get("label"),
                     "zones": obj_dict.get("current_zones", []),
@@ -682,8 +679,6 @@ async def _get_live_frame_image_url(
         return None
     try:
         frame_processor = request.app.detected_frames_processor
-        if frame_processor.get_camera_state(camera) is None:
-            return None
         frame = frame_processor.get_current_frame(camera, {})
         if frame is None:
             return None

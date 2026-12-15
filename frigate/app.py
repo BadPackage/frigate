@@ -21,10 +21,13 @@ from frigate.camera.maintainer import CameraMaintainer
 from frigate.comms.base_communicator import Communicator
 from frigate.comms.dispatcher import Dispatcher
 from frigate.comms.event_metadata_updater import EventMetadataPublisher
+from frigate.comms.inter_process import SOCKET_REP_REQ as COMMS_SOCKET_ENDPOINT
 from frigate.comms.inter_process import InterProcessCommunicator
 from frigate.comms.mqtt import MqttClient
 from frigate.comms.webpush import WebPushClient
 from frigate.comms.ws import WebSocketClient
+from frigate.comms.zmq_proxy import SOCKET_PUB as ZMQ_PROXY_PUB
+from frigate.comms.zmq_proxy import SOCKET_SUB as ZMQ_PROXY_SUB
 from frigate.comms.zmq_proxy import ZmqProxy
 from frigate.config.camera.updater import CameraConfigUpdatePublisher
 from frigate.config.config import FrigateConfig
@@ -90,8 +93,7 @@ from frigate.stats.emitter import StatsEmitter
 from frigate.stats.util import stats_init
 from frigate.storage import StorageMaintainer
 from frigate.timeline import TimelineProcessor
-from frigate.track.object_processing import TrackedObjectProcessor
-from frigate.track.receiver import TrackedObjectReceiver
+from frigate.track.object_processing import DetectedFramesProxy
 from frigate.util.builtin import empty_and_close_queue
 from frigate.util.ownership import chown_to_runtime, find_unwritable_database_path
 from frigate.util.services import set_file_limit
@@ -170,9 +172,6 @@ class FrigateApp:
             self.ptz_metrics[camera_name] = PTZMetrics(camera_name)
 
     def init_queues(self) -> None:
-        # the cameras' trackers in the detectors push tracked objects here
-        self.detected_frames_queue = TrackedObjectReceiver()
-
         # Queue for timeline events
         self.timeline_queue: Queue = mp.Queue()
 
@@ -392,6 +391,11 @@ class FrigateApp:
             embeddings_config=embeddings_server_config(
                 self.config, embeddings_stats_path
             ),
+            state_ipc={
+                "proxy_pub": ZMQ_PROXY_PUB,
+                "proxy_sub": ZMQ_PROXY_SUB,
+                "comms": COMMS_SOCKET_ENDPOINT,
+            },
         )
 
         for runner in runners:
@@ -406,18 +410,15 @@ class FrigateApp:
             self.ptz_metrics,
             self.dispatcher,
             self.stop_event,
+            inference_server=self.inference_server,
+        )
+        self.dispatcher.ptz_autotrack_handler = (
+            self.ptz_autotracker_thread.handle_rust_actions
         )
         self.ptz_autotracker_thread.start()
 
     def start_detected_frames_processor(self) -> None:
-        self.detected_frames_processor = TrackedObjectProcessor(
-            self.config,
-            self.dispatcher,
-            self.detected_frames_queue,
-            self.ptz_autotracker_thread,
-            self.stop_event,
-        )
-        self.detected_frames_processor.start()
+        self.detected_frames_processor = DetectedFramesProxy(self.config)
 
     def start_output_sync(self) -> None:
         # JSMpeg, previews and Birdseye run in the stream server; this keeps
@@ -705,9 +706,7 @@ class FrigateApp:
         self.frigate_watchdog.join()
         self.camera_maintainer.join()
 
-        self.detected_frames_processor.join()
-        self.detected_frames_queue.close()
-        logger.info("Detected frames queue closed")
+        self.detected_frames_processor.close()
 
         self.timeline_processor.join()
         self.event_processor.join()
