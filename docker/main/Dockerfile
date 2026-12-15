@@ -65,6 +65,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     FFMPEG_DIR=/opt/ffmpeg \
     FRIGATE_STREAM_FFMPEG_RPATH="$(cat /opt/ffmpeg/runtime-lib-dir)" \
     cargo build --release --locked \
+    && install -D -m 755 target/release/frigate-core /rootfs/usr/local/bin/frigate-core \
     && install -D -m 755 target/release/frigate-detector /rootfs/usr/local/bin/frigate-detector \
     && install -D -m 755 target/release/frigate-stream /rootfs/usr/local/bin/frigate-stream
 

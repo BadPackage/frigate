@@ -19,6 +19,7 @@ from frigate.api.fastapi_app import create_fastapi_app
 from frigate.camera import CameraMetrics, PTZMetrics
 from frigate.camera.maintainer import CameraMaintainer
 from frigate.comms.base_communicator import Communicator
+from frigate.comms.core_client import CoreCommsClient
 from frigate.comms.dispatcher import Dispatcher
 from frigate.comms.event_metadata_updater import EventMetadataPublisher
 from frigate.comms.inter_process import SOCKET_REP_REQ as COMMS_SOCKET_ENDPOINT
@@ -343,19 +344,26 @@ class FrigateApp:
     def init_dispatcher(self) -> None:
         comms: list[Communicator] = []
 
-        if self.config.mqtt.enabled:
-            comms.append(MqttClient(self.config))
+        if CoreCommsClient.probe():
+            logger.info("Connecting comms to frigate-core control plane")
+            core_client = CoreCommsClient(self.config)
+            core_client.configure(self.config)
+            comms.append(core_client)
+        else:
+            if self.config.mqtt.enabled:
+                comms.append(MqttClient(self.config))
 
-        notification_cameras = [
-            c
-            for c in self.config.cameras.values()
-            if c.enabled and c.notifications.enabled_in_config
-        ]
+            notification_cameras = [
+                c
+                for c in self.config.cameras.values()
+                if c.enabled and c.notifications.enabled_in_config
+            ]
 
-        if notification_cameras:
-            comms.append(WebPushClient(self.config, self.stop_event))
+            if notification_cameras:
+                comms.append(WebPushClient(self.config, self.stop_event))
 
-        comms.append(WebSocketClient(self.config))
+            comms.append(WebSocketClient(self.config))
+
         comms.append(self.inter_process_communicator)
 
         self.dispatcher = Dispatcher(
@@ -631,6 +639,8 @@ class FrigateApp:
         # snapshots the base config that profile deactivation resets to
         self.profile_manager.restore_persisted_profile_to_config()
         self.dispatcher.reapply_runtime_state_to_config()
+        if self.dispatcher.core_client is not None:
+            self.dispatcher.core_client.configure(self.config)
 
         self.init_embeddings_client()
         self.start_output_sync()

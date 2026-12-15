@@ -1089,6 +1089,33 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "795cbfc56d419a7ce47ccbb7504dd9a5b7c484c083c356e797de08bd988d9629"
 
 [[package]]
+name = "frigate-core"
+version = "0.1.0"
+dependencies = [
+ "aes-gcm",
+ "axum",
+ "base64 0.23.1",
+ "bytes",
+ "futures",
+ "hkdf",
+ "http",
+ "libc",
+ "p256",
+ "rand 0.10.5",
+ "rustls",
+ "rustls-pki-types",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tokio",
+ "tokio-rustls",
+ "ureq",
+ "url",
+ "webpki-roots",
+ "zmq",
+]
+
+[[package]]
 name = "frigate-detector"
 version = "0.1.0"
 dependencies = [

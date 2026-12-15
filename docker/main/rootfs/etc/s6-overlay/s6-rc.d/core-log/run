@@ -1,0 +1,9 @@
+#!/command/with-contenv bash
+# shellcheck shell=bash
+
+if [[ "$(id -u)" -eq 0 ]]; then
+    exec logutil-service /dev/shm/logs/core
+fi
+
+# shellcheck disable=SC2086
+exec s6-log ${S6_LOGGING_SCRIPT:-T 1 n0 s10000000 T} /dev/shm/logs/core

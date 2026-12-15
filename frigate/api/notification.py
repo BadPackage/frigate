@@ -123,6 +123,10 @@ def register_notifications(request: Request, body: dict = None):
             status_code=404,
         )
 
+    dispatcher = getattr(request.app, "dispatcher", None)
+    if dispatcher is not None and getattr(dispatcher, "core_client", None) is not None:
+        dispatcher.core_client.configure(request.app.frigate_config)
+
     return JSONResponse(
         content=({"success": True, "message": "Successfully saved token."}),
         status_code=200,
