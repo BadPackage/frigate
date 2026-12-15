@@ -107,6 +107,9 @@ class FrigateApp:
     ) -> None:
         self.metrics_manager = manager
         self.stop_event = stop_event
+        # Kept open until stream_server.stop() finishes closing active segments,
+        # so the recording maintainer flushes them out of cache before exiting.
+        self.recording_stop_event: MpEvent = mp.Event()
         self.inference_server: InferenceServer | None = None
         self.detectors: dict[str, ObjectDetectProcess] = {}
         self.log_queue: Queue = mp.Queue()
@@ -257,10 +260,10 @@ class FrigateApp:
             "recording_maintainer",
             lambda: RecordingMaintainer(
                 self.config,
-                self.stop_event,
+                self.recording_stop_event,
                 self.stream_server.take_segment_report,
             ),
-            self.stop_event,
+            self.recording_stop_event,
         )
         self.recording_maintainer.start()
 
@@ -661,6 +664,8 @@ class FrigateApp:
                 log_level="error",
                 # outlive the HTTP server's 55s idle keepalive so it closes idle connections first
                 timeout_keep_alive=75,
+                # don't let open streaming requests (e.g. /logs?stream=true) block shutdown
+                timeout_graceful_shutdown=2,
             )
         finally:
             self.stop()
@@ -676,31 +681,15 @@ class FrigateApp:
 
         self.stop_event.set()
 
-        # set an end_time on entries without an end_time before exiting
-        Event.update(
-            end_time=datetime.datetime.now().timestamp(), has_snapshot=False
-        ).where(Event.end_time == None).execute()
-        ReviewSegment.update(end_time=datetime.datetime.now().timestamp()).where(
-            ReviewSegment.end_time == None
-        ).execute()
-
         # stop the onvif controller
         if self.onvif_controller:
             self.onvif_controller.close()
 
-        # stop watchdog, cameras, and embeddings before the shared inference
-        # server so untracked cameras and in-flight enrichment RPCs wind down
-        # cleanly without broken pipe errors
+        # Stop cameras and frame/review pipelines first so the stream server can
+        # finalize active recording segments and the recording maintainer can
+        # flush them out of cache before slower background teardown runs.
         self.frigate_watchdog.join()
         self.camera_maintainer.join()
-
-        self.embedding_process.join(timeout=15)
-        if self.embedding_process.is_alive():
-            self.embedding_process.terminate()
-            self.embedding_process.join(timeout=5)
-
-        if self.inference_server is not None:
-            self.inference_server.stop()
 
         self.detected_frames_processor.join()
         self.detected_frames_queue.close()
@@ -712,10 +701,32 @@ class FrigateApp:
         logger.info("Timeline queue closed")
 
         self.output_sync.join()
+        self.review_segment_maintainer.join()
 
+        # set an end_time on entries without an end_time before flushing recordings
+        now = datetime.datetime.now().timestamp()
+        Event.update(end_time=now, has_snapshot=False).where(
+            Event.end_time == None
+        ).execute()
+        ReviewSegment.update(end_time=now).where(
+            ReviewSegment.end_time == None
+        ).execute()
+
+        # Stop the stream server before the recording maintainer so active
+        # segments finish, report their metadata, and get moved out of cache
+        # while the dispatcher, IPC, and database are still running.
+        self.stream_server.stop()
+
+        self.recording_stop_event.set()
         self.recording_maintainer.join()
 
-        self.review_segment_maintainer.join()
+        self.embedding_process.join(timeout=5)
+        if self.embedding_process.is_alive():
+            self.embedding_process.terminate()
+            self.embedding_process.join(timeout=2)
+
+        if self.inference_server is not None:
+            self.inference_server.stop()
 
         self.dispatcher.stop()
         self.ptz_autotracker_thread.join()
@@ -723,12 +734,11 @@ class FrigateApp:
         self.event_cleanup.join()
         self.record_cleanup.join()
         self.stats_emitter.join()
+        self.storage_maintainer.join()
 
         for ptz_metrics in self.ptz_metrics.values():
             ptz_metrics.close()
 
-        # after the cameras, so the segments being written get finished
-        self.stream_server.stop()
         self.db.stop()
 
         # Save embeddings stats to disk

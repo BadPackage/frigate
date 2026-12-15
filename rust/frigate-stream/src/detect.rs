@@ -14,10 +14,11 @@ use std::io::{ErrorKind, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering, fence};
+use std::sync::atomic::{AtomicU64, Ordering, fence};
 use std::time::Duration;
 
 use memmap2::MmapMut;
+use tokio::sync::watch;
 
 use crate::av::{Decoder, Scaler};
 use crate::config::DetectConfig;
@@ -198,7 +199,7 @@ pub struct Detector {
 }
 
 impl Detector {
-    pub fn run(&self, stream: Arc<Stream>, stats: &CameraStats, stop: &AtomicBool) {
+    pub fn run(&self, stream: Arc<Stream>, stats: &CameraStats, stop: &mut watch::Receiver<bool>) {
         let mut tracker = match Tracker::bind(&self.socket) {
             Ok(tracker) => tracker,
             Err(e) => {
@@ -222,10 +223,10 @@ impl Detector {
         let mut pacer = Pacer::new(self.config.fps);
         let mut need_key = true;
 
-        while !stop.load(Ordering::Relaxed) {
+        while !*stop.borrow() {
             tracker.poll();
 
-            let frame = match sub.recv_blocking(Duration::from_millis(500)) {
+            let frame = match sub.recv_blocking(Duration::from_millis(500), stop) {
                 None => {
                     stats.detect_online.store(false, Ordering::Relaxed);
                     continue;
@@ -248,7 +249,7 @@ impl Detector {
                     Ok(opened) => slots = Some(opened),
                     Err(e) => {
                         warning!("{}: {e}", self.camera);
-                        std::thread::sleep(Duration::from_secs(1));
+                        stream.wait_stop(stop, Duration::from_secs(1));
                         continue;
                     }
                 }
@@ -305,7 +306,7 @@ impl Detector {
                             self.camera,
                             frame.track().codec.name()
                         );
-                        std::thread::sleep(Duration::from_secs(1));
+                        stream.wait_stop(stop, Duration::from_secs(1));
                         continue;
                     }
                 }

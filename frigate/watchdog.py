@@ -132,7 +132,9 @@ class FrigateWatchdog(threading.Thread):
                 return
 
     def run(self) -> None:
-        time.sleep(10)
+        if self.stop_event.wait(10):
+            logger.info("Exiting watchdog...")
+            return
         while not self.stop_event.wait(10):
             self._check_detectors()
 

@@ -4,6 +4,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
+use tokio::sync::watch;
+
 use crate::audio::{AudioDetector, AudioOutput};
 use crate::config::{AudioConfig, CameraConfig, Role};
 use crate::detect::{self, Detector};
@@ -14,7 +16,7 @@ use crate::{info, warning};
 
 struct Running {
     config: CameraConfig,
-    stop: Arc<AtomicBool>,
+    stop: watch::Sender<bool>,
     threads: Vec<JoinHandle<()>>,
     stats: Arc<CameraStats>,
     audio: Arc<Mutex<Option<AudioConfig>>>,
@@ -28,8 +30,12 @@ impl Running {
 }
 
 impl Running {
+    fn signal_stop(&self) {
+        let _ = self.stop.send(true);
+    }
+
     fn stop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
+        self.signal_stop();
 
         for thread in self.threads.drain(..) {
             let _ = thread.join();
@@ -106,9 +112,9 @@ impl Cameras {
         );
         *lock(&audio) = config.audio.clone();
         transcribe.store(config.transcription, Ordering::Relaxed);
-        let stop = Arc::new(AtomicBool::new(false));
+        let (stop, stop_rx) = watch::channel(false);
         let threads = if config.enabled {
-            self.start(name, &config, &stats, &stop, &audio, &transcribe)
+            self.start(name, &config, &stats, &stop_rx, &audio, &transcribe)
         } else {
             info!("{name} is disabled");
             Vec::new()
@@ -145,8 +151,8 @@ impl Cameras {
     pub fn stop_all(&self) {
         let mut cameras = lock(&self.cameras);
 
-        for running in cameras.values_mut() {
-            running.stop.store(true, Ordering::Relaxed);
+        for running in cameras.values() {
+            running.signal_stop();
         }
 
         for running in cameras.values_mut() {
@@ -166,7 +172,7 @@ impl Cameras {
         name: &str,
         config: &CameraConfig,
         stats: &Arc<CameraStats>,
-        stop: &Arc<AtomicBool>,
+        stop: &watch::Receiver<bool>,
         audio: &Arc<Mutex<Option<AudioConfig>>>,
         transcribe: &Arc<AtomicBool>,
     ) -> Vec<JoinHandle<()>> {
@@ -197,11 +203,11 @@ impl Cameras {
                 shm_dir: self.shm_dir.clone(),
                 socket: detect::socket_path(&self.cache_dir, name),
             };
-            let (stats, stop) = (stats.clone(), stop.clone());
+            let (stats, mut stop) = (stats.clone(), stop.clone());
             threads.extend(spawn(
                 format!("detect:{name}"),
                 Role::Detect,
-                Box::new(move |stream| detector.run(stream, &stats, &stop)),
+                Box::new(move |stream| detector.run(stream, &stats, &mut stop)),
             ));
         }
 
@@ -212,11 +218,13 @@ impl Cameras {
                 output: config.record.main.clone(),
                 dir: self.cache_dir.clone(),
             };
-            let (main_stats, main_stop) = (stats.clone(), stop.clone());
+            let (main_stats, mut main_stop) = (stats.clone(), stop.clone());
             threads.extend(spawn(
                 format!("record:{name}"),
                 Role::Record,
-                Box::new(move |stream| recorder.run(stream, &main_stats.record_main, &main_stop)),
+                Box::new(move |stream| {
+                    recorder.run(stream, &main_stats.record_main, &mut main_stop)
+                }),
             ));
 
             if let Some(output) = &config.record.sub {
@@ -226,11 +234,11 @@ impl Cameras {
                     output: output.clone(),
                     dir: self.cache_dir.clone(),
                 };
-                let (stats, stop) = (stats.clone(), stop.clone());
+                let (stats, mut stop) = (stats.clone(), stop.clone());
                 threads.extend(spawn(
                     format!("record_sub:{name}"),
                     Role::RecordSub,
-                    Box::new(move |stream| recorder.run(stream, &stats.record_sub, &stop)),
+                    Box::new(move |stream| recorder.run(stream, &stats.record_sub, &mut stop)),
                 ));
             }
         }
@@ -242,11 +250,11 @@ impl Cameras {
                 transcribe: transcribe.clone(),
                 detector: self.audio.clone(),
             };
-            let (stats, stop) = (stats.clone(), stop.clone());
+            let (stats, mut stop) = (stats.clone(), stop.clone());
             threads.extend(spawn(
                 format!("audio:{name}"),
                 Role::Audio,
-                Box::new(move |stream| output.run(stream, &stats, &stop)),
+                Box::new(move |stream| output.run(stream, &stats, &mut stop)),
             ));
         }
 

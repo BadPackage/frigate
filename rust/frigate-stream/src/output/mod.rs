@@ -280,7 +280,9 @@ impl Worker {
         let empty = Vec::new();
         let objects = payload[3].as_array().unwrap_or(&empty);
         let motion = payload[4].as_array().is_some_and(|m| !m.is_empty());
-        if motion {
+        let active_object =
+            !preview::active_objects(objects, frame_time, config.stationary_threshold).is_empty();
+        if motion || active_object {
             self.hub.note_motion(camera);
         }
         let size = config.width as usize * config.height as usize * 3 / 2;
@@ -564,7 +566,7 @@ fn publish(restream: &Restream, packet: &video::Packet) {
 fn subscribe(context: &zmq::Context, address: &str) -> Result<zmq::Socket, zmq::Error> {
     let socket = context.socket(zmq::SUB)?;
     socket.set_linger(0)?;
-    socket.set_rcvtimeo(1000)?;
+    socket.set_rcvtimeo(100)?;
     socket.set_subscribe(b"detection/video ")?;
     socket.set_subscribe(b"review/")?;
     socket.connect(address)?;

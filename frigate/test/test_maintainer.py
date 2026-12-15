@@ -531,9 +531,11 @@ class TestSegmentReports(unittest.IsolatedAsyncioTestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    async def _validate(self) -> dict | None:
+    async def _validate(
+        self, flushing: bool = False, last_frame_offset: float = 60.0
+    ) -> dict | None:
         self.maintainer.object_recordings_info["test_cam"] = [
-            (self.start.timestamp() + 60, [], [], [])
+            (self.start.timestamp() + last_frame_offset, [], [], [])
         ]
 
         return await self.maintainer.validate_and_move_segment(
@@ -544,6 +546,7 @@ class TestSegmentReports(unittest.IsolatedAsyncioTestCase):
                 "cache_path": self.cache_path,
                 "stream_type": "main",
             },
+            flushing=flushing,
         )
 
     async def test_reported_segment_is_neither_probed_nor_remuxed(self):
@@ -586,6 +589,35 @@ class TestSegmentReports(unittest.IsolatedAsyncioTestCase):
 
         with patch("frigate.record.maintainer.get_video_properties", probe):
             await self._validate()
+
+        probe.assert_awaited_once()
+
+    async def test_flush_moves_final_segment_past_last_processed_frame(self):
+        self.reports[os.path.basename(self.cache_path)] = {
+            "name": os.path.basename(self.cache_path),
+            "start": self.start.timestamp(),
+            "duration": 10.0,
+            "video_codec": "h264",
+            "audio_codec": None,
+            "audio_rate": None,
+            "audio_duration": 0.0,
+            "keyframes": [0, 5000],
+        }
+
+        # Normal cycle defers when the last detection frame precedes segment end.
+        deferred = await self._validate(flushing=False, last_frame_offset=5.0)
+        self.assertIsNone(deferred)
+        self.maintainer.move_segment.assert_not_awaited()
+
+        # Shutdown flush moves the final segment immediately.
+        await self._validate(flushing=True, last_frame_offset=5.0)
+        self.maintainer.move_segment.assert_awaited_once()
+
+    async def test_flush_does_not_wait_for_report_grace(self):
+        probe = AsyncMock(return_value={"has_valid_video": False})
+
+        with patch("frigate.record.maintainer.get_video_properties", probe):
+            await self._validate(flushing=True)
 
         probe.assert_awaited_once()
 

@@ -580,7 +580,7 @@ class InferenceServer:
 
             try:
                 process.stdin.close()  # type: ignore[union-attr]
-                process.wait(timeout=30)
+                process.wait(timeout=5)
             except OSError, subprocess.TimeoutExpired:
                 logger.info("Detection process didn't exit, force killing")
                 process.kill()
@@ -944,7 +944,7 @@ class ObjectDetectProcess:
 
             try:
                 process.stdin.close()  # type: ignore[union-attr]
-                process.wait(timeout=30)
+                process.wait(timeout=5)
             except OSError, subprocess.TimeoutExpired:
                 logger.info("Detection process didn't exit. Force killing...")
                 process.kill()

@@ -247,6 +247,14 @@ const BEHIND_COOLDOWN: Duration = Duration::from_secs(600);
 /// Nor is it replaced while the camera sees motion, which the gap would miss.
 const BEHIND_MOTION_HOLD: Duration = Duration::from_secs(30);
 
+enum SourceEnd {
+    Ended,
+    /// The camera queued video behind its own sender reports; replace the
+    /// connection immediately without waiting `retry_interval` or failing over
+    /// to another source.
+    Behind(f64),
+}
+
 pub async fn run(stream: Arc<Stream>) {
     let mut ffmpeg_only = std::collections::HashSet::new();
     let mut short_failures = std::collections::HashMap::<String, u32>::new();
@@ -255,85 +263,101 @@ pub async fn run(stream: Arc<Stream>) {
     loop {
         for source in stream.sources() {
             let shown = masked(&source);
-            debug!("Connecting {} to {shown}", stream.name);
 
-            let result = match parse(&source) {
-                Source::Rtsp { url, transport } => {
-                    read_rtsp(&stream, &url, transport, NativeAudio::Copy, &mut behind_at).await
-                }
-                Source::Ffmpeg(ffmpeg) => {
-                    let native = ffmpeg.native().filter(|_| !ffmpeg_only.contains(&source));
-                    let mut result = Err(String::new());
-                    // a native session that ran and then ended is retried
-                    // natively; one that never connected falls back now
-                    let mut fall_back = native.is_none();
+            loop {
+                debug!("Connecting {} to {shown}", stream.name);
 
-                    if let Some((url, audio)) = native {
-                        let before = stream.connections();
-                        let started = std::time::Instant::now();
-                        result = read_rtsp(&stream, url, RtspTransport::Tcp, audio, &mut behind_at)
-                            .await;
-                        let failures = short_failures.entry(source.clone()).or_default();
-
-                        if result.is_err() && started.elapsed() < NATIVE_SHORT_SESSION {
-                            *failures += 1;
-                        } else {
-                            *failures = 0;
-                        }
-
-                        if let Err(e) = &result
-                            && (stream.connections() == before
-                                || *failures >= NATIVE_SHORT_FAILURES)
-                        {
-                            debug!(
-                                "{}: reading {shown} directly failed ({}); trying ffmpeg",
-                                stream.name,
-                                masked(e)
-                            );
-                            fall_back = true;
-                        }
+                let result = match parse(&source) {
+                    Source::Rtsp { url, transport } => {
+                        read_rtsp(&stream, &url, transport, NativeAudio::Copy, &mut behind_at).await
                     }
+                    Source::Ffmpeg(ffmpeg) => {
+                        let native = ffmpeg.native().filter(|_| !ffmpeg_only.contains(&source));
+                        let mut result = Err(String::new());
+                        // a native session that ran and then ended is retried
+                        // natively; one that never connected falls back now
+                        let mut fall_back = native.is_none();
 
-                    if fall_back {
-                        let before = stream.connections();
-                        let ctx = stream.ctx().clone();
-                        result = match ffmpeg_command(&ctx, &ffmpeg) {
-                            Ok(args) => read_child(&stream, args).await,
-                            Err(e) => Err(e),
-                        };
+                        if let Some((url, audio)) = native {
+                            let before = stream.connections();
+                            let started = std::time::Instant::now();
+                            result =
+                                read_rtsp(&stream, url, RtspTransport::Tcp, audio, &mut behind_at)
+                                    .await;
+                            let failures = short_failures.entry(source.clone()).or_default();
 
-                        if native.is_some() && stream.connections() > before {
-                            short_failures.remove(&source);
-                            info!("{}: {shown} works only through ffmpeg", stream.name);
-                            ffmpeg_only.insert(source.clone());
+                            if result.is_err() && started.elapsed() < NATIVE_SHORT_SESSION {
+                                *failures += 1;
+                            } else {
+                                *failures = 0;
+                            }
+
+                            if let Err(e) = &result
+                                && (stream.connections() == before
+                                    || *failures >= NATIVE_SHORT_FAILURES)
+                            {
+                                debug!(
+                                    "{}: reading {shown} directly failed ({}); trying ffmpeg",
+                                    stream.name,
+                                    masked(e)
+                                );
+                                fall_back = true;
+                            }
                         }
+
+                        if fall_back {
+                            let before = stream.connections();
+                            let ctx = stream.ctx().clone();
+                            result = match ffmpeg_command(&ctx, &ffmpeg) {
+                                Ok(args) => {
+                                    read_child(&stream, args).await.map(|()| SourceEnd::Ended)
+                                }
+                                Err(e) => Err(e),
+                            };
+
+                            if native.is_some() && stream.connections() > before {
+                                short_failures.remove(&source);
+                                info!("{}: {shown} works only through ffmpeg", stream.name);
+                                ffmpeg_only.insert(source.clone());
+                            }
+                        }
+
+                        result
                     }
+                    Source::Exec(command) => read_child(&stream, split_command(&command))
+                        .await
+                        .map(|()| SourceEnd::Ended),
+                    Source::Birdseye => {
+                        // the outputs encode Birdseye into this stream while this
+                        // runs, which is while it has consumers
+                        let _demand = crate::output::birdseye::RestreamDemand::join();
+                        std::future::pending::<()>().await;
+                        Ok(SourceEnd::Ended)
+                    }
+                };
 
-                    result
+                match result {
+                    Ok(SourceEnd::Behind(behind)) => {
+                        let reason = format!(
+                            "the camera sent video {behind:.1} s later than when it connected"
+                        );
+                        warning!("{}: {shown}: {reason}; reconnecting", stream.name);
+                        stream.disconnected(&shown, Some(reason));
+                        continue;
+                    }
+                    Ok(SourceEnd::Ended) => {
+                        info!("{}: {shown} ended its stream", stream.name);
+                        stream.disconnected(&shown, None);
+                        break;
+                    }
+                    Err(e) => {
+                        let e = masked(&e);
+                        warning!("{}: {shown} failed: {e}", stream.name);
+                        stream.disconnected(&shown, Some(e));
+                        break;
+                    }
                 }
-                Source::Exec(command) => read_child(&stream, split_command(&command)).await,
-                Source::Birdseye => {
-                    // the outputs encode Birdseye into this stream while this
-                    // runs, which is while it has consumers
-                    let _demand = crate::output::birdseye::RestreamDemand::join();
-                    std::future::pending::<()>().await;
-                    Ok(())
-                }
-            };
-
-            let error = match result {
-                Ok(()) => {
-                    info!("{}: {shown} ended its stream", stream.name);
-                    None
-                }
-                Err(e) => {
-                    let e = masked(&e);
-                    warning!("{}: {shown} failed: {e}", stream.name);
-                    Some(e)
-                }
-            };
-
-            stream.disconnected(&shown, error);
+            }
         }
 
         tokio::time::sleep(stream.ctx().retry_interval).await;
@@ -346,7 +370,7 @@ async fn read_rtsp(
     transport: RtspTransport,
     audio_mode: NativeAudio,
     behind_at: &mut Option<Instant>,
-) -> Result<(), String> {
+) -> Result<SourceEnd, String> {
     let shown = masked(source);
     let mut url = Url::parse(source).map_err(|e| format!("invalid URL: {e}"))?;
     let creds = (!url.username().is_empty()).then(|| Credentials {
@@ -423,7 +447,7 @@ async fn read_rtsp(
     loop {
         let item = match tokio::time::timeout(timeout, demuxed.next()).await {
             Err(_) => return Err(format!("no data in {} seconds", timeout.as_secs())),
-            Ok(None) => return Ok(()),
+            Ok(None) => return Ok(SourceEnd::Ended),
             Ok(Some(Err(e))) => return Err(e.to_string()),
             Ok(Some(Ok(item))) => item,
         };
@@ -473,9 +497,7 @@ async fn read_rtsp(
                         && let Some(behind) = timing.behind()
                     {
                         *behind_at = Some(Instant::now());
-                        return Err(format!(
-                            "the camera sent video {behind:.1} s later than when it connected"
-                        ));
+                        return Ok(SourceEnd::Behind(behind));
                     }
                 }
                 continue;
