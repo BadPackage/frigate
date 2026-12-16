@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -22,6 +23,7 @@ use tokio::io::AsyncReadExt;
 
 use super::app::resolve_timezone;
 use super::auth::{random_hex, require_authenticated, require_camera_access, require_role};
+use super::coverage::{Coverage, plan_clip};
 use super::state::{ApiState, json_error, json_ok, now_ts};
 
 pub fn router() -> Router<ApiState> {
@@ -169,13 +171,6 @@ struct PaddingQuery {
     padding: i64,
 }
 
-struct RecordingRow {
-    path: String,
-    start_time: f64,
-    end_time: f64,
-    duration: f64,
-}
-
 fn build_vod_response(
     state: &ApiState,
     camera_name: &str,
@@ -188,85 +183,82 @@ fn build_vod_response(
         Ok(d) => d,
         Err(r) => return r,
     };
-
-    let fetch = |stream_type: &str| -> Vec<RecordingRow> {
-        db.query(|conn| {
-            let mut stmt = conn.prepare(
-                "SELECT path, start_time, end_time, duration
-                 FROM recordings
-                 WHERE camera = ?1
-                   AND COALESCE(stream_type, 'main') = ?2
-                   AND start_time < ?4
-                   AND end_time > ?3
-                   AND duration > 0
-                 ORDER BY start_time ASC",
-            )?;
-            let rows =
-                stmt.query_map(params![camera_name, stream_type, start_ts, end_ts], |r| {
-                    Ok(RecordingRow {
-                        path: r.get(0)?,
-                        start_time: r.get(1)?,
-                        end_time: r.get(2)?,
-                        duration: r.get(3)?,
-                    })
-                })?;
-            Ok(rows.filter_map(|r| r.ok()).collect())
-        })
-        .unwrap_or_default()
+    let cov = match db.query(|conn| Coverage::load(conn, camera_name, start_ts, end_ts)) {
+        Ok(c) => c,
+        Err(e) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     };
+    let spans = cov.build_spans(&cov.null_audio_glitches(), stream_preference);
+    let needs_audio = cov.sequence_needs_audio(&spans);
 
-    let mut recs = match stream_preference {
-        Some("sub") => fetch("sub"),
-        Some("main") => fetch("main"),
-        _ => {
-            let main = fetch("main");
-            if main.is_empty() { fetch("sub") } else { main }
+    let mut durations = Vec::new();
+    let mut clips: Vec<Map<String, Value>> = Vec::new();
+    let mut video_codecs = HashSet::new();
+    let mut audio_presence = HashSet::new();
+    let mut audio_params = HashSet::new();
+    let mut span_streams = HashSet::new();
+    for span in &spans {
+        let row = cov.row(span.is_main, span.row);
+        let plan = plan_clip(row, span.start, span.end, needs_audio);
+        if plan.skipped {
+            continue;
         }
-    };
+        let mut clip = Map::new();
+        clip.insert("type".to_string(), json!("source"));
+        clip.insert("path".to_string(), json!(row.path));
+        if let Some(cf) = plan.clip_from_ms {
+            clip.insert("clipFrom".to_string(), json!(cf));
+        }
+        match plan.key_frame_durations {
+            Some(gaps) => {
+                if plan.first_key_frame_offset_ms > 0 {
+                    clip.insert(
+                        "firstKeyFrameOffset".to_string(),
+                        json!(plan.first_key_frame_offset_ms),
+                    );
+                }
+                clip.insert("keyFrameDurations".to_string(), json!(gaps));
+            }
+            None => {
+                clip.insert("keyFrameDurations".to_string(), json!([plan.duration_ms]));
+            }
+        }
+        clips.push(clip);
+        durations.push(plan.duration_ms);
+        span_streams.insert(span.is_main);
+        if let Some(vc) = &row.video_codec {
+            video_codecs.insert(vc.clone());
+        }
+        let audio = row.has_audio != Some(false);
+        audio_presence.insert(audio);
+        if audio && (row.audio_codec.is_some() || row.audio_rate.is_some()) {
+            audio_params.insert((row.audio_codec.clone(), row.audio_rate));
+        }
+    }
 
-    recs.retain(|r| Path::new(&r.path).exists());
-    if recs.is_empty() {
+    if audio_presence.len() > 1 {
+        for clip in &mut clips {
+            clip.insert("tracks".to_string(), json!("v"));
+        }
+    }
+    let use_discontinuity =
+        video_codecs.len() > 1 || audio_params.len() > 1 || span_streams.len() > 1;
+
+    if clips.is_empty() {
+        error!("No recordings found for {camera_name} during the requested time range");
         return json_error(StatusCode::NOT_FOUND, "No recordings found.");
     }
 
-    let mut durations = Vec::with_capacity(recs.len());
-    let mut clips = Vec::with_capacity(recs.len());
-    let mut has_discontinuity = force_discontinuity;
-    let mut prev_end: Option<f64> = None;
-
-    for (idx, rec) in recs.iter().enumerate() {
-        if let Some(pe) = prev_end
-            && (rec.start_time - pe).abs() > 2.0
-        {
-            has_discontinuity = true;
-        }
-        prev_end = Some(rec.end_time);
-
-        let dur_ms = (rec.duration * 1000.0).round().max(1.0) as i64;
-        durations.push(dur_ms);
-
-        let mut clip = Map::new();
-        clip.insert("type".to_string(), json!("source"));
-        clip.insert("path".to_string(), json!(rec.path));
-        if idx == 0 && start_ts > rec.start_time {
-            let clip_from_ms = ((start_ts - rec.start_time) * 1000.0).round() as i64;
-            if clip_from_ms > 0 && clip_from_ms < dur_ms {
-                clip.insert("clipFrom".to_string(), json!(clip_from_ms));
-            }
-        }
-        clip.insert("keyFrameDurations".to_string(), json!([dur_ms]));
-        clips.push(Value::Object(clip));
-    }
-
-    let cache = end_ts < now_ts() - 60.0;
-    Json(json!({
-        "cache": cache,
-        "discontinuity": has_discontinuity,
+    let mut content = json!({
+        "cache": now_ts() - 3600.0 > start_ts,
+        "discontinuity": force_discontinuity || use_discontinuity,
         "consistentSequenceMediaInfo": true,
         "durations": durations,
         "sequences": [{ "clips": clips }],
-    }))
-    .into_response()
+    });
+    if use_discontinuity {
+        content["initialClipIndex"] = json!(1);
+    }
+    Json(content).into_response()
 }
 
 async fn vod_ts(
@@ -787,6 +779,12 @@ fn event_thumbnail_inner(
     image_response(encoded, mime, &cache_ctrl)
 }
 
+struct RecordingRow {
+    path: String,
+    start_time: f64,
+    end_time: f64,
+}
+
 struct TempFileGuard(PathBuf);
 
 impl Drop for TempFileGuard {
@@ -820,7 +818,6 @@ fn prepare_clip_playlist(
                         path: r.get(0)?,
                         start_time: r.get(1)?,
                         end_time: r.get(2)?,
-                        duration: r.get(3)?,
                     })
                 })?;
             Ok(rows.filter_map(|r| r.ok()).collect())
