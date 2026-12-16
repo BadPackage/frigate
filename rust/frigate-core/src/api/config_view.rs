@@ -82,6 +82,19 @@ pub fn config_view(cfg: &FrigateConfig, base_cameras: &BTreeMap<String, CameraCo
     let defaults = &*DEFAULTS;
     fill_missing(&mut root, &defaults["global"]);
 
+    if let Some(models) = root
+        .pointer_mut("/classification/custom")
+        .and_then(Value::as_object_mut)
+    {
+        let model_defaults = json!({ "enabled": true, "threshold": 0.8 });
+        for (name, model) in models.iter_mut() {
+            fill_missing(model, &model_defaults);
+            if let Some(obj) = model.as_object_mut() {
+                obj.insert("name".to_string(), Value::String(name.clone()));
+            }
+        }
+    }
+
     let global = root.clone();
     let Some(cameras) = root.get_mut("cameras").and_then(Value::as_object_mut) else {
         return root;
@@ -162,6 +175,18 @@ mod tests {
         assert!(cam["ffmpeg"]["inputs"][0]["global_args"].is_array());
         assert!(cam["mqtt"]["quality"].is_number());
         assert!(v["timestamp_style"].is_object());
+    }
+
+    #[test]
+    fn custom_classification_models_carry_their_name() {
+        let yaml = "mqtt:\n  enabled: false\nclassification:\n  custom:\n    door:\n      state_config:\n        cameras: {}\ncameras:\n  front:\n    ffmpeg:\n      inputs:\n        - path: rtsp://x/y\n          roles: [detect]\n";
+        let mut cfg = FrigateConfig::parse_yaml(yaml).unwrap();
+        cfg.normalize_and_validate().unwrap();
+        let v = config_view(&cfg, &cfg.cameras.clone());
+        let model = &v["classification"]["custom"]["door"];
+        assert_eq!(model["name"], json!("door"));
+        assert_eq!(model["enabled"], json!(true));
+        assert_eq!(model["threshold"], json!(0.8));
     }
 
     #[test]
