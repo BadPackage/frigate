@@ -44,7 +44,6 @@ export default function JSMpegPlayer({
 
   const selectedContainerRef = useMemo(
     () => (containerRef.current ? containerRef : internalContainerRef),
-    // we know that these deps are correct
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [containerRef, containerRef.current, internalContainerRef],
   );
@@ -148,7 +147,6 @@ export default function JSMpegPlayer({
           },
         );
 
-        // Set up WebSocket message handler
         if (
           videoElement.player &&
           videoElement.player.source &&
@@ -164,7 +162,6 @@ export default function JSMpegPlayer({
           socket.addEventListener("message", socketMessageHandler);
         }
 
-        // Update stats every second
         statsIntervalRef.current = setInterval(() => {
           const currentTimestamp = Date.now();
           const timeDiff = (currentTimestamp - lastTimestampRef.current) / 1000; // in seconds
@@ -220,7 +217,6 @@ export default function JSMpegPlayer({
         }
       };
     }
-    // we know that these deps are correct
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playbackEnabled, url]);
 

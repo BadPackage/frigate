@@ -115,7 +115,7 @@ impl MaintainerIpc {
         self.publish_proxy(&format!("detection/{sub_topic}"), &payload);
     }
 
-    /// Send a synchronous `[topic, payload]` JSON request to Python's `InterProcessCommunicator`.
+    /// Send a synchronous `[topic, payload]` JSON request to the control plane.
     pub fn send_comms(&self, topic: &str, payload: Value) -> Result<Value, String> {
         let req = serde_json::to_string(&json!([topic, payload]))
             .map_err(|e| format!("serialize comms request: {e}"))?;

@@ -131,7 +131,6 @@ export default function TriggerView({
     }));
   }, [config, selectedCamera]);
 
-  // watch websocket for updates
   const { payload: triggers_status_ws } = useTriggers();
   const highlightTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>(
     {},
@@ -310,7 +309,6 @@ export default function TriggerView({
             if (configResponse.status !== 200) {
               throw new Error(configResponse.statusText);
             }
-            // Save new trigger
             saveToConfig(trigger, false);
           })
           .catch((error) => {
@@ -325,7 +323,6 @@ export default function TriggerView({
             setIsLoading(false);
           });
       } else {
-        // Regular update without rename
         saveToConfig(trigger, true);
       }
     },
@@ -655,7 +652,6 @@ export default function TriggerView({
                 )}
               </div>
 
-              {/* Desktop Table View */}
               <div className="scrollbar-container hidden flex-1 overflow-hidden rounded-lg border border-border bg-background_alt md:block">
                 <div className="h-full overflow-auto">
                   <Table>

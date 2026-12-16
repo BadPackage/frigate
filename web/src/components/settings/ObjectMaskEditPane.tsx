@@ -125,7 +125,6 @@ export default function ObjectMaskEditPane({
           if (polygon?.name && value === polygon.name) {
             return true;
           }
-          // Check if mask ID already exists in global masks or filter masks
           const globalMaskIds = Object.keys(cameraConfig?.objects.mask || {});
           const filterMaskIds = Object.values(
             cameraConfig?.objects.filters || {},
@@ -185,7 +184,6 @@ export default function ObjectMaskEditPane({
       const renamingMask = editingMask && maskId !== polygon.name;
       const globalMask = form_objects === "all_labels";
 
-      // Build the mask configuration
       const maskConfig = {
         friendly_name: friendly_name,
         enabled: enabled,
@@ -195,7 +193,6 @@ export default function ObjectMaskEditPane({
       // If renaming, delete the old mask first
       if (renamingMask) {
         try {
-          // Determine if old mask was global or per-object
           const wasGlobal =
             polygon.objects.length === 0 || polygon.objects[0] === "all_labels";
 
@@ -222,7 +219,6 @@ export default function ObjectMaskEditPane({
         }
       }
 
-      // Build config path based on profile mode
       const objectsSection = globalMask
         ? { objects: { mask: { [maskId]: maskConfig } } }
         : {

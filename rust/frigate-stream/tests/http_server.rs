@@ -666,11 +666,9 @@ async fn shadow_mode_mirrors_get_and_returns_python() {
     assert_eq!(resp.status(), 200);
     let body = resp.into_body().collect().await.unwrap().to_bytes();
     let val: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    // Client always receives Python's answer during shadow mode
     assert_eq!(val["from"], "python");
     assert_eq!(py_hits.load(Ordering::SeqCst), 1);
 
-    // Wait briefly for background shadow request to reach frigate-core
     for _ in 0..50 {
         if core_hits.load(Ordering::SeqCst) > 0 {
             break;

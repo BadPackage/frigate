@@ -1,5 +1,3 @@
-//! What the Python supervisor tells the stream server.
-//!
 //! The first line on stdin is a [`Config`]. Later lines are [`Command`]s that
 //! change cameras and streams while the server runs.
 
@@ -149,8 +147,7 @@ fn default_subscriptions() -> String {
     "ipc:///tmp/cache/proxy_sub".into()
 }
 
-/// Frigate's ZeroMQ sockets, which audio detection reports to as the Python
-/// audio process did.
+/// ZeroMQ endpoints for audio detection reports.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct IpcConfig {

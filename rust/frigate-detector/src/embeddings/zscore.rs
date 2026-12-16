@@ -1,10 +1,8 @@
-//! Z-score normalization and cosine distance for semantic search and triggers.
-
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-/// Online Welford z-score normalizer, matching Python's `ZScoreNormalization`.
+/// Online z-score normalization using Welford's algorithm.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ZScoreNormalization {
     pub n: u64,

@@ -1,7 +1,3 @@
-//! Authentication, authorization, JWT, PBKDF2-HMAC-SHA256 password hashing,
-//! rate limiting, media URI RBAC, CSRF middleware, and all 10 `/auth*`,
-//! `/login`, `/logout`, `/profile`, `/users*` routes.
-
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -43,7 +39,7 @@ pub const PASSWORD_HASH_ALGORITHM: &str = "pbkdf2_sha256";
 const SUB_CACHE_TAG: &str = "@sub";
 const FIRST_LOAD_TTL_SECS: u64 = 7 * 86400;
 
-/// Exact paths exempt from `require_admin_by_default`, matching `frigate/api/auth.py`.
+/// Exact paths exempt from `require_admin_by_default`.
 pub const EXEMPT_PATHS: &[&str] = &[
     "/",
     "/auth",
@@ -78,7 +74,7 @@ pub const EXEMPT_PATHS: &[&str] = &[
     "/classification/attributes",
 ];
 
-/// Path prefixes exempt from `require_admin_by_default`, matching `frigate/api/auth.py`.
+/// Path prefixes exempt from `require_admin_by_default`.
 pub const EXEMPT_PREFIXES: &[&str] = &[
     "/logs/",
     "/review",
@@ -96,8 +92,7 @@ pub const EXEMPT_PREFIXES: &[&str] = &[
     "/notifications/",
 ];
 
-/// Password hash in exact Python `frigate/api/auth.py` format:
-/// `pbkdf2_sha256$<iterations>$<salt>$<base64_hash>`.
+/// Store password hashes as `pbkdf2_sha256$<iterations>$<salt>$<base64_hash>`.
 pub fn hash_password(password: &str, salt: Option<&str>, iterations: u32) -> String {
     let salt_str = match salt {
         Some(s) => s.to_string(),
@@ -157,8 +152,7 @@ pub fn random_hex(num_bytes: usize) -> String {
     s
 }
 
-/// Convert a JWT secret string to raw HMAC key bytes matching Python `create_fastapi_app`:
-/// even-length hex strings are decoded to raw bytes; otherwise UTF-8 bytes are used.
+/// Decode even-length hex secrets to raw HMAC key bytes. Other secrets use UTF-8.
 pub fn decode_jwt_key(secret: &str) -> Vec<u8> {
     if !secret.is_empty()
         && secret.len().is_multiple_of(2)
@@ -180,7 +174,7 @@ pub fn decode_jwt_key(secret: &str) -> Vec<u8> {
     secret.as_bytes().to_vec()
 }
 
-/// Resolve or create the JWT secret matching Python `get_jwt_secret()` resolution order.
+/// Resolve the JWT secret or create one if none is configured.
 pub fn resolve_jwt_secret(config_dir: &Path) -> String {
     let secret = if let Ok(v) = std::env::var("FRIGATE_JWT_SECRET")
         && !v.trim().is_empty()
@@ -617,7 +611,7 @@ impl AuthState {
         }
     }
 
-    /// Port of `FrigateApp.init_auth()` + `load_user_sessions()`.
+    /// Initialize authentication and load the database's user sessions.
     pub fn init_with_db(&self, db: &CoreDb) {
         let cfg = self.config.read().map(|c| c.clone()).unwrap_or_default();
         self.configure(&cfg);
@@ -822,10 +816,6 @@ fn parse_sqlite_datetime_ts(raw: &str) -> Option<i64> {
         .ok()
         .map(|t| t.as_second())
 }
-
-// ---------------------------------------------------------------------------
-// Role & camera access helpers (matching frigate/api/auth.py & media_auth.py)
-// ---------------------------------------------------------------------------
 
 pub fn configured_roles(cfg: &CoreConfig) -> HashMap<String, Vec<String>> {
     let mut roles = cfg.auth.roles.clone();
@@ -1092,10 +1082,6 @@ pub fn resolve_role(
     }
     proxy.default_role.clone()
 }
-
-// ---------------------------------------------------------------------------
-// Media URI RBAC & stream/origin checks (port of frigate/api/media_auth.py)
-// ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MediaAuthResolution {
@@ -1527,10 +1513,6 @@ fn format_delete_cookie(name: &str) -> String {
     )
 }
 
-// ---------------------------------------------------------------------------
-// Global Middleware: CSRF & require_admin_by_default
-// ---------------------------------------------------------------------------
-
 pub async fn csrf_middleware(req: Request, next: Next) -> Response {
     let safe = matches!(
         *req.method(),
@@ -1655,10 +1637,6 @@ fn is_camera_scoped_path(path: &str, cfg: &CoreConfig) -> bool {
     cfg.cameras.contains_key(first)
         || (first == "birdseye" && cfg.birdseye_enabled && cfg.birdseye_restream)
 }
-
-// ---------------------------------------------------------------------------
-// Auth Router & All 10 Route Handlers
-// ---------------------------------------------------------------------------
 
 #[derive(Deserialize)]
 struct LoginBody {
@@ -1790,7 +1768,6 @@ async fn auth_check(State(state): State<ApiState>, headers: HeaderMap) -> Respon
         return resp;
     }
 
-    // JWT auth enabled
     let unauth = || {
         let mut r = (StatusCode::UNAUTHORIZED, "").into_response();
         r.headers_mut()
@@ -1861,7 +1838,6 @@ async fn auth_check(State(state): State<ApiState>, headers: HeaderMap) -> Respon
         resp.headers_mut().insert("remote-role", v);
     }
 
-    // Sliding cookie refresh
     if jwt_source == "cookie" && claims.exp - cfg.auth.refresh_time <= now {
         let new_claims = JwtClaims {
             sub: claims.sub,
@@ -2460,7 +2436,6 @@ mod tests {
         assert_eq!(decoded.sub, "admin");
         assert_eq!(decoded.role, "admin");
 
-        // Tamper signature
         let tampered = format!("{tok}x");
         assert!(decode_jwt(&tampered, &key).is_err());
     }

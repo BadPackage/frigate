@@ -1,5 +1,3 @@
-//! Preview clip and cached frame endpoints (`frigate/api/preview.py`, 3 routes).
-
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 use std::time::UNIX_EPOCH;

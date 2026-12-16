@@ -99,7 +99,6 @@ export default function ClassificationSelectionDialog({
     [children],
   );
 
-  // control
   const [newClass, setNewClass] = useState(false);
 
   // Non-modal Radix DropdownMenu doesn't propagate wheel events to nested
@@ -115,7 +114,6 @@ export default function ClassificationSelectionDialog({
     return () => el.removeEventListener("wheel", handleWheel);
   }, []);
 
-  // components
   const Selector = isDesktop ? DropdownMenu : Drawer;
   const SelectorTrigger = isDesktop ? DropdownMenuTrigger : DrawerTrigger;
   const SelectorContent = isDesktop ? DropdownMenuContent : DrawerContent;

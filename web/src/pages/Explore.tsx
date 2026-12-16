@@ -39,8 +39,6 @@ const SEARCH_FILTER_ARRAY_KEYS = [
 ];
 
 export default function Explore() {
-  // search field handler
-
   const { t } = useTranslation(["views/explore"]);
   const { getLocaleDocUrl } = useDocDomain();
 
@@ -49,8 +47,6 @@ export default function Explore() {
   const { data: config } = useSWR<FrigateConfig>("config", {
     revalidateOnFocus: false,
   });
-
-  // grid
 
   const [columnCount, setColumnCount] = useUserPersistence(
     "exploreGridColumns",
@@ -62,8 +58,6 @@ export default function Explore() {
     }
     return columnCount ?? 4;
   }, [columnCount]);
-
-  // default layout
 
   const [defaultView, setDefaultView, defaultViewLoaded] = useUserPersistence(
     "exploreDefaultView",
@@ -105,7 +99,6 @@ export default function Explore() {
   }, [search]);
 
   const searchQuery: SearchQuery = useMemo(() => {
-    // no search parameters
     if (searchSearchParams && Object.keys(searchSearchParams).length === 0) {
       if (defaultView == "grid") {
         return ["events", {}];
@@ -114,7 +107,6 @@ export default function Explore() {
       }
     }
 
-    // parameters, but no search term and not similarity
     if (
       searchSearchParams &&
       Object.keys(searchSearchParams).length !== 0 &&
@@ -151,7 +143,6 @@ export default function Explore() {
       ];
     }
 
-    // parameters and search term
     if (!similaritySearch) {
       setSearch(searchTerm);
     }
@@ -184,8 +175,6 @@ export default function Explore() {
       },
     ];
   }, [searchTerm, searchSearchParams, similaritySearch, timezone, defaultView]);
-
-  // paging
 
   const getKey = (
     pageIndex: number,
@@ -283,8 +272,6 @@ export default function Explore() {
     }
   }, [isReachingEnd, isLoadingMore, setSize, size, searchResults, searchQuery]);
 
-  // mutation and revalidation
-
   const { payload: wsUpdate } = useTrackedObjectUpdate();
 
   useEffect(() => {
@@ -292,8 +279,6 @@ export default function Explore() {
       mutate();
     }
   }, [wsUpdate, mutate]);
-
-  // embeddings reindex progress
 
   const { payload: reindexState } = useEmbeddingsReindexProgress();
 
@@ -309,8 +294,6 @@ export default function Explore() {
       }
     }
   }, [reindexState]);
-
-  // model states
 
   const modelVersion = config?.semantic_search.model || "jinav1";
   const modelSize = config?.semantic_search.model_size || "small";
@@ -329,7 +312,6 @@ export default function Explore() {
         : "jinaai/jina-clip-v2-model_quantized.onnx",
   );
 
-  // Tokenizer state
   const { payload: textTokenizerState } = useModelState(
     modelVersion === "jinav1"
       ? "jinaai/jina-clip-v1-tokenizer.json"
@@ -347,7 +329,6 @@ export default function Explore() {
         : "jinaai/jina-clip-v2-model_quantized.onnx";
   const { payload: visionModelState } = useModelState(visionModelFile);
 
-  // Preprocessor/feature extractor state
   const { payload: visionFeatureExtractorState } = useModelState(
     modelVersion === "jinav1"
       ? "jinaai/jina-clip-v1-preprocessor_config.json"

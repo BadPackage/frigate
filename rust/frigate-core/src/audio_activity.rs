@@ -1,5 +1,3 @@
-//! Audio events from frigate-stream's detections (Python's `AudioActivityManager`).
-
 use std::collections::HashMap;
 
 use serde_json::{Map, Value, json};

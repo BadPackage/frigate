@@ -20,7 +20,6 @@ export const colorSchemes: ColorScheme[] = [
   "theme-default",
 ];
 
-// Helper function to generate friendly color scheme names
 // eslint-disable-next-line react-refresh/only-export-components
 export const friendlyColorSchemeName = (className: string): string => {
   const words = className.split("-").slice(1); // Exclude the first word (e.g., 'theme')
@@ -126,8 +125,6 @@ export function ThemeProvider({
   }, [theme, systemPrefersDark]);
 
   useEffect(() => {
-    //localStorage.removeItem(storageKey);
-    //console.log(localStorage.getItem(storageKey));
     const root = window.document.documentElement;
 
     root.classList.remove("light", "dark", "system", ...colorSchemes);

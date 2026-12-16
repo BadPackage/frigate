@@ -229,7 +229,6 @@ export default function CloneCameraDialog({
     }
   }, [sourceCamera, form]);
 
-  // Reset selection to per-mode defaults when the user switches target mode.
   useEffect(() => {
     setSelectedCategories(getCategoryDefaults(targetIsNew));
   }, [targetIsNew]);

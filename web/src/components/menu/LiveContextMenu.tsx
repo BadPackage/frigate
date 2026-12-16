@@ -97,16 +97,10 @@ export default function LiveContextMenu({
   const { t } = useTranslation("views/live");
   const [showSettings, setShowSettings] = useState(false);
 
-  // roles
-
   const isAdmin = useIsAdmin();
-
-  // camera enabled
 
   const { payload: enabledState, send: sendEnabled } = useEnabledState(camera);
   const isEnabled = enabledState === "ON";
-
-  // streaming settings
 
   const { allGroupsStreamingSettings, setAllGroupsStreamingSettings } =
     useStreamingSettings();
@@ -152,7 +146,6 @@ export default function LiveContextMenu({
                 : cameraSettings,
             ]),
           ),
-          // Add the current camera if it doesn't exist
           ...(!settings[camera]
             ? {
                 [camera]: {
@@ -182,8 +175,6 @@ export default function LiveContextMenu({
 
   const isForcedLowBandwidth =
     groupStreamingSettings?.[camera]?.playerMode === "jsmpeg";
-
-  // ui
 
   const audioControlsUsed = useRef(false);
 
@@ -217,11 +208,7 @@ export default function LiveContextMenu({
     }
   };
 
-  // navigate for debug view
-
   const navigate = useNavigate();
-
-  // notifications
 
   const notificationsEnabledInConfig =
     config?.cameras[camera]?.notifications?.enabled_in_config;

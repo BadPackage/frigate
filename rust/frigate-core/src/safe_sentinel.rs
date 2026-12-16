@@ -1,5 +1,3 @@
-//! Drop-in Rust port of `docker/main/rootfs/usr/local/bin/safe-sentinel`.
-//!
 //! Safely reads or writes root-owned sentinel files during container startup
 //! (`prepare/run`), defending against symlink and FIFO attacks via
 //! `O_NOFOLLOW | O_NONBLOCK`, `S_ISREG`, `st_uid == 0`, and `fchown(0, 0)`.
@@ -123,7 +121,6 @@ mod tests {
 
         let link = dir.join("symlink");
         std::os::unix::fs::symlink(&target, &link).unwrap();
-        // read rejects symlink
         assert!(read_sentinel(&link).is_err());
         // write unlinks symlink and creates a fresh regular file without modifying target
         write_sentinel(&link, "replaced\n").unwrap();

@@ -6,8 +6,6 @@
   margin: 1.5rem 0;
 }
 
-/* --- Dropdown button --- */
-
 .dropdown {
   display: inline-block;
   width: 360px;
@@ -75,8 +73,6 @@
   gap: 1rem;
   padding: 0.8rem 1rem;
 }
-
-/* --- Model menu --- */
 
 .menu {
   margin-top: 0.25rem;
@@ -162,8 +158,6 @@
   transform: rotate(180deg);
 }
 
-/* --- Panel --- */
-
 .panel {
   margin-top: 0.5rem;
   border: 1px solid var(--ifm-color-emphasis-400);
@@ -181,8 +175,6 @@
   border: 1px solid var(--ifm-color-emphasis-300);
   background: #21262d;
 }
-
-/* --- Steps --- */
 
 .step {
   padding: 1rem;

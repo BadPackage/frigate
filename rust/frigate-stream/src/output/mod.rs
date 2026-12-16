@@ -1,11 +1,5 @@
-//! The outputs drawn from the detect frames, which Frigate's Python output
-//! process made: JSMpeg live views, preview frames and hourly preview
-//! movies, and Birdseye with its restream.
-//!
-//! One thread reads the tracked objects of each detect frame from the
-//! detection proxy (`detection/video`) and review updates (`review/`), and
-//! reads the frame's pixels back from its shared memory slot only when an
-//! output needs them.
+//! JSMpeg, previews, and Birdseye share a consumer of `detection/video` and
+//! `review/` updates. It reads shared frame pixels only when an output needs them.
 
 pub mod birdseye;
 pub mod frames;

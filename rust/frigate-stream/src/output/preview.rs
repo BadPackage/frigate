@@ -736,7 +736,6 @@ impl Movie {
     }
 }
 
-/// A faststart MP4 of one video track whose samples are in `media`.
 fn write_faststart_mp4(
     path: &Path,
     track: &crate::media::Track,

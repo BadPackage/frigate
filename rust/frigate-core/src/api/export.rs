@@ -1,6 +1,3 @@
-//! Export, export case, streaming ZIP download, and background ffmpeg export
-//! job routes (`frigate/api/export.py`, 16 routes).
-
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -1063,7 +1060,6 @@ async fn delete_case(
     json_ok("Case deleted.")
 }
 
-/// Build an uncompressed `ZIP_STORED` archive in memory using `crc32fast`.
 fn build_stored_zip(entries: &[(String, PathBuf)]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut central = Vec::new();

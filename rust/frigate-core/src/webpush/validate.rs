@@ -1,6 +1,3 @@
-//! SSRF-safe Web Push endpoint validation (exact port of
-//! `frigate/comms/webpush.py:validate_push_endpoint`).
-
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 use url::{Host, Url};

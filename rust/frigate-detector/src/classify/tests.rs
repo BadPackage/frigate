@@ -121,7 +121,6 @@ fn training_separates_classes() {
         assert_eq!(best, label);
     }
 
-    // The same seed trains the same head
     assert_eq!(
         train_head(&features, &labels, 3, 2, 11),
         train_head(&features, &labels, 3, 2, 11)

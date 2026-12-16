@@ -1,6 +1,3 @@
-//! Control-plane Dispatcher owning MQTT, WebSocket, WebPush, RuntimeStatePersistence,
-//! cached runtime snapshots, and command routing.
-
 use std::collections::BTreeMap;
 use std::sync::{Arc, RwLock};
 
@@ -108,7 +105,7 @@ impl CoreDispatcher {
         self.publish("model_state", Value::String(snapshot), false, false, false);
     }
 
-    /// Publish `topic payload` on the detection bus (Python's ZMQ `Publisher`).
+    /// Publish `topic payload` on the detection bus.
     pub fn publish_bus(&self, topic: &str, payload: Value) {
         let Ok(mut guard) = self.bus.lock() else {
             return;
@@ -148,13 +145,11 @@ impl CoreDispatcher {
     }
 
     pub fn start_transports(self: &Arc<Self>) {
-        // Wire WS inbound -> dispatcher
         let disp_ws = self.clone();
         self.ws.set_inbound(Arc::new(move |topic, payload| {
             disp_ws.receive_inbound(&topic, payload);
         }));
 
-        // Wire WebPush
         let disp_wp_pub = self.clone();
         let disp_wp_exp = self.clone();
         let wp = WebPushHandle::spawn(
@@ -171,7 +166,6 @@ impl CoreDispatcher {
         );
         *self.webpush.write().unwrap() = Some(wp);
 
-        // Wire MQTT
         let cfg_cmd = self.config.clone();
         let disp_msg = self.clone();
         let disp_sub = self.clone();
@@ -274,12 +268,11 @@ impl CoreDispatcher {
             self.cache_snapshot_from_publish(topic, &payload);
         }
 
-        // 1. WebSocket (skips raw binary payloads like JPEG snapshots, matching Python ws.py)
+        // WebSocket clients skip binary payloads such as JPEG snapshots.
         if !binary {
             self.ws.publish(topic, &payload);
         }
 
-        // 2. MQTT
         if !local_only && let Some(mqtt) = self.mqtt.read().unwrap().clone() {
             let bytes = if binary {
                 payload
@@ -296,7 +289,6 @@ impl CoreDispatcher {
             mqtt.publish(topic, bytes, retain);
         }
 
-        // 3. WebPush
         if !binary && let Some(wp) = self.webpush.read().unwrap().clone() {
             wp.handle_topic(topic, &payload);
         }
@@ -446,7 +438,6 @@ impl CoreDispatcher {
             _ => {}
         }
 
-        // Handle `<camera>/notifications/suspend` directly in Rust WebPush
         let parts: Vec<&str> = topic.split('/').collect();
         if parts.len() == 3 && parts[1] == "notifications" && parts[2] == "suspend" {
             let cam = parts[0];
@@ -479,7 +470,6 @@ impl CoreDispatcher {
             return;
         }
 
-        // Handle `<camera>/ptz` via native ONVIF handler when configured
         if parts.len() == 2
             && parts[1] == "ptz"
             && let Some(cmd) = payload.as_str()
@@ -489,7 +479,6 @@ impl CoreDispatcher {
             return;
         }
 
-        // Handle `profile/set` via native ProfileManager handler when configured
         if topic == "profile/set"
             && let Some(cb) = self.profile_handler.read().unwrap().clone()
         {
@@ -502,7 +491,6 @@ impl CoreDispatcher {
             return;
         }
 
-        // Handle `notifications/set` directly
         if topic == "notifications/set"
             && let Some(val_str) = payload.as_str()
         {
@@ -579,7 +567,6 @@ impl CoreDispatcher {
             let cam_name = parts[0];
             let cmd = parts[1];
 
-            // Numeric commands: motion_threshold, motion_contour_area
             if matches!(cmd, "motion_threshold" | "motion_contour_area") {
                 let Some(num) = parse_i64_payload(&payload) else {
                     crate::warning!("Invalid numeric payload for {topic}: {payload}");
@@ -620,7 +607,6 @@ impl CoreDispatcher {
                 return;
             }
 
-            // String mode command: birdseye_modes
             if cmd == "birdseye_modes" {
                 let Some(mode_str) = payload.as_str().map(str::trim).filter(|s| !s.is_empty())
                 else {
@@ -652,7 +638,6 @@ impl CoreDispatcher {
                 return;
             }
 
-            // Boolean ON/OFF toggle commands
             let on = parse_on_off_payload(&payload);
             if crate::runtime_state::is_tracked_topic(cmd) {
                 self.runtime_state.read().unwrap().set(cam_name, cmd, on);
@@ -731,7 +716,7 @@ fn parse_i64_payload(payload: &Value) -> Option<i64> {
         .or_else(|| payload.as_str().and_then(|s| s.trim().parse::<i64>().ok()))
 }
 
-/// Exact port of `Dispatcher.is_command_topic` + `MqttClient._is_supported_command_topic`.
+/// Only accept supported command topics to prevent MQTT echo loops.
 pub fn is_command_topic(topic: &str, cfg: &CoreConfig) -> bool {
     if BARE_COMMANDS.contains(&topic) {
         return true;
@@ -778,7 +763,6 @@ mod tests {
         assert!(is_command_topic("notifications/set", &cfg));
         assert!(is_command_topic("profile/set", &cfg));
 
-        // Outbound topics MUST NOT be matched as commands (prevents MQTT echo loops)
         assert!(!is_command_topic("front/detect/state", &cfg));
         assert!(!is_command_topic("front/motion", &cfg));
         assert!(!is_command_topic("events", &cfg));
@@ -786,7 +770,6 @@ mod tests {
         assert!(!is_command_topic("unknown_cam/detect/set", &cfg));
         assert!(!is_command_topic("front/zone/set", &cfg));
 
-        // notifications/set disabled when notifications_enabled_in_config is false
         cfg.notifications.enabled_in_config = false;
         assert!(!is_command_topic("notifications/set", &cfg));
     }

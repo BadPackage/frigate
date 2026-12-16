@@ -193,7 +193,6 @@ export default function Step1NameAndDefine({
   };
 
   const onSubmit = (data: z.infer<typeof step1FormData>) => {
-    // Filter out empty classes
     const filteredClasses = data.classes.filter((c) => c.trim().length > 0);
     onNext({
       ...data,

@@ -392,7 +392,6 @@ impl TrackedObjectState {
 
         self.pending_loitering = in_loitering_zone;
 
-        // Maintain attributes (keep highest score per attribute label)
         for attr in &input.attributes {
             let entry = self.attributes.entry(attr.label.clone()).or_insert(0.0);
             if *entry < attr.score {
@@ -400,7 +399,6 @@ impl TrackedObjectState {
             }
         }
 
-        // Populate sub_label with highest scoring logo
         if LOGO_ELIGIBLE_LABELS.contains(&self.label.as_str()) {
             let mut best_logo: Option<(&str, f64)> = None;
             for logo in &cfg.all_attribute_logos {
@@ -493,7 +491,6 @@ impl TrackedObjectState {
             }
         }
 
-        // Apply incoming detection update (`self.obj_data.update(obj_data)`)
         self.id = input.id;
         self.label = input.label;
         self.frame_time = input.frame_time;

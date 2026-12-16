@@ -6,7 +6,6 @@ import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useHistoryBack } from "@/hooks/use-history-back";
 
-// Enhanced Sheet with History Support
 interface HistorySheetProps extends SheetPrimitive.DialogProps {
   enableHistoryBack?: boolean;
 }
@@ -19,7 +18,6 @@ const Sheet = ({
 }: HistorySheetProps) => {
   const [internalOpen, setInternalOpen] = React.useState(open || false);
 
-  // Sync internal state with controlled open prop
   React.useEffect(() => {
     if (open !== undefined) {
       setInternalOpen(open);
@@ -34,7 +32,6 @@ const Sheet = ({
     [onOpenChange],
   );
 
-  // Handle browser back button to close sheet
   useHistoryBack({
     enabled: enableHistoryBack,
     open: internalOpen,

@@ -31,7 +31,6 @@ export function extractCameraName(message: WsFeedMessage): string | null {
     return topicParts[0];
   }
 
-  // Try extracting from payload
   try {
     const data =
       typeof message.payload === "string"

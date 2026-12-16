@@ -1,10 +1,5 @@
-//! PTZ autotracker motion, velocity validation, target-box prediction, and
-//! pan/tilt/zoom math (ported from `frigate/ptz/autotrack.py`).
-//!
-//! ONVIF SOAP/HTTP execution and startup calibration remain in Python until
-//! Step 1.5; this module computes exact move decisions right next to the
-//! tracked object state and reads live PTZ timestamps/zoom levels from the
-//! shared `/dev/shm/frigate_ptz_{camera}` mmap.
+//! The detector computes PTZ moves from tracked objects and the camera's
+//! shared timestamps and zoom levels in `/dev/shm/frigate_ptz_{camera}`.
 
 use std::collections::VecDeque;
 
@@ -74,7 +69,7 @@ pub struct PtzMoveCommand {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum PtzAction {
-    /// Ask Python `PtzAutoTracker` to run `_autotracker_setup` if not initialized yet.
+    /// Request autotracker setup if it has not run yet.
     InitRequest,
     /// Publish `{camera}/ptz_autotracker/active` = `"ON"` and start tracking `object_id`.
     Active { object_id: String },
@@ -192,7 +187,6 @@ impl PtzTrackerMath {
             .iter()
             .any(|z| cfg.autotracking.required_zones.iter().any(|rz| rz == z));
 
-        // 1. Brand new object
         if self.tracked_object_id.is_none()
             && in_track_labels
             && in_required_zones
@@ -216,7 +210,6 @@ impl PtzTrackerMath {
             return actions;
         }
 
-        // 2. Already tracking this object
         if self.tracked_object_id.as_deref() == Some(obj.id.as_str())
             && let Some(last) = self.history.back()
             && obj.frame_time != last.frame_time
@@ -240,7 +233,6 @@ impl PtzTrackerMath {
             return Vec::new();
         }
 
-        // 3. Reacquire lost object
         if self.tracked_object_id.is_none()
             && in_track_labels
             && !obj.prev_false_positive

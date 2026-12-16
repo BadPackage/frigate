@@ -25,7 +25,6 @@ export default function MotionSearch() {
     document.title = t("documentTitle");
   }, [t]);
 
-  // Get allowed cameras
   const allowedCameras = useAllowedCameras();
 
   const cameras = useMemo(() => {
@@ -35,7 +34,6 @@ export default function MotionSearch() {
       .sort((a, b) => config.cameras[a].ui.order - config.cameras[b].ui.order);
   }, [config?.cameras, allowedCameras]);
 
-  // Selected camera state
   const [selectedCamera, setSelectedCamera] = useState<string | null>(null);
   const [cameraLocked, setCameraLocked] = useState(false);
 
@@ -55,7 +53,6 @@ export default function MotionSearch() {
     }
   }, [cameras, selectedCamera]);
 
-  // Time range state - default to last 24 hours
   const [selectedDay, setSelectedDay] = useState<Date | undefined>(undefined);
 
   const timeRange = useMemo(() => {
@@ -65,7 +62,6 @@ export default function MotionSearch() {
         before: getEndOfDayTimestamp(new Date(selectedDay)),
       };
     }
-    // Default to last 24 hours
     const now = Date.now() / 1000;
     return {
       after: now - 86400,

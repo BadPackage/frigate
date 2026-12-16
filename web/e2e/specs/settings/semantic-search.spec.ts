@@ -103,7 +103,6 @@ test.describe("semantic search model_size @medium", () => {
     // Starts clean on a Jina model.
     await expect(frigateApp.page.getByText(UNSAVED)).toBeHidden();
 
-    // Switch the model to the GenAI provider.
     await frigateApp.page
       .getByRole("combobox", { name: /Semantic search model/ })
       .click();

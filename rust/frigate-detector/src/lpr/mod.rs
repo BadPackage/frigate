@@ -1,5 +1,3 @@
-//! Native Rust License Plate Recognition engine (YOLOv9-256 + PaddleOCR det/rec).
-
 pub mod detect;
 pub mod matcher;
 pub mod ocr;
@@ -203,7 +201,6 @@ impl LprEngine {
             .collect();
 
         if text_crops.is_empty() {
-            // Fall back to recognizing the whole plate crop directly.
             text_crops.push(plate_crop.clone());
         }
 

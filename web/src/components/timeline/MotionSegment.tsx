@@ -68,7 +68,6 @@ export function MotionSegment({
 
   const severity = useMemo(
     () => getSeverity(segmentTime, displaySeverityType),
-    // we know that these deps are correct
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [getSeverity, segmentTime],
   );
@@ -139,12 +138,10 @@ export function MotionSegment({
   const firstMinimapSegmentRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    // Check if the first segment is out of view
     const firstSegment = firstMinimapSegmentRef.current;
     if (firstSegment && showMinimap && isFirstSegmentInMinimap) {
       scrollToSegment(alignedMinimapStartTime);
     }
-    // we know that these deps are correct
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showMinimap, isFirstSegmentInMinimap, events, segmentDuration]);
 

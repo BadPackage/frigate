@@ -6,9 +6,9 @@
 //!   `127.0.0.1:5003`, ZMQ IPC on `ipc:///tmp/cache/core_comms`, GenAI, ONVIF,
 //!   and `frigate-detector` + `frigate-stream` supervision + watchdogs).
 //! - `frigate-core http-settings`: emits HTTP front-door JSON settings for
-//!   `frigate-stream serve` (replaces `get_http_settings.py`).
+//!   `frigate-stream serve`.
 //! - `frigate-core safe-sentinel <read PATH | write PATH CONTENT>`: root-safe
-//!   sentinel file helper for `prepare/run` (replaces `/usr/local/bin/safe-sentinel`).
+//!   sentinel file helper for `prepare/run`.
 //! - `frigate-core openapi-spec [--check] [PATH]`: validates or emits the
 //!   OpenAPI auth spec from the canonical Rust route table.
 //! - `frigate-core config-translations [--check] [DIR]`: generates or checks
@@ -238,7 +238,6 @@ async fn run_daemon() -> Result<(), String> {
         }
     }
 
-    // Wire native Rust PTZ, profile, and WebPush token expiry handlers
     let onvif = api_state.onvif.clone();
     dispatcher.set_ptz_handler(Arc::new(move |cam, cmd| {
         let onvif = onvif.clone();

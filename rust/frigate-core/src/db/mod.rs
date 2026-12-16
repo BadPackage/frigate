@@ -22,7 +22,6 @@ pub const DEFAULT_SQLITE_VEC_PATH: &str = "/usr/local/lib/vec0";
 /// WAL size threshold above which `RecordingCleanup` triggers `wal_checkpoint(TRUNCATE)`.
 pub const MAX_WAL_SIZE_MB: f64 = 10.0;
 
-/// Two weeks in seconds for periodic `VACUUM`.
 const TWO_WEEKS_SECS: u64 = 14 * 24 * 60 * 60;
 
 #[derive(Clone)]
@@ -60,15 +59,12 @@ impl CoreDb {
         conn.busy_timeout(Duration::from_secs(timeout_secs))
             .map_err(|e| format!("set busy_timeout: {e}"))?;
 
-        // Run migrations (with backup if upgrading an existing DB)
         migrations::run_migrations(&mut conn, &db_path)?;
 
-        // Periodic bi-weekly VACUUM check (matches frigate/app.py:init_database)
         if run_vacuum_check && let Some(parent) = db_path.parent() {
             maybe_run_vacuum(&conn, parent);
         }
 
-        // Apply Frigate runtime pragmas
         conn.execute_batch(
             "PRAGMA journal_mode = WAL;
              PRAGMA auto_vacuum = FULL;

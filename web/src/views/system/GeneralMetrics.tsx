@@ -33,11 +33,8 @@ export default function GeneralMetrics({
   setLastUpdated,
   isActive,
 }: GeneralMetricsProps) {
-  // extra info
   const { t } = useTranslation(["views/system"]);
   const [showVainfo, setShowVainfo] = useState(false);
-
-  // stats
 
   const { data: initialStats, mutate: refreshStats } = useSWR<FrigateStats[]>(
     [
@@ -108,14 +105,10 @@ export default function GeneralMetrics({
     return [vaCount > 0 || nvCount > 0, nvCount > 0 ? "nvinfo" : "vainfo"];
   }, [statsHistory]);
 
-  // timestamps
-
   const updateTimes = useMemo(
     () => statsHistory.map((stats) => stats.service.last_updated),
     [statsHistory],
   );
-
-  // detectors stats
 
   const detInferenceTimeSeries = useMemo(() => {
     if (!statsHistory) {
@@ -203,8 +196,6 @@ export default function GeneralMetrics({
     });
     return Object.values(series);
   }, [statsHistory]);
-
-  // gpu stats
 
   const gpuSeries = useMemo(() => {
     if (!statsHistory) {
@@ -392,8 +383,6 @@ export default function GeneralMetrics({
       (gpuTempSeries?.length ? 1 : 0)
     );
   }, [statsHistory, gpuMemSeries, gpuEncSeries, gpuDecSeries, gpuTempSeries]);
-
-  // other processes stats
 
   const otherProcessCpuSeries = useMemo(() => {
     if (!statsHistory) {

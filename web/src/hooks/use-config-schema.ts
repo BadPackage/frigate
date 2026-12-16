@@ -29,7 +29,6 @@ export function extractSectionSchema(
   sectionPath: string,
   level: "global" | "camera",
 ): RJSFSchema | null {
-  // Create cache key
   const cacheKey = `${level}:${sectionPath}`;
 
   // Check cache first (using WeakMap with schema as key for proper garbage collection)
@@ -93,10 +92,8 @@ export function extractSectionSchema(
     $defs: defs,
   };
 
-  // Resolve all references and strip $defs from result
   const resolved = resolveAndCleanSchema(schemaWithDefs);
 
-  // Cache the result
   schemaCache.set(cacheKey, resolved);
 
   return resolved;

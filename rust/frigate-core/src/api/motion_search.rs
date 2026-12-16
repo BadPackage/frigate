@@ -1,5 +1,3 @@
-//! Motion search job endpoints (`frigate/api/motion_search.py`, 3 routes).
-
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};

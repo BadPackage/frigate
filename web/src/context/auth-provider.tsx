@@ -21,7 +21,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (error) {
       if (axios.isAxiosError(error) && error.response?.status === 401) {
-        // auth required but not logged in
         setAuth({
           user: null,
           allowedCameras: [],
@@ -49,7 +48,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           isAuthenticated: true,
         });
       } else {
-        // Unauthenticated mode (anonymous)
         setAuth({
           user: null,
           allowedCameras: [],

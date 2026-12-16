@@ -189,8 +189,6 @@ export default function InputWithTags({
     }
   }, [searchToDelete, searchHistory, setSearchHistory]);
 
-  // suggestions
-
   const { suggestions, updateSuggestions } = useSuggestions(
     filters,
     allSuggestions,
@@ -272,7 +270,6 @@ export default function InputWithTags({
           case "after":
             timestamp = convertLocalDateToTimestamp(value);
             if (timestamp > 0) {
-              // Check for conflicts with existing before/after filters
               if (
                 type === "before" &&
                 filters.after &&
@@ -303,7 +300,6 @@ export default function InputWithTags({
           case "max_score":
             score = parseInt(value);
             if (score >= 0) {
-              // Check for conflicts between min_score and max_score
               if (
                 type === "min_score" &&
                 filters.max_score !== undefined &&
@@ -337,7 +333,6 @@ export default function InputWithTags({
           case "max_speed":
             speed = parseFloat(value);
             if (score >= 0) {
-              // Check for conflicts between min_speed and max_speed
               if (
                 type === "min_speed" &&
                 filters.max_speed !== undefined &&
@@ -397,7 +392,6 @@ export default function InputWithTags({
             newFilters.sort = value as SearchSortType;
             break;
           default:
-            // Handle array types (cameras, labels, sub_labels, attributes, zones)
             if (!newFilters[type]) newFilters[type] = [];
             if (Array.isArray(newFilters[type])) {
               if (!(newFilters[type] as string[]).includes(value)) {
@@ -456,8 +450,6 @@ export default function InputWithTags({
     }
   }
 
-  // handlers
-
   const handleFilterCreation = useCallback(
     (filterType: FilterType, filterValue: string) => {
       const trimmedValue = filterValue.trim();
@@ -515,7 +507,6 @@ export default function InputWithTags({
       const currentWord = words[lastNonEmptyWordIndex];
       const isLastCharSpaceOrComma = value.endsWith(" ") || value.endsWith(",");
 
-      // Check if the current word is a filter type
       const filterTypeMatch = currentWord.match(/^(\w+):(.*)$/);
       if (filterTypeMatch) {
         const [_, filterType, filterValue] = filterTypeMatch as [
@@ -524,13 +515,11 @@ export default function InputWithTags({
           string,
         ];
 
-        // Check if filter type is valid
         if (filterType in allSuggestions) {
           setCurrentFilterType(filterType);
 
           updateSuggestions(filterValue, filterType);
 
-          // Check if the last character is a space or comma
           if (isLastCharSpaceOrComma) {
             handleFilterCreation(filterType, filterValue);
           }
@@ -583,7 +572,6 @@ export default function InputWithTags({
   const handleSuggestionClick = useCallback(
     (suggestion: string) => {
       if (currentFilterType) {
-        // Apply the selected suggestion to the current filter type
         if (currentFilterType == "time_range") {
           suggestion = suggestion
             .replace("-", ",")
@@ -597,10 +585,8 @@ export default function InputWithTags({
           return prev.replace(regex, "").trim();
         });
       } else if (suggestion in allSuggestions) {
-        // Set the suggestion as a new filter type
         setCurrentFilterType(suggestion as FilterType);
         setInputValue((prev) => {
-          // Remove any partial match of the filter type, including incomplete matches
           const words = prev.split(/\s+/);
           const lastWord = words[words.length - 1];
           if (lastWord && suggestion.startsWith(lastWord.toLowerCase())) {
@@ -611,7 +597,6 @@ export default function InputWithTags({
           return words.join(" ").trim();
         });
       } else {
-        // Add the suggestion as a standalone word
         setInputValue((prev) => `${prev}${suggestion} `);
       }
 
@@ -655,8 +640,6 @@ export default function InputWithTags({
       currentFilterType,
     ],
   );
-
-  // effects
 
   useEffect(() => {
     updateSuggestions(inputValue, currentFilterType);

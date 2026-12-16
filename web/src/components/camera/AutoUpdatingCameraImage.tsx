@@ -65,7 +65,6 @@ export default function AutoUpdatingCameraImage({
       },
       loadTime > reloadInterval ? 1 : reloadInterval,
     );
-    // we know that these deps are correct
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, setFps]);
 

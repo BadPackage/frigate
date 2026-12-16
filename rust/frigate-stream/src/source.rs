@@ -67,7 +67,6 @@ pub enum Source {
     Ffmpeg(FfmpegSource),
     /// A command that publishes RTSP to `{output}`.
     Exec(String),
-    /// Birdseye, encoded by the outputs.
     Birdseye,
 }
 

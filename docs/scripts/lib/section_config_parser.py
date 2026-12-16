@@ -29,15 +29,12 @@ def _parse_section_file(filepath: Path) -> dict[str, Any]:
     """Parse a single section config .ts file."""
     text = filepath.read_text()
 
-    # Extract base block
     base_match = re.search(r"base\s*:\s*\{(.*?)\n  \}", text, re.DOTALL)
     base_text = base_match.group(1) if base_match else ""
 
-    # Extract global block
     global_match = re.search(r"global\s*:\s*\{(.*?)\n  \}", text, re.DOTALL)
     global_text = global_match.group(1) if global_match else ""
 
-    # Extract camera block
     camera_match = re.search(r"camera\s*:\s*\{(.*?)\n  \}", text, re.DOTALL)
     camera_text = camera_match.group(1) if camera_match else ""
 
@@ -47,12 +44,10 @@ def _parse_section_file(filepath: Path) -> dict[str, Any]:
         "advancedFields": _extract_string_array(base_text, "advancedFields"),
     }
 
-    # Merge global-level hidden fields
     global_hidden = _extract_string_array(global_text, "hiddenFields")
     if global_hidden:
         result["globalHiddenFields"] = global_hidden
 
-    # Merge camera-level hidden fields
     camera_hidden = _extract_string_array(camera_text, "hiddenFields")
     if camera_hidden:
         result["cameraHiddenFields"] = camera_hidden

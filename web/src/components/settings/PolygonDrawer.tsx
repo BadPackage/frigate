@@ -111,7 +111,6 @@ export default function PolygonDrawer({
   const colorString = useCallback(
     (darkened: boolean) => {
       if (!enabled) {
-        // Slightly desaturate the color when disabled
         const avg = (color[0] + color[1] + color[2]) / 3;
         const desaturated = color.map((c) => Math.round(c * 0.4 + avg * 0.6));
         return toRGBColorString(desaturated, darkened);
@@ -129,7 +128,6 @@ export default function PolygonDrawer({
     stageRef.current.container().style.cursor = cursor;
   }, [stageRef, cursor]);
 
-  // Calculate midpoints for distance labels based on sorted points
   const midpoints = useMemo(() => {
     const midpointsArray = [];
     for (let i = 0; i < points.length; i++) {
@@ -142,7 +140,6 @@ export default function PolygonDrawer({
     return midpointsArray;
   }, [points]);
 
-  // Determine the points for the active line
   const activeLinePoints = useMemo(() => {
     if (
       activeLine === undefined ||

@@ -741,7 +741,6 @@ impl Worker {
 
             match output.send(message.as_bytes(), zmq::DONTWAIT) {
                 Ok(()) => self.process_fps.update(),
-                // Frigate is behind
                 Err(zmq::Error::EAGAIN) => self.dropped_fps.update(),
                 Err(e) => error!("Failed to send the objects of {}: {e}", self.setup.name),
             }

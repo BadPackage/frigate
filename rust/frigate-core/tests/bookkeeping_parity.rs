@@ -1,6 +1,3 @@
-//! Golden parity and integration tests for Step 1.3 (`frigate-core` DB
-//! migrations, EventProcessor, TimelineProcessor, and BookkeepingManager IPC).
-
 use std::fs;
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock, mpsc};
@@ -66,7 +63,6 @@ fn migrated_sqlite_schema_matches_python_peewee_migrate_fixture() {
     let db = CoreDb::open(&db_path, 1, None, false).unwrap();
     let conn = db.lock();
 
-    // 1. Exact tables
     let mut tables: Vec<String> = conn
         .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name != 'sqlite_sequence'")
         .unwrap()
@@ -83,7 +79,6 @@ fn migrated_sqlite_schema_matches_python_peewee_migrate_fixture() {
         .collect();
     assert_eq!(tables, expected_tables);
 
-    // 2. Exact columns (name, notnull, pk) per table
     for table in &tables {
         let actual_cols: Vec<(String, bool, i64)> = conn
             .prepare(&format!("PRAGMA table_info(\"{table}\")"))
@@ -110,7 +105,6 @@ fn migrated_sqlite_schema_matches_python_peewee_migrate_fixture() {
         );
     }
 
-    // 3. Exact indexes
     let mut indexes: Vec<String> = conn
         .prepare("SELECT name FROM sqlite_master WHERE type='index' AND sql IS NOT NULL")
         .unwrap()
@@ -127,7 +121,6 @@ fn migrated_sqlite_schema_matches_python_peewee_migrate_fixture() {
         .collect();
     assert_eq!(indexes, expected_indexes);
 
-    // 4. Exact migratehistory sequence
     let migrations: Vec<String> = conn
         .prepare("SELECT name FROM migratehistory ORDER BY id")
         .unwrap()
@@ -185,7 +178,6 @@ fn event_and_timeline_rows_match_python_golden_fixture() {
         tl_proc.handle_input(msg);
     }
 
-    // Compare Event rows
     let conn = db.lock();
     let actual_events: Vec<Value> = conn
         .prepare(
@@ -239,7 +231,6 @@ fn event_and_timeline_rows_match_python_golden_fixture() {
         }
     }
 
-    // Compare Timeline rows
     let actual_timeline: Vec<Value> = conn
         .prepare("SELECT timestamp, camera, source, source_id, class_type, data FROM timeline ORDER BY rowid ASC")
         .unwrap()
@@ -322,7 +313,6 @@ fn bookkeeping_ipc_lifecycle_and_detector_trigger_write_routing() {
         true
     );
 
-    // Insert trigger via IPC (as frigate-detector does)
     assert_eq!(
         call(
             "db_insert_trigger",
@@ -348,7 +338,6 @@ fn bookkeeping_ipc_lifecycle_and_detector_trigger_write_routing() {
         true
     );
 
-    // Insert preview via IPC
     assert_eq!(
         call(
             "db_insert_preview",

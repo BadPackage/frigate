@@ -1,6 +1,4 @@
-//! Rust replacement for `generate_config_translations.py`: extracts English
-//! config label/description JSON files from `generate_config_schema()` for
-//! `web/public/locales/en/config/{global,cameras}.json`.
+//! Generate the English settings labels and descriptions from the config schema.
 
 use serde_json::{Map, Value, json};
 

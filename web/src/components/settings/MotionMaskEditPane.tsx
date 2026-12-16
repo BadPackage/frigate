@@ -143,7 +143,6 @@ export default function MotionMaskEditPane({
           if (polygon?.name && value === polygon.name) {
             return true;
           }
-          // Check if mask ID already exists
           const existingMaskIds = Object.keys(cameraConfig?.motion.mask || {});
           return !existingMaskIds.includes(value);
         },
@@ -194,14 +193,12 @@ export default function MotionMaskEditPane({
       const editingMask = polygon.name.length > 0;
       const renamingMask = editingMask && maskId !== polygon.name;
 
-      // Build the new mask configuration
       const maskConfig = {
         friendly_name: friendly_name,
         enabled: enabled,
         coordinates: coordinates,
       };
 
-      // Build config path based on profile mode
       const motionMaskPath = editingProfile
         ? {
             profiles: {
@@ -235,7 +232,6 @@ export default function MotionMaskEditPane({
         ? undefined
         : `config/cameras/${polygon.camera}/motion`;
 
-      // Save the new/updated mask using JSON body
       axios
         .put("config/set", {
           config_data: {

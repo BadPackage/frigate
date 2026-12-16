@@ -180,7 +180,6 @@ export function useTimelineZoom({
         timelineElement.removeEventListener("touchmove", handleTouchMove);
       }
     };
-    // we know that these deps are correct
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [handleWheel, handleTouchStart, handleTouchMove, timelineRef.current]);
 

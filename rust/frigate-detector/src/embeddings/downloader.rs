@@ -1,5 +1,3 @@
-//! Model file downloading, legacy tokenizer migration, and model-state reporting.
-
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};

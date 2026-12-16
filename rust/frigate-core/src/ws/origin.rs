@@ -1,5 +1,3 @@
-//! WebSocket handshake Origin validation (exact port of `frigate/util/origin.py`).
-
 use url::Url;
 
 fn normalize_host(raw: &str) -> Option<String> {
@@ -7,7 +5,6 @@ fn normalize_host(raw: &str) -> Option<String> {
     if trimmed.is_empty() {
         return None;
     }
-    // Strip first value if comma-separated (X-Forwarded-Host)
     let first = trimmed.split(',').next()?.trim();
     if first.is_empty() {
         return None;

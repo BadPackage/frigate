@@ -1,10 +1,8 @@
-//! Plate string similarity, clustering, filtering, and known-plate matching.
-
 use std::collections::HashMap;
 
 use regex::Regex;
 
-/// Jaro-Winkler similarity in `[0.0, 1.0]`, matching Python's `jaro_winkler_similarity`.
+/// Jaro-Winkler similarity in `[0.0, 1.0]`.
 pub fn jaro_winkler_similarity(s1: &str, s2: &str, prefix_weight: f64) -> f64 {
     if s1 == s2 {
         return 1.0;

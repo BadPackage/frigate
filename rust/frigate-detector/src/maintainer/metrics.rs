@@ -1,5 +1,3 @@
-//! Embeddings & enrichment performance metrics, periodically flushed to `/dev/shm`.
-
 use std::collections::{HashMap, VecDeque};
 use std::path::Path;
 use std::sync::Mutex;

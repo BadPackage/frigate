@@ -420,7 +420,6 @@ fn format_snapshot_label(
 }
 
 pub fn encode_bgr_image(bgr: &Image, ext: &str, quality: Option<u8>) -> Result<Vec<u8>, String> {
-    // Convert BGR -> RGB
     let mut rgb = vec![0u8; bgr.width * bgr.height * 3];
     for (src, dst) in bgr
         .data

@@ -100,7 +100,6 @@ export default function Step3ChooseExamples({
 
   const processClassificationsAndTrain = useCallback(
     async (classifications: { [imageName: string]: string }) => {
-      // Step 1: Create config for the new model
       const modelConfig: {
         enabled: boolean;
         name: string;
@@ -117,7 +116,6 @@ export default function Step3ChooseExamples({
       };
 
       if (step1Data.modelType === "state") {
-        // State model config
         const cameras: Record<string, { crop: number[] }> = {};
         step2Data?.cameraAreas.forEach((area) => {
           cameras[area.camera] = {
@@ -130,14 +128,12 @@ export default function Step3ChooseExamples({
           motion: true,
         };
       } else {
-        // Object model config
         modelConfig.object_config = {
           objects: step1Data.objectLabel ? [step1Data.objectLabel] : [],
           classification_type: step1Data.objectType || "sub_label",
         } as { objects: string[]; classification_type: string };
       }
 
-      // Update config via config API
       await axios.put("/config/set", {
         requires_restart: 0,
         update_topic: `config/classification/custom/${step1Data.modelName}`,
@@ -150,7 +146,6 @@ export default function Step3ChooseExamples({
         },
       });
 
-      // Step 2: Classify each image by moving it to the correct category folder
       const categorizePromises = Object.entries(classifications).map(
         ([imageName, className]) => {
           if (!className) return Promise.resolve();
@@ -165,12 +160,10 @@ export default function Step3ChooseExamples({
       );
       await Promise.all(categorizePromises);
 
-      // Step 2.5: Delete any unselected images from train folder
       // For state models, all images must be classified, so unselected images should be removed
       // For object models, unselected images are assigned to "none" so they're already categorized
       if (step1Data.modelType === "state") {
         try {
-          // Fetch current train images to see what's left after categorization
           const trainImagesResponse = await axios.get<string[]>(
             `/classification/${step1Data.modelName}/train`,
           );
@@ -195,7 +188,7 @@ export default function Step3ChooseExamples({
         }
       }
 
-      // Step 2.6: Create empty folders for classes that don't have any images
+      // Create empty folders for classes without images.
       // This ensures all classes are available in the dataset view later
       const classesWithImages = new Set(
         Object.values(classifications).filter((c) => c && c !== "none"),
@@ -209,7 +202,6 @@ export default function Step3ChooseExamples({
         );
       await Promise.all(emptyFolderPromises);
 
-      // Step 3: Determine if we should train
       // For state models, we need ALL states to have examples (at least 2 states)
       // For object models, we need at least 1 class with images (the rest go to "none")
       const allStatesHaveExamplesForTraining =
@@ -222,7 +214,6 @@ export default function Step3ChooseExamples({
           ? classesWithImages.size >= 1
           : allStatesHaveExamplesForTraining && classesWithImages.size >= 2;
 
-      // Step 4: Kick off training only if we have enough classes with images
       if (shouldTrain) {
         await axios.post(`/classification/${step1Data.modelName}/train`);
 
@@ -243,10 +234,8 @@ export default function Step3ChooseExamples({
   );
 
   const handleContinueClassification = useCallback(async () => {
-    // Mark selected images with current class
     const newClassifications = { ...imageClassifications };
 
-    // Handle user going back and de-selecting images
     const imagesToCheck = unknownImages.slice(0, 24);
     imagesToCheck.forEach((imageName) => {
       if (
@@ -257,12 +246,10 @@ export default function Step3ChooseExamples({
       }
     });
 
-    // Then, add all currently selected images to the current class
     selectedImages.forEach((imageName) => {
       newClassifications[imageName] = currentClass;
     });
 
-    // Check if we're on the last class to select
     const isLastClass = currentClassIndex === allClasses.length - 1;
 
     if (isLastClass) {
@@ -276,7 +263,6 @@ export default function Step3ChooseExamples({
         });
       }
 
-      // All done, trigger training immediately
       setImageClassifications(newClassifications);
       setIsProcessing(true);
 
@@ -299,7 +285,6 @@ export default function Step3ChooseExamples({
         setIsProcessing(false);
       }
     } else {
-      // Move to next class
       setImageClassifications(newClassifications);
       setCurrentClassIndex((prev) => prev + 1);
       setSelectedImages(new Set());
@@ -321,7 +306,6 @@ export default function Step3ChooseExamples({
 
     try {
       if (step1Data.modelType === "state") {
-        // For state models, use cameras and crop areas
         if (!step2Data?.cameraAreas || step2Data.cameraAreas.length === 0) {
           toast.error(t("wizard.step3.errors.noCameras"));
           setIsGenerating(false);
@@ -338,7 +322,6 @@ export default function Step3ChooseExamples({
           cameras,
         });
       } else {
-        // For object models, use label
         if (!step1Data.objectLabel) {
           toast.error(t("wizard.step3.errors.noObjectLabel"));
           setIsGenerating(false);
@@ -411,17 +394,13 @@ export default function Step3ChooseExamples({
     if (!unknownImages) return [];
     const images = unknownImages.slice(0, 24);
 
-    // Only filter if we have any classifications
     if (Object.keys(imageClassifications).length === 0) {
       return images;
     }
 
-    // If we're viewing a previous class (going back), show images for that class
-    // Otherwise show only unclassified images
     const currentClassInView = allClasses[currentClassIndex];
     return images.filter((img) => {
       const imgClass = imageClassifications[img];
-      // Show if: unclassified OR classified with current class we're viewing
       return !imgClass || imgClass === currentClassInView;
     });
   }, [unknownImages, imageClassifications, allClasses, currentClassIndex]);
@@ -437,7 +416,6 @@ export default function Step3ChooseExamples({
     const states = new Set<string>();
     const allImages = unknownImages.slice(0, 24);
 
-    // Check which states have at least one image classified
     allImages.forEach((img) => {
       let className: string | undefined;
       if (selectedImages.has(img)) {
@@ -492,7 +470,6 @@ export default function Step3ChooseExamples({
       const previousClass = allClasses[currentClassIndex - 1];
       setCurrentClassIndex((prev) => prev - 1);
 
-      // Restore selections for the previous class
       const previousSelections = Object.entries(imageClassifications)
         .filter(([_, className]) => className === previousClass)
         .map(([imageName, _]) => imageName);

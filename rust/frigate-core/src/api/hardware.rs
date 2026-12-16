@@ -1,6 +1,4 @@
-//! Hardware probe and hwaccel recommendation endpoints
-//! (`frigate/api/hardware.py`, 2 routes). Pure filesystem reads on `/dev`,
-//! `/proc/driver/nvidia`, and `/sys/class/drm`.
+//! Hardware discovery reads device and driver metadata without running external probes.
 
 use std::path::Path;
 

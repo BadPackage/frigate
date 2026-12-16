@@ -770,7 +770,6 @@ function CameraDetailsEditor({
     },
   });
 
-  // Reset form values from config whenever the dialog is opened.
   useEffect(() => {
     if (open) {
       form.reset({

@@ -1,8 +1,3 @@
-//! Bookkeeping subsystem owning the 8 guarded worker threads:
-//! `EventProcessor`, `TimelineProcessor`, `EventCleanup`,
-//! `ReviewSegmentMaintainer`, `RecordingMaintainer`, `RecordingCleanup`,
-//! `StorageMaintainer`, and `StatsEmitter`.
-
 pub mod event_cleanup;
 pub mod events;
 pub mod record_cleanup;

@@ -25,7 +25,6 @@ export function buildTranslationPath(
   segments: Array<string | number>,
   formContext?: ConfigFormContext,
 ): string {
-  // Filter out numeric indices to get string segments only
   const stringSegments = segments.filter(
     (segment): segment is string => typeof segment === "string",
   );

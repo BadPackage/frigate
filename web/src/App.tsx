@@ -92,7 +92,6 @@ function DefaultAppView() {
     );
   }
 
-  // Show setup wizard for first-time users
   if (showWizard) {
     return (
       <div className="size-full overflow-hidden">

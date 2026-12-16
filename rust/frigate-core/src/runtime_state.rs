@@ -1,5 +1,4 @@
-//! File-locked, atomic runtime toggle persistence (exact port of
-//! `frigate/comms/runtime_state.py`).
+//! Runtime toggles persist atomically under a file lock.
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, OpenOptions};

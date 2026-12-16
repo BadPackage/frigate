@@ -484,7 +484,6 @@ type AudioListProps = {
 function AudioList({ cameraConfig, audioDetections }: AudioListProps) {
   const { t } = useTranslation(["views/settings"]);
 
-  // Get audio levels directly from ws hooks
   const {
     value: { payload: audioRms },
   } = useWs(`${cameraConfig.name}/audio/rms`, "");

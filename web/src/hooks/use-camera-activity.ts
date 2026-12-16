@@ -63,8 +63,6 @@ export function useCameraActivity(
     AudioDetection[] | undefined
   >([]);
 
-  // init camera activity
-
   const { payload: updatedCameraState } = useInitialCameraState(
     camera?.name ?? "",
     revalidateOnFocus,
@@ -89,8 +87,6 @@ export function useCameraActivity(
       setAudioDetections(memoizedAudioState[camera.name]);
     }
   }, [memoizedAudioState, camera]);
-
-  // handle camera activity
 
   const hasActiveObjects = useMemo(
     () => (objects || []).filter((obj) => !obj?.stationary)?.length > 0,
@@ -142,7 +138,6 @@ export function useCameraActivity(
       }
 
       if (updatedEventIndex === -1) {
-        // add unknown updatedEvent to list if not stationary
         if (updatedEvent.after.stationary) {
           return currentObjects;
         }
@@ -176,8 +171,6 @@ export function useCameraActivity(
       return newObjects;
     });
   }, [attributeLabels, camera, updatedEvent]);
-
-  // determine if camera is offline
 
   const stats = useAutoFrigateStats();
 
@@ -303,20 +296,13 @@ export function useCameraMotionNextTimestamp(
       const [start, end] = noMotionRanges[currentRange];
 
       if (start && end) {
-        // If the current time is before the start of the current range
         if (currentTime < start) {
-          // The next timestamp is either the start of the current range or currentTime + 0.5, whichever is smaller
           nextTimestamp = Math.min(start, nextTimestamp);
           break;
-        }
-        // If the current time is within the current range
-        else if (currentTime >= start && currentTime < end) {
-          // The next timestamp is the end of the current range
+        } else if (currentTime >= start && currentTime < end) {
           nextTimestamp = end;
           currentRange++;
-        }
-        // If the current time is past the end of the current range
-        else {
+        } else {
           currentRange++;
         }
       }

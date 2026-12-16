@@ -36,7 +36,6 @@ export function parseRecordingReviewLink(
 
   return {
     camera,
-    // clamp future timestamps to now
     timestamp: Math.min(Math.floor(parsedTimestamp), now),
   };
 }

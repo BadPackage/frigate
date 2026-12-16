@@ -1,6 +1,3 @@
-//! Native Rust GenAI manager covering OpenAI-compatible providers (OpenAI,
-//! Azure OpenAI, Ollama, llama.cpp) and Google Gemini.
-
 pub mod gemini;
 pub mod openai;
 

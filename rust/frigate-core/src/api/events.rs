@@ -1,5 +1,3 @@
-//! Event and trigger HTTP API endpoints (`frigate/api/event.py`, 20 routes).
-
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use axum::extract::{Path as AxumPath, Query, State};

@@ -44,7 +44,7 @@ pub fn to_relative_box(width: u32, height: u32, box_px: &Value) -> Option<Value>
     ]))
 }
 
-/// Exact port of `frigate/events/maintainer.py:should_update_db`.
+/// Persist tracked changes for retained events and record their end even if retention was disabled.
 pub fn should_update_db(prev: &Value, curr: &Value) -> bool {
     let prev_has_clip = prev
         .get("has_clip")
@@ -63,7 +63,6 @@ pub fn should_update_db(prev: &Value, curr: &Value) -> bool {
         .and_then(Value::as_bool)
         .unwrap_or(false);
 
-    // Always persist end_time for an already-saved event even if retention toggles off mid-event.
     if prev.get("end_time").is_none_or(Value::is_null)
         && !curr.get("end_time").is_none_or(Value::is_null)
         && (prev_has_clip || prev_has_snap)
@@ -93,7 +92,7 @@ pub fn should_update_db(prev: &Value, curr: &Value) -> bool {
     TRACKED_FIELDS.iter().any(|k| prev.get(*k) != curr.get(*k))
 }
 
-/// Exact port of `frigate/events/maintainer.py:should_update_state`.
+/// Zone membership matters for state updates, but zone order does not.
 pub fn should_update_state(prev: &Value, curr: &Value) -> bool {
     if prev.get("stationary") != curr.get("stationary") {
         return true;
@@ -193,7 +192,6 @@ impl EventProcessor {
         });
 
         while !stop.is_stopped() {
-            // Drain non-blocking metadata updates first
             while let Ok(Ok(raw)) = sub_meta.recv_string(zmq::DONTWAIT) {
                 if let Some((topic, body)) = raw.split_once(' ')
                     && let Ok(payload) = serde_json::from_str::<Value>(body)
@@ -714,14 +712,12 @@ impl EventProcessor {
             params![sub_label, data.to_string(), event_id],
         );
 
-        // Update matching timeline entries
         let patch = json!({"sub_label": [sub_label, score]}).to_string();
         let _ = conn.execute(
             "UPDATE timeline SET data = json_patch(data, ?1) WHERE source_id = ?2",
             params![patch, event_id],
         );
 
-        // Sync ended ReviewSegment containing this event_id
         let pattern = format!("%\"{event_id}\"%");
         let review_row: Option<(String, String)> = conn
             .query_row(
@@ -843,17 +839,14 @@ mod tests {
             "end_time": null,
             "max_severity": null
         });
-        // Ignored when neither has_clip nor has_snapshot
         let mut changed_sev = base.clone();
         changed_sev["max_severity"] = json!("alert");
         assert!(!should_update_db(&base, &changed_sev));
 
-        // Saved once has_clip becomes true
         let mut saved = base.clone();
         saved["has_clip"] = json!(true);
         assert!(should_update_db(&base, &saved));
 
-        // max_severity change triggers update on saved event
         let mut saved_alert = saved.clone();
         saved_alert["max_severity"] = json!("alert");
         assert!(should_update_db(&saved, &saved_alert));
@@ -921,7 +914,6 @@ mod tests {
         assert_eq!(data["box"], json!([0.1, 0.1, 0.2, 0.4]));
         assert_eq!(data["score"], json!(0.85));
 
-        // Insert ended reviewsegment referencing ev-1, then set_sub_label
         db.lock()
             .execute(
                 "INSERT INTO reviewsegment (id, camera, start_time, end_time, severity, thumb_path, data)

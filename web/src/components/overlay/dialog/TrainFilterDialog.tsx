@@ -26,7 +26,6 @@ export default function TrainFilterDialog({
   filterValues,
   onUpdateFilter,
 }: TrainFilterDialogProps) {
-  // data
   const { t } = useTranslation(["components/filter"]);
   const [currentFilter, setCurrentFilter] = useState(filter ?? {});
 
@@ -35,8 +34,6 @@ export default function TrainFilterDialog({
       setCurrentFilter(filter);
     }
   }, [filter]);
-
-  // state
 
   const [open, setOpen] = useState(false);
 

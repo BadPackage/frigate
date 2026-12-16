@@ -38,7 +38,6 @@ export default function StepIndicator({
     );
   }
 
-  // Default variant (original behavior)
   return (
     <div className={cn("flex flex-row justify-evenly", className)}>
       {steps.map((name, idx) => (

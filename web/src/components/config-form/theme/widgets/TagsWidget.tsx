@@ -1,4 +1,3 @@
-// Tags Widget - For array of strings input
 import type { WidgetProps } from "@rjsf/utils";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";

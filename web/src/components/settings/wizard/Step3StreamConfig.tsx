@@ -131,7 +131,6 @@ export default function Step3StreamConfig({
 
   const streams = useMemo(() => wizardData.streams || [], [wizardData.streams]);
 
-  // Probe mode candidate tracking
   const probeCandidates = useMemo(
     () => (wizardData.probeCandidates || []) as string[],
     [wizardData.probeCandidates],
@@ -223,7 +222,6 @@ export default function Step3StreamConfig({
 
       const hasRole = stream.roles.includes(role);
       if (hasRole) {
-        // Allow removing the role
         const newRoles = stream.roles.filter((r) => r !== role);
         updateStream(streamId, { roles: newRoles });
       } else {
@@ -233,7 +231,6 @@ export default function Step3StreamConfig({
           ? stream.roles.includes(conflictingRole)
           : false;
         if (!usedRoles.has(role) && !hasConflict) {
-          // Allow adding the role
           const newRoles = [...stream.roles, role];
           updateStream(streamId, { roles: newRoles });
         }
@@ -473,7 +470,6 @@ export default function Step3StreamConfig({
                   </label>
                   <div className="flex flex-row items-center gap-2">
                     {isProbeMode && probeCandidates.length > 0 ? (
-                      // Responsive: Popover on desktop, Drawer on mobile
                       !isMobile ? (
                         <Popover
                           open={openCombobox === stream.id}

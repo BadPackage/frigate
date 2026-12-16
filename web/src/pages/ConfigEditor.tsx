@@ -205,8 +205,6 @@ function ConfigEditor() {
     }
   }, [config?.safe_mode, rawConfig, error]);
 
-  // monitoring state
-
   const [hasChanges, setHasChanges] = useState(false);
 
   useEffect(() => {
@@ -247,8 +245,6 @@ function ConfigEditor() {
       }
     };
   }, [hasChanges, t]);
-
-  // layout change handler
 
   const [{ width, height }] = useResizeObserver(configRef);
 

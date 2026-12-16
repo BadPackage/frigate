@@ -1,4 +1,3 @@
-// Description Field Template
 import type { DescriptionFieldProps } from "@rjsf/utils";
 import { useTranslation } from "react-i18next";
 import { ConfigFormContext } from "@/types/configForm";

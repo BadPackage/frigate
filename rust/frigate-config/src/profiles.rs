@@ -113,7 +113,6 @@ impl ProfileManager {
         config: &mut FrigateConfig,
         profile_name: Option<&str>,
     ) -> Result<(), String> {
-        // Always reset to base snapshot first
         config.cameras = self.base_cameras.clone();
         config.active_profile = profile_name.map(String::from);
 

@@ -18,8 +18,6 @@ function Live() {
   const { data: config } = useSWR<FrigateConfig>("config");
   const hasFullCameraAccess = useHasFullCameraAccess();
 
-  // selection
-
   const [selectedCameraName, setSelectedCameraName] = useHashState();
   const [cameraGroup, setCameraGroup, loaded] = useUserPersistedOverlayState(
     "cameraGroup",
@@ -44,8 +42,6 @@ function Live() {
     return false;
   });
 
-  // fullscreen
-
   const mainRef = useRef<HTMLDivElement | null>(null);
 
   const { fullscreen, toggleFullscreen, supportsFullScreen } =
@@ -65,8 +61,6 @@ function Live() {
     return false;
   });
 
-  // document title
-
   useEffect(() => {
     if (selectedCameraName) {
       const capitalized = selectedCameraName
@@ -84,8 +78,6 @@ function Live() {
       document.title = t("documentTitle.default", { ns: "views/live" });
     }
   }, [cameraGroup, selectedCameraName, t]);
-
-  // settings
 
   const allowedCameras = useAllowedCameras();
 

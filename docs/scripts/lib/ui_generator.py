@@ -33,7 +33,6 @@ def _format_value(
     if value is None:
         return "empty"
 
-    # Try i18n label for the raw value (enum translations)
     if i18n and isinstance(value, str):
         label = get_value_label(i18n, value)
         if label:
@@ -62,7 +61,6 @@ def _build_field_label(
         if label:
             parts.append(label)
         else:
-            # Fallback to title-cased field name
             parts.append(field_path[depth].replace("_", " ").title())
 
     return " > ".join(parts)
@@ -74,7 +72,6 @@ def _is_hidden(
     hidden_fields: set[str],
 ) -> bool:
     """Check if a field should be hidden from UI output."""
-    # Check exact match
     if field_key in hidden_fields:
         return True
 
@@ -118,7 +115,6 @@ def generate_ui_content(
     if block.section_key is None:
         return None
 
-    # Determine which config data to walk
     if block.is_camera_level:
         # Camera-level: unwrap cameras.{name}.{section}
         cam_data = block.parsed.get("cameras", {})
@@ -131,7 +127,6 @@ def generate_ui_content(
         level = "camera"
     else:
         inner = block.parsed
-        # Determine level from section key
         level = detect_level(block.section_key)
 
     # Collect sections to process (may span multiple top-level keys)
@@ -162,22 +157,17 @@ def generate_ui_content(
     step_num = 1
 
     for section_key, section_data in sections_to_process:
-        # Get navigation path
         i18n_level = "cameras" if level == "camera" else "global"
         nav_path = get_nav_path(section_key, level)
         if nav_path is None:
-            # Try global as fallback
             nav_path = get_nav_path(section_key, "global")
         if nav_path is None:
             continue
 
-        # Get hidden fields for this section
         hidden = get_hidden_fields(section_configs, section_key, level)
 
-        # Get leaf paths from the YAML data
         leaves = get_leaf_paths(section_data)
 
-        # Filter out hidden fields
         visible_leaves: list[tuple[tuple[str, ...], object]] = []
         for path, value in leaves:
             path_list = list(path)

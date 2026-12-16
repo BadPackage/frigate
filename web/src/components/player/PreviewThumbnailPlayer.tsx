@@ -54,8 +54,6 @@ export default function PreviewThumbnailPlayer({
   const { data: config } = useSWR<FrigateConfig>("config");
   const [imgRef, imgLoaded, onImgLoad] = useImageLoaded();
 
-  // interaction
-
   const [ignoreClick, setIgnoreClick] = useState(false);
   const handleOnClick = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
@@ -85,8 +83,6 @@ export default function PreviewThumbnailPlayer({
   useContextMenu(imgRef, () => {
     onClick(review, true, false);
   });
-
-  // playback
 
   const relevantPreview = useMemo(() => {
     if (!allPreviews) {
@@ -134,8 +130,6 @@ export default function PreviewThumbnailPlayer({
     }
   }, [allPreviews, review, timeRange]);
 
-  // Hover Playback
-
   const [hoverTimeout, setHoverTimeout] = useState<NodeJS.Timeout | null>();
   const [playback, setPlayback] = useState(false);
   const [tooltipHovering, setTooltipHovering] = useState(false);
@@ -178,11 +172,8 @@ export default function PreviewThumbnailPlayer({
         onTimeUpdate(undefined);
       }
     }
-    // we know that these deps are correct
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isHovered, scrollLock, tooltipHovering]);
-
-  // date
 
   const is24Hour = use24HourTime(config);
   const formattedDate = useFormattedTimestamp(
@@ -421,8 +412,6 @@ function PreviewContent({
   isPlayingBack,
   onTimeUpdate,
 }: PreviewContentProps) {
-  // preview
-
   if (relevantPreview) {
     return (
       <VideoPreview

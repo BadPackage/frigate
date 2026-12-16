@@ -131,7 +131,6 @@ impl Jsmpeg {
             .as_ref()
             .is_some_and(|w| w.settings != settings)
         {
-            // the worker ends once its queue is gone
             target.worker = None;
         }
 

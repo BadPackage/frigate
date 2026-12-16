@@ -102,7 +102,6 @@ impl Session {
 
 fn start_session(stream: tokio::net::UnixStream) -> Result<Session, String> {
     let stream = stream.into_std().map_err(|e| e.to_string())?;
-    // the session reads its stdin the plain blocking way
     stream.set_nonblocking(false).map_err(|e| e.to_string())?;
     let fd = OwnedFd::from(stream);
     let (out, err) = (

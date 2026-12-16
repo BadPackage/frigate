@@ -115,7 +115,6 @@ export default function EnrichmentsSettingsView({
         bird: { enabled: config.classification.bird.enabled },
       });
     }
-    // we know that these deps are correct
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [config]);
 
@@ -229,7 +228,6 @@ export default function EnrichmentsSettingsView({
     } else {
       removeMessage("enrichments_settings", "enrichments_settings");
     }
-    // we know that these deps are correct
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [changedValue]);
 

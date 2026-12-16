@@ -1,6 +1,3 @@
-//! Live transcription with Whisper (model_size large), in place of Python's
-//! FasterWhisperASR and whisper_online's OnlineASRProcessor.
-//!
 //! When an enrichment Unix socket is configured, `frigate-stream` delegates
 //! Whisper inference to `frigate-detector` via `whisper_transcribe_segments`
 //! so `frigate-stream` never creates a CUDA context or duplicates Whisper

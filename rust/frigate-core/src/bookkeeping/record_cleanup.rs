@@ -101,7 +101,7 @@ impl RecordingCleanup {
     pub fn expire_recordings(&self, cfg: &CoreConfig, now: f64) -> HashSet<PathBuf> {
         let mut maybe_empty = HashSet::new();
 
-        // 1. Deleted cameras sweep via index-skip distinct camera scan
+        // Find removed cameras with an index-skip scan.
         let global_days = cfg
             .record_retention
             .continuous_days
@@ -138,19 +138,15 @@ impl RecordingCleanup {
             self.batch_delete_by_id("recordings", "id", &ids);
         }
 
-        // 2. Per configured camera
         for (cam_name, cam_cfg) in &cfg.cameras {
-            // Step A: expire review segments
             self.expire_review_segments(cam_name, cam_cfg, now, &mut maybe_empty);
 
-            // Step B: cutoffs
             let ret = &cam_cfg.record_retention;
             let cont_expire = now - ret.continuous_days * 86_400.0;
             let mot_expire = now - ret.motion_days.max(ret.continuous_days) * 86_400.0;
             let sub_cont_expire = now - ret.sub.continuous_days * 86_400.0;
             let sub_mot_expire = now - ret.sub.motion_days.max(ret.sub.continuous_days) * 86_400.0;
 
-            // Step C: candidate reviews for both main & sub passes
             let max_cont = cont_expire.max(sub_cont_expire);
             let reviews: Vec<ReviewSpan> = {
                 let conn = self.db.lock();
@@ -173,7 +169,6 @@ impl RecordingCleanup {
                 .unwrap_or_default()
             };
 
-            // Step D: expire main, then sub recordings
             let main_kept = self.expire_camera_stream(
                 cam_name,
                 cam_cfg,
@@ -203,7 +198,6 @@ impl RecordingCleanup {
                 &mut maybe_empty,
             );
 
-            // Step E: expire previews
             let mut kept_all = main_kept;
             kept_all.extend(sub_kept);
             kept_all.sort_by(|a, b| a.0.total_cmp(&b.0));

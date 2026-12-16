@@ -1,5 +1,3 @@
-//! Embeddings database, model downloading, z-score normalization, and semantic search.
-
 pub mod db;
 pub mod downloader;
 pub mod store;
@@ -11,8 +9,7 @@ pub use db::{EmbeddingsDb, EventRow, RecordingRow, TriggerRow};
 pub use store::{EmbeddingsHost, EmbeddingsService, SemanticSearchConfig, TriggerConfig};
 pub use zscore::{SearchStatsFile, ZScoreNormalization, ZScoreStats, cosine_distance};
 
-/// Map each enrichment model type to its logical enrichment group,
-/// matching `ENRICHMENT_FOR_MODEL_TYPE` in Python.
+/// Map each enrichment model type to its logical group.
 pub fn enrichment_for_model_type(model_type: &str) -> Option<&'static str> {
     match model_type {
         "arcface" | "mobilefacenet" | "scrfd" => Some("face_recognition"),

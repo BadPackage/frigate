@@ -73,7 +73,6 @@ unsafe extern "C" fn get_hw_format(
             p = p.add(1);
         }
 
-        // no hardware path for this stream: decode in software
         *formats
     }
 }

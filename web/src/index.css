@@ -402,7 +402,6 @@ html {
   scrollbar-width: none; /* Firefox */
 }
 
-/* static fonts */
 @font-face {
   font-family: "Inter";
   font-style: normal;

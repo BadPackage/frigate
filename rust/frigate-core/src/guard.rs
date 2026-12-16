@@ -1,8 +1,5 @@
-//! Restarting supervisor wrapper for long-lived bookkeeping threads.
-//!
-//! Direct port of `frigate/util/thread_guard.py`: runs a worker factory inside
-//! a named OS thread, catches panics and unexpected early exits, and restarts
-//! with exponential backoff (resetting after a healthy run).
+//! Restart workers after panics or unexpected exits. A healthy run resets
+//! the exponential backoff.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -180,7 +177,6 @@ mod tests {
                     panic!("simulated crash");
                 }
                 if n == 1 {
-                    // Unexpected early return also triggers restart
                     return;
                 }
                 stop_bg.stop();

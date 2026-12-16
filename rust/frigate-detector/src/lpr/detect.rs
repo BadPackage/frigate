@@ -1,5 +1,3 @@
-//! YOLOv9-256 license plate detector preprocessing and output decoding.
-
 use image::RgbImage;
 use image::imageops::{FilterType, resize};
 

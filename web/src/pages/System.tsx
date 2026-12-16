@@ -67,8 +67,6 @@ function System() {
     return metrics;
   }, [config]);
 
-  // stats page
-
   const [page, setPage] = useHashState<SystemMetric>();
   // useHashState yields "" with no hash, which ?? would not catch
   const [pageToggle, setPageToggle] = useOptimisticState(
@@ -94,8 +92,6 @@ function System() {
       document.title = t("documentTitle." + pageToggle);
     }
   }, [pageToggle, t]);
-
-  // stats collection
 
   const { data: statsSnapshot } = useSWR<FrigateStats>("stats", {
     revalidateOnFocus: false,

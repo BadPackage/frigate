@@ -31,7 +31,6 @@ WORKDIR /rootfs
 FROM wget AS sqlite-vec
 ARG DEBIAN_FRONTEND
 
-# Build sqlite_vec from source
 COPY docker/main/build_sqlite_vec.sh /deps/build_sqlite_vec.sh
 RUN --mount=type=tmpfs,target=/tmp --mount=type=tmpfs,target=/var/cache/apt \
     --mount=type=bind,source=docker/main/build_sqlite_vec.sh,target=/deps/build_sqlite_vec.sh \
@@ -186,7 +185,6 @@ ENV NVIDIA_DRIVER_CAPABILITIES="compute,video,utility"
 # Disable ONNX Runtime's usage telemetry to Microsoft
 ENV ORT_DISABLE_TELEMETRY=1
 
-# Install dependencies
 RUN --mount=type=bind,source=docker/main/install_deps.sh,target=/deps/install_deps.sh \
     --mount=type=bind,source=docker/main/fetch_ffmpeg.sh,target=/deps/fetch_ffmpeg.sh \
     /deps/install_deps.sh
@@ -252,7 +250,6 @@ COPY docker/main/fake_frigate_run /etc/s6-overlay/s6-rc.d/frigate/run
 
 RUN mkdir -p /opt/frigate
 
-# Install Node 26
 RUN curl -SLO https://deb.nodesource.com/nsolid_setup_deb.sh && \
     chmod 500 nsolid_setup_deb.sh && \
     ./nsolid_setup_deb.sh 26 && \

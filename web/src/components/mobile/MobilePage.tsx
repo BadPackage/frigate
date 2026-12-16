@@ -47,7 +47,6 @@ export function MobilePage({
     [onOpenChange, setUncontrolledOpen],
   );
 
-  // Handle browser back button to close mobile page
   useHistoryBack({
     enabled: enableHistoryBack,
     open,

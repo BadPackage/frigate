@@ -1,6 +1,3 @@
-//! Web Push notification worker, cooldowns, suspension timers, and topic handlers
-//! (port of `frigate/comms/webpush.py`).
-
 pub mod crypto;
 pub mod validate;
 
@@ -58,7 +55,6 @@ impl WebPushHandle {
             tx,
         });
 
-        // Blocking HTTP sender worker (ureq, no redirects, 10s timeout)
         let vapid_worker = vapid.clone();
         let cfg_worker = config.clone();
         std::thread::Builder::new()
@@ -66,7 +62,6 @@ impl WebPushHandle {
             .spawn(move || run_sender_loop(rx, cfg_worker, vapid_worker, expired_cb))
             .expect("spawn webpush_sender");
 
-        // 1s suspension expiry ticker
         let state_ticker = state.clone();
         tokio::spawn(async move {
             let mut interval = tokio::time::interval(Duration::from_secs(1));
@@ -225,7 +220,6 @@ impl WebPushHandle {
 
         let msg_type = data.get("type").and_then(Value::as_str).unwrap_or("");
         if msg_type == "update" {
-            // Skip pure no-op updates if objects/zones did not change
             let before_objs = data
                 .get("before")
                 .and_then(|b| b.get("data"))

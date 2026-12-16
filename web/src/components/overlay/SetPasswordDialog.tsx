@@ -59,14 +59,12 @@ export default function SetPasswordDialog({
     ? formatSecondsToDuration(refreshSeconds, dateLocale)
     : t("time.30minutes", { ns: "common" });
 
-  // visibility toggles for password fields
   const [showOldPassword, setShowOldPassword] = useState<boolean>(false);
   const [showPasswordVisible, setShowPasswordVisible] =
     useState<boolean>(false);
   const [showConfirmPassword, setShowConfirmPassword] =
     useState<boolean>(false);
 
-  // Create form schema with conditional old password requirement
   const formSchema = useMemo(() => {
     const baseSchema = {
       password: z
@@ -124,7 +122,6 @@ export default function SetPasswordDialog({
     [password],
   );
 
-  // Reset form and visibility toggles when dialog opens/closes
   useEffect(() => {
     if (show) {
       form.reset();
@@ -134,11 +131,9 @@ export default function SetPasswordDialog({
     }
   }, [show, form]);
 
-  // Handle backend errors
   useEffect(() => {
     if (show && initialError) {
       const errorMsg = String(initialError);
-      // Check if the error is about incorrect current password
       if (
         errorMsg.toLowerCase().includes("current password is incorrect") ||
         errorMsg.toLowerCase().includes("current password incorrect")
@@ -150,7 +145,6 @@ export default function SetPasswordDialog({
           });
         }
       } else {
-        // For other errors, show as form-level error
         form.setError("root", {
           type: "manual",
           message: errorMsg,

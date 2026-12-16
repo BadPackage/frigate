@@ -92,8 +92,6 @@ export const ClassificationCard = forwardRef<
     }
   }, [data, threshold]);
 
-  // interaction
-
   const cardRef = useRef<HTMLDivElement | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
 
@@ -271,8 +269,6 @@ export function GroupedClassificationCard({
       }
     };
   }, []);
-
-  // data
 
   const bestItem = useMemo<ClassificationItemData | undefined>(() => {
     let best: undefined | ClassificationItemData = undefined;

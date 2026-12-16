@@ -17,8 +17,7 @@ use crate::{info, warning};
 const MIGRAPHX: &str = "MIGraphXExecutionProvider";
 const CPU_EP: &str = "CPUExecutionProvider";
 
-/// The image's Python installation, whose onnxruntime package carries the
-/// ONNX Runtime build of the GPU images and the arm64 image.
+/// Fallback search root for installations that bundle ONNX Runtime with Python.
 const PYTHON_LIB: &str = "/usr/local/python/current/lib";
 
 /// Serializes MIGraphX EP plugin library registration so concurrent model loads
@@ -49,11 +48,8 @@ pub fn init_runtime() -> Result<Environment, String> {
         .map_err(|e| format!("failed to start ONNX Runtime: {e}"))
 }
 
-/// The ONNX Runtime library to load, found the same way as the Python
-/// supervisor finds it: ORT_DYLIB_PATH when it names an existing file (the
-/// OpenVINO build of the amd64 image), otherwise the library of the onnxruntime
-/// package. The supervisor passes its choice on, so this matters when the
-/// detector is run by hand, as for `bench`.
+/// Standalone runs can use an installed onnxruntime package when
+/// `ORT_DYLIB_PATH` does not point to an existing library.
 fn runtime_library(python_lib: &Path) -> PathBuf {
     std::env::var_os("ORT_DYLIB_PATH")
         .filter(|p| !p.is_empty())
@@ -113,7 +109,7 @@ impl EnrichmentProvider {
         }
     }
 
-    /// Normalized device label matching Python's `_PROVIDER_LABELS`.
+    /// Normalized device label for enrichment status.
     pub fn enrichment_label(self) -> &'static str {
         match self {
             Self::MiGraphX => "MIGraphX",

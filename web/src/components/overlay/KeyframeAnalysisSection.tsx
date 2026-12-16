@@ -46,7 +46,6 @@ export default function KeyframeAnalysisSection({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cameraName]);
 
-  // countdown while waiting for the probe to return
   useEffect(() => {
     if (analysis || failed) {
       return;

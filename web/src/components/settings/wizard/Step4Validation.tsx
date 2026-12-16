@@ -170,7 +170,6 @@ export default function Step4Validation({
       results.set(stream.id, testResult);
     }
 
-    // Update wizard data with new test results
     if (results.size > 0) {
       const updatedStreams = streams.map((stream) => {
         const newResult = results.get(stream.id);
@@ -210,7 +209,6 @@ export default function Step4Validation({
 
     let hasBackchannelResult = false;
     if (candidateStreams.length > 0) {
-      // Check all candidate streams for backchannel support
       const backchanelChecks = candidateStreams.map((stream) => {
         const actualStreamId = registeredStreamIds.get(stream.id);
         return actualStreamId
@@ -222,7 +220,6 @@ export default function Step4Validation({
     }
     onUpdate({ hasBackchannel: hasBackchannelResult });
 
-    // Convert wizard data to final config format
     const configData = {
       cameraName: wizardData.cameraName,
       host: wizardData.host,
@@ -396,7 +393,6 @@ export default function Step4Validation({
                     <Button
                       onClick={() => {
                         if (result?.success) {
-                          // Disconnect: clear the test result
                           onUpdate({
                             streams: streams.map((s) =>
                               s.id === stream.id
@@ -405,7 +401,6 @@ export default function Step4Validation({
                             ),
                           });
                         } else {
-                          // Test/Connect: perform validation
                           validateStream(stream);
                         }
                       }}
@@ -611,21 +606,18 @@ function StreamPreview({
   );
 
   const handleReload = useCallback(async () => {
-    // Clean up old stream first
     if (streamId) {
       axios.delete(`restream/streams/${streamId}`).catch(() => {
         // do nothing on cleanup errors - the stream server won't consume the streams
       });
     }
 
-    // Reset state and create new stream ID
     setError(false);
     setRegistered(false);
     setStreamId(`wizard_${stream.id}_${Date.now()}`);
   }, [stream.id, streamId]);
 
   useEffect(() => {
-    // Register stream with the stream server
     const streamUrl = stream.useFfmpeg ? `ffmpeg:${stream.url}` : stream.url;
     axios
       .put(`restream/streams/${streamId}`, null, {
@@ -642,7 +634,6 @@ function StreamPreview({
         setError(true);
       });
 
-    // Cleanup on unmount
     return () => {
       axios.delete(`restream/streams/${streamId}`).catch(() => {
         // do nothing on cleanup errors - the stream server won't consume the streams

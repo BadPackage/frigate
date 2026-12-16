@@ -79,16 +79,12 @@ export default function FaceLibrary() {
 
   const { data: config } = useSWR<FrigateConfig>("config");
 
-  // title
-
   useEffect(() => {
     document.title = t("documentTitle");
   }, [t]);
 
   const [page, setPage] = useState<string>("train");
   const [pageToggle, setPageToggle] = useOptimisticState(page, setPage, 100);
-
-  // face data
 
   const { data: faceData, mutate: refreshFaces } =
     useSWR<FaceLibraryData>("faces");
@@ -111,8 +107,6 @@ export default function FaceLibrary() {
     () => faceData?.["train"] || [],
     [faceData],
   );
-
-  // upload
 
   const [upload, setUpload] = useState(false);
   const [addFace, setAddFace] = useState(false);
@@ -149,8 +143,6 @@ export default function FaceLibrary() {
     },
     [pageToggle, refreshFaces, t],
   );
-
-  // face multiselect
 
   const [selectedFaces, setSelectedFaces] = useState<string[]>([]);
 
@@ -215,7 +207,6 @@ export default function FaceLibrary() {
             }
 
             if (faceImages.length == 1) {
-              // face has been deleted
               setPageToggle("train");
             }
 
@@ -344,8 +335,6 @@ export default function FaceLibrary() {
     },
     [pageToggle, selectedFaces, refreshFaces, t],
   );
-
-  // keyboard
 
   const contentRef = useRef<HTMLDivElement | null>(null);
   useKeyboardListener(
@@ -589,7 +578,6 @@ function LibrarySelector({
 
   const handleDeleteFace = useCallback(
     (faceName: string) => {
-      // Get all image IDs for this face
       const imageIds = faceData?.[faceName] || [];
 
       onDelete(faceName, imageIds, true);
@@ -788,8 +776,6 @@ function TrainingGrid({
 }: TrainingGridProps) {
   const { t } = useTranslation(["views/faceLibrary"]);
 
-  // face data
-
   const faceGroups = useMemo(() => {
     const groups: { [eventId: string]: ClassificationItemData[] } = {};
 
@@ -919,16 +905,12 @@ function FaceAttemptGroup({
 }: FaceAttemptGroupProps) {
   const { t } = useTranslation(["views/faceLibrary", "views/explore"]);
 
-  // data
-
   const threshold = useMemo(() => {
     return {
       recognition: config.face_recognition.recognition_threshold,
       unknown: config.face_recognition.unknown_score,
     };
   }, [config]);
-
-  // interaction
 
   const handleClickEvent = useCallback(
     (meta: boolean) => {
@@ -940,7 +922,6 @@ function FaceAttemptGroup({
           undefined;
 
         if (anySelected) {
-          // deselect all
           const toDeselect: string[] = [];
           group.forEach((face) => {
             if (selectedFaces.includes(face.filename)) {
@@ -949,7 +930,6 @@ function FaceAttemptGroup({
           });
           onClickFaces(toDeselect, false);
         } else {
-          // select all
           onClickFaces(
             group.map((face) => face.filename),
             true,
@@ -959,8 +939,6 @@ function FaceAttemptGroup({
     },
     [group, selectedFaces, onClickFaces],
   );
-
-  // api calls
 
   const onTrainAttempt = useCallback(
     (data: ClassificationItemData, trainName: string) => {
@@ -1025,7 +1003,6 @@ function FaceAttemptGroup({
               },
             );
           } else if (resp.data?.success === false) {
-            // Handle case where API returns success: false
             const errorMessage = resp.data?.message || "Unknown error";
             toast.error(
               t("toast.error.updateFaceScoreFailed", { errorMessage }),

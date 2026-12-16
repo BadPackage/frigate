@@ -1,5 +1,3 @@
-//! Native Rust debug replay endpoints (`frigate/api/debug_replay.py`, 4 routes).
-
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};

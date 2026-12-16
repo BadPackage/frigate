@@ -36,7 +36,6 @@ export default function MultiSelectDialog({
   const [internalSelection, setInternalSelection] =
     useState<string[]>(selectedItems);
 
-  // Reset internal selection when dialog opens
   const handleOpenChange = (isOpen: boolean) => {
     if (isOpen) {
       setInternalSelection(selectedItems);

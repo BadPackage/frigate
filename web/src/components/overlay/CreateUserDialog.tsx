@@ -112,7 +112,6 @@ export default function CreateUserDialog({
     setIsLoading(false);
   };
 
-  // Check if passwords match for real-time feedback
   const password = form.watch("password");
   const confirmPassword = form.watch("confirmPassword");
   const passwordsMatch = password === confirmPassword;

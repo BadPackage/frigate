@@ -123,7 +123,6 @@ impl StatsEmitter {
     }
 
     pub fn run(self: Arc<Self>, stop: StopSignal) {
-        // Initial 10s delay before version check & loop (matches Python StatsEmitter)
         if stop.wait_timeout(Duration::from_secs(10)) {
             return;
         }
@@ -200,7 +199,6 @@ impl StatsEmitter {
         let now_wall = now_unix_f64();
         let now_mono = read_monotonic_secs();
 
-        // Read SHM files published by frigate-stream and frigate-detector
         let stream_json: Option<Value> = fs::read_to_string("/dev/shm/frigate_stream.json")
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok());
@@ -220,13 +218,11 @@ impl StatsEmitter {
             .as_ref()
             .and_then(|v| v.get("pid").and_then(Value::as_u64));
 
-        // Collect /proc CPU/mem stats
         let (cpu_usages, stream_server_proc) = {
             let mut guard = self.inner.lock().unwrap();
             collect_proc_stats(&mut guard)
         };
 
-        // Cameras section
         let mut cameras_out = Map::new();
         let mut total_cam_fps = 0.0;
         let mut total_proc_fps = 0.0;
@@ -378,7 +374,6 @@ impl StatsEmitter {
             }
         }
 
-        // Detectors section (from /dev/shm/frigate_detector_<idx>)
         let mut detectors_out = Map::new();
         for det in &cfg.detectors {
             let (det_start, inf_ms) = read_detector_shm(det.index, now_wall, now_mono);
@@ -403,17 +398,14 @@ impl StatsEmitter {
             );
         }
 
-        // Embeddings section
         let genai = self.inner.lock().unwrap().genai.clone();
         let embeddings_out = build_embeddings_stats(&cfg, emb_json.as_ref(), &genai);
 
-        // GPU usages (with 1h error cooldown)
         let gpu_usages = {
             let mut guard = self.inner.lock().unwrap();
             collect_gpu_stats(&cfg, &mut guard)
         };
 
-        // Service section (storage, SHM requirements, version, uptime)
         let storage_out = collect_storage_stats(&cfg);
         let latest_version = self.inner.lock().unwrap().latest_version.clone();
 
@@ -925,7 +917,6 @@ fn collect_gpu_stats(cfg: &CoreConfig, inner: &mut StatsInner) -> Map<String, Va
     }
     let now = Instant::now();
 
-    // NVIDIA via nvidia-smi if /dev/nvidia0 exists and not in cooldown
     if Path::new("/dev/nvidia0").exists() && inner.nvidia_cooldown_until.is_none_or(|t| now >= t) {
         match Command::new("nvidia-smi")
             .args([
@@ -965,7 +956,6 @@ fn collect_gpu_stats(cfg: &CoreConfig, inner: &mut StatsInner) -> Map<String, Va
         }
     }
 
-    // AMD via radeontop if enabled and /dev/dri/renderD128 exists
     if cfg.telemetry.amd_gpu_stats
         && out.is_empty()
         && Path::new("/dev/dri/renderD128").exists()

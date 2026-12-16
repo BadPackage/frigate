@@ -193,8 +193,6 @@ export default function HlsVideoPlayer({
   // for detail stream context in History
   const currentTime = currentTimeOverride;
 
-  // playback
-
   const hlsRef = useRef<Hls>(undefined);
   // kept in a ref so changing callback identities do not recreate the
   // Hls instance; the setup effect must only re-run on source changes
@@ -419,7 +417,6 @@ export default function HlsVideoPlayer({
       return;
     }
 
-    // Base HLS configuration
     const hlsConfig: Partial<HlsConfig> = {
       ...scaledBufferConfig(
         bufferLengthRef.current ?? DEFAULT_MAX_BUFFER_LENGTH_S,
@@ -523,8 +520,6 @@ export default function HlsVideoPlayer({
     };
   }, [videoRef, hlsRef, useHlsCompat, currentSource, applyBufferConfig]);
 
-  // state handling
-
   const onPlayPause = useCallback(
     (play: boolean) => {
       if (!videoRef.current) {
@@ -539,8 +534,6 @@ export default function HlsVideoPlayer({
     },
     [videoRef],
   );
-
-  // controls
 
   const [tallCamera, setTallCamera] = useState(false);
   const [isPlaying, setIsPlaying] = useState(true);

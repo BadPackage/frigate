@@ -149,7 +149,6 @@ function GridLayoutObjectFieldTemplate(
   // Use the original ObjectFieldTemplate passed as parameter, not from registry
   const ObjectFieldTemplate = originalObjectFieldTemplate;
 
-  // Get layout configuration
   const layoutGrid = Array.isArray(uiSchema?.["ui:layoutGrid"])
     ? (uiSchema?.["ui:layoutGrid"] as LayoutGrid)
     : [];
@@ -175,7 +174,6 @@ function GridLayoutObjectFieldTemplate(
 
   const visibleProps = properties.filter((prop) => !isHiddenProp(prop));
 
-  // Separate regular and advanced properties
   const advancedProps = visibleProps.filter(
     (p) =>
       (p.content.props as RjsfElementProps).uiSchema?.["ui:options"]
@@ -191,7 +189,6 @@ function GridLayoutObjectFieldTemplate(
   );
   const [showAdvanced, setShowAdvanced] = useState(hasModifiedAdvanced);
 
-  // If no layout grid is defined, use the default template
   if (layoutGrid.length === 0) {
     return <ObjectFieldTemplate {...props} />;
   }
@@ -213,13 +210,11 @@ function GridLayoutObjectFieldTemplate(
     });
   };
 
-  // Render fields using the layout grid structure
   const renderGridLayout = (items: PropertyElement[], rowClassName: string) => {
     if (!items.length) {
       return null;
     }
 
-    // Create a map for quick lookup
     const itemMap = new Map(items.map((item) => [item.name, item]));
     const renderedFields = new Set<string>();
 
@@ -251,7 +246,6 @@ function GridLayoutObjectFieldTemplate(
 
             renderedFields.add(fieldName);
 
-            // Calculate column width class (using 12-column grid)
             const colSpanClass =
               typeof colSpan === "string" ? colSpan : `col-span-${colSpan}`;
             const colClass = cn(colSpanClass, colClassName);
@@ -500,8 +494,6 @@ function GridLayoutObjectFieldTemplate(
     ? renderGroupedGridLayout(advancedProps, advancedRowClassName)
     : renderStackedLayout(advancedProps);
 
-  // Create modified props with custom property rendering
-  // Render using the original template but with our custom content
   const isRoot = registry?.rootSchema === props.schema;
 
   if (isRoot) {
@@ -563,7 +555,6 @@ export function LayoutGridField(props: FieldProps) {
   // Store the original ObjectFieldTemplate before any modifications
   const originalObjectFieldTemplate = registry.templates.ObjectFieldTemplate;
 
-  // Get the ObjectField component from the registry
   const ObjectField = registry.fields.ObjectField;
 
   // Create a modified registry with our custom template

@@ -10,13 +10,10 @@ import { useTranslation } from "react-i18next";
 export function useDocDomain() {
   const { i18n } = useTranslation();
 
-  // Map of language codes to their specific documentation domains
   const DOC_DOMAINS: Record<string, string> = {
     "zh-CN": "docs.frigate-cn.video",
-    // Add other language-specific domains here as needed
   };
 
-  // Get the appropriate documentation domain for current language
   const docDomain = DOC_DOMAINS[i18n.language] || "docs.frigate.video";
 
   /**
@@ -25,7 +22,6 @@ export function useDocDomain() {
    * @returns {string} Full documentation URL
    */
   const getLocaleDocUrl = (path: string): string => {
-    // Ensure path starts with a slash
     const normalizedPath = path.startsWith("/") ? path : `/${path}`;
     return `https://${docDomain}${normalizedPath}`;
   };

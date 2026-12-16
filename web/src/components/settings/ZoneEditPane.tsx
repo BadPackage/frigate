@@ -111,7 +111,6 @@ export default function ZoneEditPane({
       return [undefined, undefined, undefined, undefined];
     }
 
-    // Check profile zone first, then base
     const profileZone = editingProfile
       ? config.cameras[polygon.camera]?.profiles?.[editingProfile]?.zones?.[
           polygon.name
@@ -1033,7 +1032,6 @@ export function ZoneObjectSelector({
 
   useEffect(() => {
     updateLabelFilter(currentLabels);
-    // we know that these deps are correct
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentLabels]);
 

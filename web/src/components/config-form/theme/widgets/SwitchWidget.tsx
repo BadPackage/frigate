@@ -1,4 +1,3 @@
-// Switch Widget - maps to shadcn/ui Switch
 import type { WidgetProps } from "@rjsf/utils";
 import { Switch } from "@/components/ui/switch";
 

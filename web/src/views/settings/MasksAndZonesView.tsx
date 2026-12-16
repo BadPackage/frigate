@@ -72,7 +72,6 @@ export default function MasksAndZonesView({
   const [activeLine, setActiveLine] = useState<number | undefined>();
   const [snapPoints, setSnapPoints] = useState(false);
 
-  // Profile state
   const currentEditingProfile =
     profileState?.editingProfile[selectedCamera] ?? null;
 
@@ -219,7 +218,6 @@ export default function MasksAndZonesView({
       setActivePolygonIndex(undefined);
       setEditPane(undefined);
     }
-    // we know that these deps are correct
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isLoading]);
 
@@ -244,7 +242,6 @@ export default function MasksAndZonesView({
     [allPolygons, scaledHeight, scaledWidth, t],
   );
 
-  // Helper to dim colors for base polygons in profile mode
   const dimColor = useCallback(
     (color: number[]): number[] => {
       if (!currentEditingProfile) return color;
@@ -270,7 +267,6 @@ export default function MasksAndZonesView({
       const baseZones = (cameraConfig.base_config?.zones ??
         cameraConfig.zones) as typeof cameraConfig.zones;
 
-      // Build base zone names set for source tracking
       const baseZoneNames = new Set(Object.keys(baseZones));
       const profileZoneNames = new Set(Object.keys(profileData?.zones ?? {}));
       const baseMotionMaskNames = new Set(Object.keys(baseMotion.mask || {}));
@@ -308,7 +304,6 @@ export default function MasksAndZonesView({
         }
       }
 
-      // Add profile-only zones
       if (profileData?.zones) {
         for (const [name, zoneData] of Object.entries(profileData.zones)) {
           if (!baseZoneNames.has(name)) {
@@ -350,7 +345,6 @@ export default function MasksAndZonesView({
         zoneIndex++;
       }
 
-      // Merge motion masks
       const mergedMotionMasks = new Map<
         string,
         {
@@ -415,7 +409,6 @@ export default function MasksAndZonesView({
         motionMaskIndex++;
       }
 
-      // Merge global object masks
       const mergedGlobalObjectMasks = new Map<
         string,
         {
@@ -485,7 +478,6 @@ export default function MasksAndZonesView({
 
       objectMaskIndex = globalObjectMasks.length;
 
-      // Build per-object filter mask names for profile tracking
       const baseFilterMaskNames = new Set<string>();
       for (const [, filterConfig] of Object.entries(
         baseObjects.filters || {},
@@ -510,7 +502,6 @@ export default function MasksAndZonesView({
         }
       }
 
-      // Per-object filter masks (base)
       const objectMasks: Polygon[] = Object.entries(baseObjects.filters || {})
         .filter(
           ([, filterConfig]) =>
@@ -530,7 +521,6 @@ export default function MasksAndZonesView({
                 : "base";
               const isBase = source === "base" && !!currentEditingProfile;
 
-              // If override, use profile data
               const finalData =
                 source === "override" && profileData?.objects?.filters
                   ? (profileData.objects.filters[objectName]?.mask?.[maskId] ??
@@ -565,7 +555,6 @@ export default function MasksAndZonesView({
           );
         });
 
-      // Add profile-only per-object filter masks
       if (profileData?.objects?.filters) {
         for (const [objectName, filterConfig] of Object.entries(
           profileData.objects.filters,
@@ -655,7 +644,6 @@ export default function MasksAndZonesView({
     if (editPane === undefined) {
       setEditingPolygons([...allPolygons]);
     }
-    // we know that these deps are correct
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [setEditingPolygons, allPolygons]);
 
@@ -666,7 +654,6 @@ export default function MasksAndZonesView({
     }
   }, [selectedCamera]);
 
-  // Cancel editing when profile selection changes
   useEffect(() => {
     if (editPaneRef.current !== undefined) {
       handleCancel();
@@ -679,7 +666,6 @@ export default function MasksAndZonesView({
     if (!scaledWidth || !scaledHeight || isLoading || !polygonsInitialized) {
       return false;
     }
-    // convert box points string to points array
     const points = coordinates.split(",").map((p) => parseFloat(p));
 
     const [x1, y1, w, h] = points;

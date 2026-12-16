@@ -23,7 +23,6 @@ export interface UiSchemaOptions {
   i18nNamespace?: string;
 }
 
-// Type guard for schema objects
 function isSchemaObject(
   schema: unknown,
 ): schema is RJSFSchema & Record<string, unknown> {
@@ -256,14 +255,12 @@ export function resolveSchemaRefs(
 
   const schemaObj = schema as Record<string, unknown>;
 
-  // Handle $ref
   if (schemaObj.$ref && typeof schemaObj.$ref === "string") {
     const refPath = schemaObj.$ref
       .replace(/^#\/\$defs\//, "")
       .replace(/^#\/definitions\//, "");
     const resolved = (defs as Record<string, unknown>)[refPath];
     if (isSchemaObject(resolved)) {
-      // Merge any additional properties from the original schema
       const { $ref: _ref, ...rest } = schemaObj;
       return resolveSchemaRefs({ ...resolved, ...rest } as RJSFSchema, root);
     }
@@ -297,12 +294,10 @@ export function resolveSchemaRefs(
         }
       }
     }
-    // Include any extra properties from the parent schema
     const { allOf: _allOf, ...rest } = schemaObj;
     return { ...merged, ...rest } as RJSFSchema;
   }
 
-  // Handle anyOf/oneOf
   if (Array.isArray(schemaObj.anyOf)) {
     return {
       ...schemaObj,
@@ -320,7 +315,6 @@ export function resolveSchemaRefs(
     } as RJSFSchema;
   }
 
-  // Handle properties
   if (isSchemaObject(schemaObj.properties)) {
     const resolvedProps: Record<string, RJSFSchema> = {};
     for (const [key, prop] of Object.entries(
@@ -333,7 +327,6 @@ export function resolveSchemaRefs(
     return { ...schemaObj, properties: resolvedProps } as RJSFSchema;
   }
 
-  // Handle items (for arrays)
   if (schemaObj.items) {
     if (Array.isArray(schemaObj.items)) {
       return {
@@ -350,7 +343,6 @@ export function resolveSchemaRefs(
     }
   }
 
-  // Handle additionalProperties (for dicts)
   if (
     schemaObj.additionalProperties &&
     isSchemaObject(schemaObj.additionalProperties)
@@ -390,14 +382,12 @@ function getWidgetForField(
   fieldSchema: RJSFSchema,
   customMappings?: Record<string, string>,
 ): string | undefined {
-  // Check custom mappings first
   if (customMappings?.[fieldName]) {
     return customMappings[fieldName];
   }
 
   const schemaObj = fieldSchema as Record<string, unknown>;
 
-  // Password fields
   if (
     fieldName.toLowerCase().includes("password") ||
     fieldName.toLowerCase().includes("secret")
@@ -405,7 +395,6 @@ function getWidgetForField(
     return "password";
   }
 
-  // Color fields
   if (
     fieldName.toLowerCase().includes("color") &&
     schemaHasType(schemaObj, "object")
@@ -413,17 +402,14 @@ function getWidgetForField(
     return "color";
   }
 
-  // Enum fields get select widget
   if (schemaObj.enum) {
     return "select";
   }
 
-  // Boolean fields get switch widget
   if (schemaHasType(schemaObj, "boolean")) {
     return "switch";
   }
 
-  // Number with range gets slider
   if (
     (schemaHasType(schemaObj, "number") ||
       schemaHasType(schemaObj, "integer")) &&
@@ -433,7 +419,6 @@ function getWidgetForField(
     return "range";
   }
 
-  // Array of strings gets tags widget
   if (
     schemaHasType(schemaObj, "array") &&
     isSchemaObject(schemaObj.items) &&
@@ -513,7 +498,6 @@ function generateUiSchema(
     // Track full path to support wildcard-based rules
     const fieldPath = [...currentPath, fieldName];
 
-    // Hidden fields
     if (
       hiddenFieldPatterns.some((pattern) =>
         matchesPathPattern(fieldPath, pattern),
@@ -524,7 +508,6 @@ function generateUiSchema(
       continue;
     }
 
-    // Widget selection
     const widget = getWidgetForField(
       fieldName,
       fieldSchema as RJSFSchema,
@@ -534,12 +517,10 @@ function generateUiSchema(
       fieldUiSchema["ui:widget"] = widget;
     }
 
-    // Description
     if (!includeDescriptions && fSchema.description) {
       fieldUiSchema["ui:description"] = "";
     }
 
-    // Advanced fields - mark for collapsible
     if (
       advancedFieldPatterns.some((pattern) =>
         matchesPathPattern(fieldPath, pattern),
@@ -551,7 +532,6 @@ function generateUiSchema(
       };
     }
 
-    // Handle nested objects recursively
     if (schemaHasType(fSchema, "object")) {
       if (isSchemaObject(fSchema.properties)) {
         Object.assign(
@@ -650,7 +630,6 @@ export function transformSchema(
   rawSchema: RJSFSchema,
   options: UiSchemaOptions = {},
 ): TransformedSchema {
-  // Resolve all $ref references and clean the result
   const cleanSchema = resolveAndCleanSchema(rawSchema);
   const normalizedSchema = normalizeNullableSchema(cleanSchema);
 
@@ -659,7 +638,6 @@ export function transformSchema(
     stripHiddenFieldsFromSchema(normalizedSchema, options.hiddenFields);
   }
 
-  // Generate uiSchema
   const uiSchema = generateUiSchema(normalizedSchema, options);
 
   return {
@@ -697,14 +675,12 @@ export function extractSchemaSection(
       return null;
     }
 
-    // Resolve $ref if present
     if (propSchema.$ref && typeof propSchema.$ref === "string") {
       const refPath = (propSchema.$ref as string)
         .replace(/^#\/\$defs\//, "")
         .replace(/^#\/definitions\//, "");
       const resolved = defs[refPath] as Record<string, unknown>;
       if (resolved) {
-        // Merge any additional properties from original
         const { $ref: _ref, ...rest } = propSchema;
         propSchema = { ...resolved, ...rest };
       } else {
@@ -721,7 +697,6 @@ export function extractSchemaSection(
     $defs: defs,
   } as RJSFSchema;
 
-  // Resolve all nested refs and clean the result
   return resolveAndCleanSchema(sectionWithDefs);
 }
 

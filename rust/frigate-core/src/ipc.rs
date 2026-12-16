@@ -16,8 +16,6 @@ use crate::config::CoreConfig;
 use crate::db::embeddings::TriggerRow;
 use crate::dispatcher::CoreDispatcher;
 
-/// Python's `Dispatcher._receive` for the `[topic, payload]` requests the
-/// Rust services send.
 fn handle_topic(
     topic: &str,
     data: &Value,
@@ -167,8 +165,7 @@ fn update_event_description(data: &Value, disp: &CoreDispatcher, bk: &Bookkeepin
     );
 }
 
-/// The XSUB/XPUB detection bus every service publishes to and subscribes on
-/// (Python's `ZmqProxy`).
+/// Start the XSUB/XPUB detection bus shared by the services.
 pub fn start_detection_proxy(
     pub_endpoint: &str,
     sub_endpoint: &str,

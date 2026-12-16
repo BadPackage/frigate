@@ -1,6 +1,3 @@
-//! High-level embeddings service: model lifecycle, vector DB upserts,
-//! semantic search, background reindexing, and trigger synchronization.
-
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};

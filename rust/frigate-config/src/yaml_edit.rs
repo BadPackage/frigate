@@ -188,10 +188,6 @@ fn set_at_path(cur: &mut Value, segs: &[String], val: Value) {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Comment-, key-order-, and anchor-preserving surgical YAML patcher
-// ---------------------------------------------------------------------------
-
 struct ParsedKeyLine {
     indent: usize,
     key: String,
@@ -254,7 +250,6 @@ fn split_inline_comment(tail: &str) -> (&str, &str) {
     (tail.trim(), "")
 }
 
-/// Parse a YAML block mapping key line if it is one.
 fn parse_key_line(line: &str) -> Option<ParsedKeyLine> {
     if is_trivia_line(line) {
         return None;
@@ -507,7 +502,6 @@ fn format_yaml_scalar(val: &Value) -> Option<String> {
     }
 }
 
-/// Render a `key: val` entry at `indent` spaces (optionally keeping `inline_comment`).
 fn render_entry_lines(key: &str, val: &Value, indent: usize, inline_comment: &str) -> Vec<String> {
     let pad = " ".repeat(indent);
     let fk = format_yaml_key(key);
@@ -529,7 +523,6 @@ fn render_entry_lines(key: &str, val: &Value, indent: usize, inline_comment: &st
     out
 }
 
-/// Build nested `segs[0]:\n  segs[1]: ...` lines at `indent`.
 fn render_nested_lines(segs: &[String], val: &Value, indent: usize) -> Vec<String> {
     if segs.len() == 1 {
         return render_entry_lines(&segs[0], val, indent, "");
@@ -552,7 +545,6 @@ fn is_block_mapping_header(
     parsed: &ParsedKeyLine,
 ) -> bool {
     if parsed.value_part.is_empty() {
-        // Check that children (if any) are mapping entries, not a sequence
         for line in &lines[line_idx + 1..entry_end] {
             if is_trivia_line(line) {
                 continue;
@@ -683,7 +675,6 @@ fn patch_set_path(
         }
         Some((entry_start, entry_end, parsed)) => {
             if segs.len() == 1 {
-                // Leaf target matched
                 if let Value::Object(incoming) = val
                     && !incoming.is_empty()
                     && (is_block_mapping_header(lines, entry_start, entry_end, &parsed)
@@ -735,7 +726,6 @@ fn patch_set_path(
                 }
                 Ok(())
             } else {
-                // Intermediate segment matched
                 let next_is_index = segs[1].parse::<usize>().is_ok();
                 if next_is_index {
                     return patch_single_entry_subtree(
@@ -832,7 +822,6 @@ pub fn patch_yaml_text(
         out.push('\n');
     }
 
-    // Verify patched YAML is syntactically valid before returning
     let _: Value = serde_saphyr::from_str(&out)
         .map_err(|e| format!("Patched YAML failed syntax check: {e}"))?;
     Ok(out)
@@ -1014,17 +1003,14 @@ version: 0.19-0
 
         let patched = patch_yaml_text(original, &[], &updates).unwrap();
 
-        // Comments preserved
         assert!(patched.contains("# Main Frigate configuration"));
         assert!(patched.contains("# disabled for now"));
         assert!(patched.contains("# Shared defaults anchor"));
         assert!(patched.contains("fps: 10 # tune carefully"));
 
-        // Anchors and aliases preserved verbatim
         assert!(patched.contains("x-defaults: &cam_defaults"));
         assert!(patched.contains("<<: *cam_defaults"));
 
-        // Original key order preserved (mqtt before cameras, zebra before alpha, version at end)
         let mqtt_pos = patched.find("mqtt:").unwrap();
         let cams_pos = patched.find("cameras:").unwrap();
         let zebra_pos = patched.find("zebra:").unwrap();
@@ -1034,7 +1020,6 @@ version: 0.19-0
         assert!(zebra_pos < alpha_pos);
         assert!(alpha_pos < ver_pos);
 
-        // Resulting YAML parses cleanly with updated values
         let cfg = FrigateConfig::parse_yaml(&patched).unwrap();
         assert_eq!(cfg.cameras["zebra"].detect.fps, 10);
         assert!(cfg.cameras["alpha"].record.enabled);

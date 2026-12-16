@@ -7,7 +7,6 @@ function getZoneNames(context: FormContext): string[] {
   if (context?.fullCameraConfig) {
     const zones = context.fullCameraConfig.zones;
     if (typeof zones === "object" && zones !== null) {
-      // zones is a dict/object, get the keys
       return Object.keys(zones).sort();
     }
   }

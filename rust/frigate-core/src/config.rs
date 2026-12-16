@@ -1,6 +1,3 @@
-//! Control-plane configuration pushed from Python (until Step 1.5 moves config
-//! parsing into `frigate-config`).
-
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 

@@ -31,12 +31,10 @@ export function StatusBarMessagesProvider({
 
       setMessagesState((prevMessages) => {
         const existingMessages = prevMessages[key] || [];
-        // Check if a message with the same ID already exists
         const messageIndex = existingMessages.findIndex((msg) => msg.id === id);
 
         const newMessage = { id, text: message, severity, link };
 
-        // If the message exists, replace it, otherwise add the new message
         let updatedMessages;
         if (messageIndex > -1) {
           updatedMessages = [

@@ -45,14 +45,12 @@ const getDateAdjustedForTimezone = (
   timezone?: string,
 ): Date => {
   if (typeof dateInput === "string") {
-    // Split the date string to get year, month, and day parts
     const parts = dateInput.split("-").map((part) => parseInt(part, 10));
     // Create a new Date object using the local timezone
     // Note: Month is 0-indexed, so subtract 1 from the month part
     const date = new TZDate(parts[0], parts[1] - 1, parts[2], timezone);
     return date;
   } else {
-    // If dateInput is already a Date object, return it directly
     return new TZDate(dateInput, timezone);
   }
 };
@@ -67,7 +65,6 @@ interface Preset {
   label: string;
 }
 
-// Define presets
 const PRESETS: Preset[] = [
   { name: "today", label: t("time.today", { ns: "common" }) },
   { name: "yesterday", label: t("time.yesterday", { ns: "common" }) },
@@ -143,7 +140,6 @@ export function DateRangePicker({
 
     window.addEventListener("resize", handleResize);
 
-    // Clean up event listener on unmount
     return () => {
       window.removeEventListener("resize", handleResize);
     };
@@ -329,7 +325,6 @@ export function DateRangePicker({
     </Button>
   );
 
-  // Helper function to check if two date ranges are equal
   const areRangesEqual = (a?: DateRange, b?: DateRange): boolean => {
     if (!a || !b) return a === b; // If either is undefined, return true if both are undefined
     return (

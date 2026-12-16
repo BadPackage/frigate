@@ -89,7 +89,6 @@ export default function DetailStream({
         (r) => r.data?.detections?.length > 0,
       );
       if (items.length > 0) {
-        // Pick the nearest review to current effective time
         let nearest = items[0];
         let minDiff = Math.abs(effectiveTime - nearest.start_time);
         for (const r of items) {
@@ -201,7 +200,6 @@ export default function DetailStream({
     }
   }, [activeReviewId, setProgrammaticScroll, userInteracting, isPlaying]);
 
-  // Auto-scroll to current time during playback
   useEffect(() => {
     if (!scrollRef.current || userInteracting || !isPlaying) return;
     // Prefer the review whose range contains the effectiveTime. If none
@@ -436,7 +434,6 @@ function ReviewGroup({
     })),
   ];
 
-  // limit to 5 icons
   const seen = new Set<string>();
   const iconLabels: Array<{ label: string; type: EventType }> = [];
   for (const item of rawIconLabels) {
@@ -656,7 +653,6 @@ function EventList({
     onSeek(ts, play);
   };
 
-  // Clear selection when effectiveTime has passed this event's end_time
   useEffect(() => {
     if (isSelected && effectiveTime && event.end_time) {
       if (effectiveTime >= event.end_time) {
@@ -1043,7 +1039,6 @@ function ObjectTimeline({
     );
   }
 
-  // Check if current time is within the event's start/stop range
   const isWithinEventRange =
     effectiveTime !== undefined &&
     startTime !== undefined &&
@@ -1057,7 +1052,6 @@ function ObjectTimeline({
 
     const currentTime = effectiveTime ?? 0;
 
-    // Find which events have been passed
     let lastPassedIndex = -1;
     for (let i = 0; i < timeline.length; i++) {
       if (currentTime >= (timeline[i].timestamp ?? 0)) {
@@ -1067,10 +1061,8 @@ function ObjectTimeline({
       }
     }
 
-    // No events passed yet
     if (lastPassedIndex < 0) return 0;
 
-    // All events passed
     if (lastPassedIndex >= timeline.length - 1) return 100;
 
     // Calculate percentage based on item position, not time

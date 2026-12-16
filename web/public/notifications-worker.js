@@ -1,5 +1,3 @@
-// Notifications Worker
-
 self.addEventListener("push", function (event) {
   // @ts-expect-error we know this exists
   if (event.data) {

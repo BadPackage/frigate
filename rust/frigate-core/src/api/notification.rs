@@ -1,5 +1,3 @@
-//! WebPush notification endpoints (`frigate/api/notification.py`, 2 routes).
-
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -154,7 +152,6 @@ async fn register_notifications(
         return json_error(StatusCode::NOT_FOUND, "Could not find user.");
     };
 
-    // Sync live in-memory WebPush user tokens immediately
     let parsed_subs: Vec<PushSubscription> = tokens
         .iter()
         .filter_map(|v| {

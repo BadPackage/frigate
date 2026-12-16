@@ -214,7 +214,6 @@ function buildPrivileged(
 export function generateDockerCompose(input: GeneratorInput): string {
   const { device } = input;
 
-  // Collect hardware-level devices, volumes, and env
   const hwDevices: DeviceMapping[] = [];
   const hwVolumes: VolumeMapping[] = [];
   const hwEnv: Record<string, string> = {};

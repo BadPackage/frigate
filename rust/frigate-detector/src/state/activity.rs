@@ -1,6 +1,3 @@
-//! Per-camera and per-zone object count tracking (port of `CameraActivityManager`
-//! from `frigate/camera/activity_manager.py`).
-
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde_json::Value;

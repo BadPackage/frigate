@@ -40,7 +40,6 @@ export default function CreateFaceWizardDialog({
 }: CreateFaceWizardDialogProps) {
   const { t } = useTranslation("views/faceLibrary");
   const { getLocaleDocUrl } = useDocDomain();
-  // wizard
 
   const [step, setStep] = useState(0);
   const [name, setName] = useState("");
@@ -50,8 +49,6 @@ export default function CreateFaceWizardDialog({
     setName("");
     setOpen(false);
   }, [setOpen]);
-
-  // data handling
 
   const onUploadImage = useCallback(
     (file: File) => {
@@ -83,8 +80,6 @@ export default function CreateFaceWizardDialog({
     },
     [name, t],
   );
-
-  // layout
 
   const Overlay = isDesktop ? Dialog : MobilePage;
   const Content = isDesktop ? DialogContent : MobilePageContent;

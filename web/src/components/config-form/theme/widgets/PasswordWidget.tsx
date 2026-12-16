@@ -1,4 +1,3 @@
-// Password Widget - Input with password type
 import type { WidgetProps } from "@rjsf/utils";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";

@@ -59,7 +59,6 @@ export function createErrorTransformer(i18n: I18n): ErrorTransformer {
 
       let message: string | undefined;
 
-      // Try field-specific validation message first
       if (fieldPath) {
         const fieldKey = `${fieldPath}.validation.${errorType}`;
         if (i18n.exists(fieldKey)) {
@@ -67,7 +66,6 @@ export function createErrorTransformer(i18n: I18n): ErrorTransformer {
         }
       }
 
-      // Fall back to generic validation message
       if (!message) {
         const genericKey = errorType;
         if (i18n.exists(genericKey, { ns: "config/validation" })) {

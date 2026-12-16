@@ -1,14 +1,5 @@
-//! A camera's audio: decoded once to 16 kHz mono 16-bit PCM, as ffmpeg's
-//! `-f s16le -ar 16000 -ac 1` produced it, classified for Frigate's audio
-//! detection and handed to live transcription (see [`crate::transcribe`]).
-//!
-//! Detection takes the place of Frigate's Python audio process and reports
-//! the same messages to the main process: the levels and the status on the
-//! camera's MQTT topics, detections to recording and review, and activity
-//! that starts and ends audio events.
-//!
-//! The stream is only read while audio detection is on, which live
-//! transcription needs as well.
+//! Audio detection and live transcription share one 16 kHz mono PCM decode.
+//! Disabling detection also stops the audio input for transcription.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -35,8 +26,7 @@ const UPDATE_AUDIO_ACTIVITY: &str = "update_audio_activity";
 const EXPIRE_AUDIO_ACTIVITY: &str = "expire_audio_activity";
 const DETECTION_TOPIC: &str = "detection/audio";
 
-/// Five chunks without audio and the camera's audio is offline, as the
-/// Python detector's read timeout had it.
+/// Five missed audio chunks mark a camera offline.
 const OFFLINE_AFTER: Duration = Duration::from_millis(5 * 975);
 
 pub struct AudioDetector {
@@ -57,7 +47,6 @@ impl AudioDetector {
             classify::parse_labels("")
         });
         let ipc = Arc::new(Ipc::start(ipc));
-        // one ONNX Runtime environment for the classifier and transcription
         let runtime = Arc::new(Runtime::new(model.onnxruntime.clone()));
         let publisher = ipc.clone();
         let transcription = Transcription::new(
@@ -106,7 +95,6 @@ impl AudioOutput {
         while !*stop.borrow() {
             let settings = lock(&self.settings).clone().filter(|s| s.enabled);
 
-            // transcription follows audio detection, as it did in Python
             feeder.set(
                 settings.is_some() && self.transcribe.load(Ordering::Relaxed),
                 settings.as_ref().map_or(0.0, |s| s.min_volume),
