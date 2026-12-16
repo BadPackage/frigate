@@ -89,6 +89,18 @@ pub async fn check<B>(
     stream_proxy: bool,
     trusted: &[String],
 ) -> Outcome {
+    check_against(upstream, &upstream.api, ctx, request, stream_proxy, trusted).await
+}
+
+/// Like [`check`], targeting an explicit auth backend authority (Python or `frigate-core`).
+pub async fn check_against<B>(
+    upstream: &Upstream,
+    authority: &str,
+    ctx: &Ctx,
+    request: &Request<B>,
+    stream_proxy: bool,
+    trusted: &[String],
+) -> Outcome {
     let incoming = request.headers();
     let mut headers = HeaderMap::new();
     let mut set = |name: &'static str, value: &str| {
@@ -131,7 +143,10 @@ pub async fn check<B>(
         }
     }
 
-    let response = match upstream.api_request(Method::GET, "/auth", headers).await {
+    let response = match upstream
+        .api_request_to(authority, Method::GET, "/auth", headers)
+        .await
+    {
         Ok(r) => r,
         Err(e) => {
             crate::warning!("The auth request failed: {e}");

@@ -37,6 +37,7 @@ const SERVER_SET: [&str; 8] = [
     "x-ingress-path",
 ];
 
+#[derive(Clone)]
 pub struct Upstream {
     client: Client<HttpConnector, Body>,
     pub api: String,
@@ -72,13 +73,52 @@ impl Upstream {
         path_and_query: &str,
         headers: HeaderMap,
     ) -> Result<Response<Incoming>, Error> {
-        let uri: Uri = format!("http://{}{path_and_query}", self.api).parse()?;
+        self.api_request_to(&self.api, method, path_and_query, headers)
+            .await
+    }
+
+    pub async fn api_request_to(
+        &self,
+        authority: &str,
+        method: Method,
+        path_and_query: &str,
+        headers: HeaderMap,
+    ) -> Result<Response<Incoming>, Error> {
+        let uri: Uri = format!("http://{authority}{path_and_query}").parse()?;
         let mut request = Request::builder()
             .method(method)
             .uri(uri)
             .body(body::empty())?;
         *request.headers_mut() = headers;
         self.send(request).await
+    }
+
+    /// Forward a bodyless (GET/HEAD) request with full header/identity
+    /// sanitization, used by shadow mode to mirror requests to `frigate-core`.
+    pub async fn fetch_empty(
+        &self,
+        authority: &str,
+        path_and_query: &str,
+        method: Method,
+        incoming_headers: &HeaderMap,
+        ctx: &Ctx,
+        identity: Option<&Identity>,
+    ) -> Result<Response<Incoming>, Error> {
+        let uri: Uri = format!("http://{authority}{path_and_query}").parse()?;
+        let mut headers = forward_headers(incoming_headers, ctx);
+        for name in IDENTITY_HEADERS {
+            headers.remove(name);
+        }
+        if let Some(identity) = identity {
+            for (name, value) in &identity.headers {
+                headers.insert(name.clone(), value.clone());
+            }
+        }
+        let mut outgoing = Request::new(body::empty());
+        *outgoing.method_mut() = method;
+        *outgoing.uri_mut() = uri;
+        *outgoing.headers_mut() = headers;
+        self.send(outgoing).await
     }
 
     fn outgoing(

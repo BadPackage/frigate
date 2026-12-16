@@ -10,6 +10,78 @@ fn default_ws_bind() -> String {
     "127.0.0.1:5002".to_string()
 }
 
+fn default_api_bind() -> String {
+    "127.0.0.1:5003".to_string()
+}
+
+fn default_stream_api_url() -> String {
+    "http://127.0.0.1:1984".to_string()
+}
+
+fn default_embeddings_endpoint() -> String {
+    "ipc:///tmp/cache/embeddings".to_string()
+}
+
+fn default_config_dir() -> PathBuf {
+    PathBuf::from("/config")
+}
+
+fn default_base_dir() -> PathBuf {
+    PathBuf::from("/media/frigate")
+}
+
+fn default_export_dir() -> PathBuf {
+    PathBuf::from("/media/frigate/exports")
+}
+
+fn default_trigger_dir() -> PathBuf {
+    PathBuf::from("/media/frigate/clips/triggers")
+}
+
+fn default_face_dir() -> PathBuf {
+    PathBuf::from("/media/frigate/clips/faces")
+}
+
+fn default_model_cache_dir() -> PathBuf {
+    PathBuf::from("/config/model_cache")
+}
+
+fn default_install_dir() -> PathBuf {
+    PathBuf::from("/opt/frigate")
+}
+
+fn default_log_dir() -> PathBuf {
+    PathBuf::from("/dev/shm/logs")
+}
+
+fn default_internal_port() -> u16 {
+    5000
+}
+
+fn default_cookie_name() -> String {
+    "frigate_token".to_string()
+}
+
+fn default_session_length() -> i64 {
+    86400
+}
+
+fn default_refresh_time() -> i64 {
+    1800
+}
+
+fn default_hash_iterations() -> u32 {
+    600_000
+}
+
+fn default_proxy_role() -> String {
+    "viewer".to_string()
+}
+
+fn default_snapshot_quality() -> u8 {
+    70
+}
+
 fn default_core_comms() -> String {
     "ipc:///tmp/cache/core_comms".to_string()
 }
@@ -197,6 +269,26 @@ impl Default for MqttConfig {
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct AuthConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub reset_admin_password: bool,
+    #[serde(default)]
+    pub admin_first_time_login: bool,
+    #[serde(default = "default_cookie_name")]
+    pub cookie_name: String,
+    #[serde(default)]
+    pub cookie_secure: bool,
+    #[serde(default = "default_session_length")]
+    pub session_length: i64,
+    #[serde(default = "default_refresh_time")]
+    pub refresh_time: i64,
+    #[serde(default)]
+    pub failed_login_rate_limit: Option<String>,
+    #[serde(default)]
+    pub trusted_proxies: Vec<String>,
+    #[serde(default = "default_hash_iterations")]
+    pub hash_iterations: u32,
     /// Mapping of role name -> list of allowed cameras (empty list means unrestricted).
     #[serde(default)]
     pub roles: HashMap<String, Vec<String>>,
@@ -210,10 +302,71 @@ impl Default for AuthConfig {
         roles.insert("admin".to_string(), Vec::new());
         roles.insert("viewer".to_string(), Vec::new());
         Self {
+            enabled: false,
+            reset_admin_password: false,
+            admin_first_time_login: false,
+            cookie_name: default_cookie_name(),
+            cookie_secure: false,
+            session_length: default_session_length(),
+            refresh_time: default_refresh_time(),
+            failed_login_rate_limit: None,
+            trusted_proxies: Vec::new(),
+            hash_iterations: default_hash_iterations(),
             roles,
             proxy_separator: default_separator(),
         }
     }
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct ProxyConfig {
+    #[serde(default)]
+    pub auth_secret: Option<String>,
+    #[serde(default = "default_proxy_role")]
+    pub default_role: String,
+    #[serde(default = "default_separator")]
+    pub separator: String,
+    #[serde(default)]
+    pub header_map_user: Option<String>,
+    #[serde(default)]
+    pub header_map_role: Option<String>,
+    #[serde(default)]
+    pub header_map_role_map: HashMap<String, Vec<String>>,
+}
+
+impl Default for ProxyConfig {
+    fn default() -> Self {
+        Self {
+            auth_secret: None,
+            default_role: default_proxy_role(),
+            separator: default_separator(),
+            header_map_user: None,
+            header_map_role: None,
+            header_map_role_map: HashMap::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+pub struct CameraInputCoreConfig {
+    #[serde(default)]
+    pub path: String,
+    #[serde(default)]
+    pub roles: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+pub struct CustomClassificationCoreConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub classification_type: String,
+    #[serde(default)]
+    pub objects: Vec<String>,
+    #[serde(default)]
+    pub threshold: f64,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -603,6 +756,24 @@ pub struct CameraCoreConfig {
     pub model_type: Option<String>,
     #[serde(default)]
     pub detector_type: Option<String>,
+    #[serde(default)]
+    pub live_streams: BTreeMap<String, String>,
+    #[serde(default)]
+    pub ffmpeg_inputs: Vec<CameraInputCoreConfig>,
+    #[serde(default)]
+    pub snapshots_bounding_box: bool,
+    #[serde(default)]
+    pub snapshots_crop: bool,
+    #[serde(default)]
+    pub snapshots_timestamp: bool,
+    #[serde(default = "default_snapshot_quality")]
+    pub snapshots_quality: u8,
+    #[serde(default)]
+    pub snapshots_height: Option<u32>,
+    #[serde(default)]
+    pub review_genai_enabled: bool,
+    #[serde(default)]
+    pub object_genai_enabled: bool,
 }
 
 impl Default for CameraCoreConfig {
@@ -640,6 +811,15 @@ impl Default for CameraCoreConfig {
             model_hash: None,
             model_type: None,
             detector_type: None,
+            live_streams: BTreeMap::new(),
+            ffmpeg_inputs: Vec::new(),
+            snapshots_bounding_box: true,
+            snapshots_crop: false,
+            snapshots_timestamp: false,
+            snapshots_quality: default_snapshot_quality(),
+            snapshots_height: None,
+            review_genai_enabled: false,
+            object_genai_enabled: false,
         }
     }
 }
@@ -648,10 +828,20 @@ impl Default for CameraCoreConfig {
 pub struct CoreConfig {
     #[serde(default = "default_ws_bind")]
     pub ws_bind: String,
+    #[serde(default = "default_api_bind")]
+    pub api_bind: String,
+    #[serde(default)]
+    pub python_api_url: Option<String>,
+    #[serde(default = "default_stream_api_url")]
+    pub stream_api_url: String,
+    #[serde(default = "default_embeddings_endpoint")]
+    pub embeddings_endpoint: String,
     #[serde(default)]
     pub mqtt: MqttConfig,
     #[serde(default)]
     pub auth: AuthConfig,
+    #[serde(default)]
+    pub proxy: ProxyConfig,
     #[serde(default)]
     pub notifications: NotificationsConfig,
     #[serde(default)]
@@ -662,6 +852,10 @@ pub struct CoreConfig {
     pub runtime_state_path: PathBuf,
     #[serde(default)]
     pub ipc: CoreIpcConfig,
+    #[serde(default = "default_config_dir")]
+    pub config_dir: PathBuf,
+    #[serde(default = "default_base_dir")]
+    pub base_dir: PathBuf,
     #[serde(default = "default_db_path")]
     pub database_path: PathBuf,
     #[serde(default = "default_clips_dir")]
@@ -670,12 +864,28 @@ pub struct CoreConfig {
     pub thumb_dir: PathBuf,
     #[serde(default = "default_record_dir")]
     pub record_dir: PathBuf,
+    #[serde(default = "default_export_dir")]
+    pub export_dir: PathBuf,
+    #[serde(default = "default_trigger_dir")]
+    pub trigger_dir: PathBuf,
+    #[serde(default = "default_face_dir")]
+    pub face_dir: PathBuf,
+    #[serde(default = "default_model_cache_dir")]
+    pub model_cache_dir: PathBuf,
+    #[serde(default = "default_install_dir")]
+    pub install_dir: PathBuf,
+    #[serde(default = "default_log_dir")]
+    pub log_dir: PathBuf,
     #[serde(default = "default_cache_dir")]
     pub cache_dir: PathBuf,
     #[serde(default)]
     pub safe_mode: bool,
     #[serde(default = "default_version")]
     pub version: String,
+    #[serde(default = "default_internal_port")]
+    pub internal_port: u16,
+    #[serde(default)]
+    pub ui_timezone: Option<String>,
     #[serde(default)]
     pub record_retention: RecordRetentionConfig,
     #[serde(default)]
@@ -685,9 +895,13 @@ pub struct CoreConfig {
     #[serde(default)]
     pub custom_attribute_models: Vec<String>,
     #[serde(default)]
+    pub custom_classifications: BTreeMap<String, CustomClassificationCoreConfig>,
+    #[serde(default)]
     pub detectors: Vec<DetectorInfoConfig>,
     #[serde(default)]
     pub telemetry: TelemetryConfig,
+    #[serde(default)]
+    pub birdseye_enabled: bool,
     #[serde(default)]
     pub birdseye_restream: bool,
     #[serde(default)]
@@ -698,37 +912,72 @@ pub struct CoreConfig {
     pub lpr_enabled: bool,
     #[serde(default)]
     pub lpr_dedicated: bool,
+    #[serde(default)]
+    pub audio_transcription_enabled: bool,
+    #[serde(default)]
+    pub audio_labelmap: BTreeMap<i32, String>,
+    #[serde(default)]
+    pub restream_streams: BTreeMap<String, serde_json::Value>,
+    #[serde(default)]
+    pub full_config_json: Option<serde_json::Value>,
+    #[serde(default)]
+    pub config_schema_json: Option<serde_json::Value>,
+    #[serde(default)]
+    pub profiles_info_json: Option<serde_json::Value>,
 }
 
 impl Default for CoreConfig {
     fn default() -> Self {
         Self {
             ws_bind: default_ws_bind(),
+            api_bind: default_api_bind(),
+            python_api_url: None,
+            stream_api_url: default_stream_api_url(),
+            embeddings_endpoint: default_embeddings_endpoint(),
             mqtt: MqttConfig::default(),
             auth: AuthConfig::default(),
+            proxy: ProxyConfig::default(),
             notifications: NotificationsConfig::default(),
             cameras: BTreeMap::new(),
             active_profile: None,
             runtime_state_path: default_runtime_state_path(),
             ipc: CoreIpcConfig::default(),
+            config_dir: default_config_dir(),
+            base_dir: default_base_dir(),
             database_path: default_db_path(),
             clips_dir: default_clips_dir(),
             thumb_dir: default_thumb_dir(),
             record_dir: default_record_dir(),
+            export_dir: default_export_dir(),
+            trigger_dir: default_trigger_dir(),
+            face_dir: default_face_dir(),
+            model_cache_dir: default_model_cache_dir(),
+            install_dir: default_install_dir(),
+            log_dir: default_log_dir(),
             cache_dir: default_cache_dir(),
             safe_mode: false,
             version: default_version(),
+            internal_port: default_internal_port(),
+            ui_timezone: None,
             record_retention: RecordRetentionConfig::default(),
             snapshots_retain: SnapshotsRetainConfig::default(),
             all_attributes: Vec::new(),
             custom_attribute_models: Vec::new(),
+            custom_classifications: BTreeMap::new(),
             detectors: Vec::new(),
             telemetry: TelemetryConfig::default(),
+            birdseye_enabled: false,
             birdseye_restream: false,
             semantic_search_enabled: false,
             face_recognition_enabled: false,
             lpr_enabled: false,
             lpr_dedicated: false,
+            audio_transcription_enabled: false,
+            audio_labelmap: BTreeMap::new(),
+            restream_streams: BTreeMap::new(),
+            full_config_json: None,
+            config_schema_json: None,
+            profiles_info_json: None,
         }
     }
 }
