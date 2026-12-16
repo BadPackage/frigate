@@ -296,20 +296,32 @@ async fn events_review_recordings_vod_cases_notices_and_config_redaction() {
         .insert("front".to_string(), CameraCoreConfig::default());
     cfg.cameras
         .insert("back".to_string(), CameraCoreConfig::default());
-    cfg.full_config_json = Some(json!({
-        "mqtt": { "host": "broker", "password": "secret-mqtt-password" },
-        "proxy": { "auth_secret": "secret-proxy-token" },
-        "environment_vars": { "SECRET": "1" },
-        "cameras": {
-            "front": {
-                "ffmpeg": { "inputs": [{ "path": "rtsp://user:pass@cam/stream", "roles": ["detect"] }] },
-                "onvif": { "password": "onvif-secret" }
-            }
-        },
-        "restream": { "streams": { "front": ["rtsp://u:p@cam/1"] }, "webrtc": {} }
-    }));
 
     let (base, state, tmp) = spawn_test_api(cfg).await;
+    *state.full_config.write().unwrap() = frigate_config::FrigateConfig::parse_yaml(
+        r#"
+mqtt:
+  host: broker
+  password: secret-mqtt-password
+proxy:
+  auth_secret: secret-proxy-token
+environment_vars:
+  SECRET: "1"
+restream:
+  streams:
+    front: ["rtsp://u:p@cam/1"]
+cameras:
+  front:
+    ffmpeg:
+      inputs:
+        - path: rtsp://user:pass@cam/stream
+          roles: [detect]
+    onvif:
+      host: 10.0.0.2
+      password: onvif-secret
+"#,
+    )
+    .unwrap();
     let db = state.bookkeeping.db().unwrap();
 
     // Create a fake recording file on disk for VOD test
@@ -522,4 +534,97 @@ async fn login_rate_limiter_enforces_429() {
     })
     .await
     .unwrap();
+}
+
+#[tokio::test]
+async fn regression_dot_model_delete_skip_save_and_push_token_reload() {
+    let mut cfg = CoreConfig::default();
+    cfg.auth.roles = HashMap::from([("admin".to_string(), Vec::new())]);
+    let (base, state, tmp) = spawn_test_api(cfg).await;
+
+    // Seed config.yml on disk and swap into state
+    let config_yml = tmp.path().join("config.yml");
+    std::fs::write(
+        &config_yml,
+        "mqtt:\n  enabled: false\nrecord:\n  continuous:\n    days: 7\ncameras:\n  front:\n    detect:\n      fps: 5\n",
+    )
+    .unwrap();
+    let parsed = frigate_config::FrigateConfig::parse_file(&config_yml).unwrap();
+    state.swap_frigate_config(parsed);
+
+    // Global record_retention is populated (#5)
+    assert_eq!(state.cfg().record_retention.continuous_days, 7.0);
+
+    // Seed clips and model_cache sentinel files (#7)
+    let clip_sentinel = tmp.path().join("clips/keep.txt");
+    let cache_sentinel = tmp.path().join("model_cache/keep.txt");
+    std::fs::create_dir_all(clip_sentinel.parent().unwrap()).unwrap();
+    std::fs::create_dir_all(cache_sentinel.parent().unwrap()).unwrap();
+    std::fs::write(&clip_sentinel, b"ok").unwrap();
+    std::fs::write(&cache_sentinel, b"ok").unwrap();
+
+    // Register a push token in SQLite and verify it reloads across swap_frigate_config (#12)
+    let db = state.bookkeeping.db().unwrap();
+    let token_json = serde_json::to_string(&vec![json!({
+        "endpoint": "https://push.example.com/sub/123",
+        "keys": { "p256dh": "k1", "auth": "a1" }
+    })])
+    .unwrap();
+    db.query(|conn| {
+        conn.execute(
+            "UPDATE user SET notification_tokens = ?1 WHERE username = 'admin'",
+            params![token_json],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    state.on_db_ready();
+    assert_eq!(state.cfg().notifications.users["admin"].tokens.len(), 1);
+
+    // Trigger swap_frigate_config and ensure push tokens are NOT wiped (#12)
+    let reloaded = frigate_config::FrigateConfig::parse_file(&config_yml).unwrap();
+    state.swap_frigate_config(reloaded);
+    assert_eq!(state.cfg().notifications.users["admin"].tokens.len(), 1);
+
+    let base_clone = base.clone();
+    tokio::task::spawn_blocking(move || {
+        let agent = http_agent();
+
+        // #7: DELETE /classification/%2e MUST return 400 and not touch clips/model_cache
+        let r = agent
+            .delete(&format!("{base_clone}/classification/%2e"))
+            .header("remote-user", "admin")
+            .header("remote-role", "admin")
+            .call()
+            .unwrap();
+        assert_eq!(r.status().as_u16(), 400);
+
+        // #14: PUT /config/set with skip_save: true updates in-memory config without touching disk
+        let r = agent
+            .put(&format!("{base_clone}/config/set"))
+            .header("remote-user", "admin")
+            .header("remote-role", "admin")
+            .content_type("application/json")
+            .send(r#"{"skip_save":true,"config_data":{"cameras":{"front":{"detect":{"fps":12}}}}}"#)
+            .unwrap();
+        assert_eq!(r.status().as_u16(), 200);
+    })
+    .await
+    .unwrap();
+
+    assert!(clip_sentinel.exists(), "clips_dir must not be deleted");
+    assert!(
+        cache_sentinel.exists(),
+        "model_cache_dir must not be deleted"
+    );
+    assert_eq!(
+        state.full_config.read().unwrap().cameras["front"]
+            .detect
+            .fps,
+        12
+    );
+    assert_eq!(state.cfg().cameras["front"].detect.fps, 12);
+    // Disk config.yml remained untouched at fps: 5
+    let disk_raw = std::fs::read_to_string(&config_yml).unwrap();
+    assert!(disk_raw.contains("fps: 5"));
 }

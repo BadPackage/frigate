@@ -13,12 +13,12 @@ use frigate_config::{FrigateConfig, ProfileManager};
 use serde_json::{Value, json};
 
 use crate::bookkeeping::BookkeepingManager;
-use crate::config::CoreConfig;
+use crate::config::{CoreConfig, PushSubscription, PushSubscriptionKeys, UserPushInfo};
 use crate::db::CoreDb;
 use crate::dispatcher::CoreDispatcher;
 use crate::genai::GenAiManager;
 use crate::onvif::OnvifController;
-use crate::supervision::core_config_from_frigate;
+use crate::supervision::{SupervisionManager, core_config_from_frigate};
 
 use super::auth::AuthState;
 use super::export::ExportJobManager;
@@ -131,6 +131,7 @@ pub struct ApiState {
     pub media_sync_jobs: Arc<Mutex<HashMap<String, MediaSyncJob>>>,
     pub current_media_sync_id: Arc<Mutex<Option<String>>>,
     pub debug_replay: Arc<Mutex<Option<DebugReplaySession>>>,
+    pub supervision: Arc<RwLock<Option<Arc<SupervisionManager>>>>,
     pub enforce_default_admin: bool,
 }
 
@@ -177,7 +178,186 @@ impl ApiState {
             media_sync_jobs: Arc::new(Mutex::new(HashMap::new())),
             current_media_sync_id: Arc::new(Mutex::new(None)),
             debug_replay: Arc::new(Mutex::new(None)),
+            supervision: Arc::new(RwLock::new(None)),
             enforce_default_admin: true,
+        }
+    }
+
+    /// Attach the running `SupervisionManager` so live toggles and in-memory
+    /// config updates propagate to `frigate-stream` and `frigate-detector`.
+    pub fn set_supervision(&self, sup: Arc<SupervisionManager>) {
+        if let Ok(mut guard) = self.supervision.write() {
+            *guard = Some(sup);
+        }
+    }
+
+    /// Reload all WebPush user notification tokens from SQLite into `CoreConfig`.
+    pub fn reload_notification_users(&self) {
+        let Some(db) = self.bookkeeping.db() else {
+            return;
+        };
+        let loaded = db
+            .query(|conn| {
+                let mut stmt =
+                    conn.prepare(r#"SELECT username, role, notification_tokens FROM "user""#)?;
+                let rows = stmt.query_map([], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, Option<String>>(2)?,
+                    ))
+                })?;
+                let mut map: HashMap<String, UserPushInfo> = HashMap::new();
+                for row in rows.flatten() {
+                    let (username, role, raw_tokens) = row;
+                    let tokens_val: Vec<Value> = raw_tokens
+                        .as_deref()
+                        .and_then(|s| serde_json::from_str(s).ok())
+                        .unwrap_or_default();
+                    let parsed_subs: Vec<PushSubscription> = tokens_val
+                        .iter()
+                        .filter_map(|v| {
+                            let ep = v.get("endpoint")?.as_str()?.to_string();
+                            let keys = v.get("keys")?;
+                            let p256dh = keys.get("p256dh")?.as_str()?.to_string();
+                            let auth = keys.get("auth")?.as_str()?.to_string();
+                            Some(PushSubscription {
+                                endpoint: ep,
+                                keys: PushSubscriptionKeys { p256dh, auth },
+                            })
+                        })
+                        .collect();
+                    if !parsed_subs.is_empty() {
+                        map.insert(
+                            username,
+                            UserPushInfo {
+                                role,
+                                tokens: parsed_subs,
+                            },
+                        );
+                    }
+                }
+                Ok(map)
+            })
+            .unwrap_or_default();
+
+        if let Ok(mut guard) = self.config.write() {
+            guard.notifications.users = loaded;
+        }
+    }
+
+    /// Apply a live MQTT/WS camera command onto `full_config` and push the
+    /// updated camera settings to `frigate-stream` and `frigate-detector`.
+    pub fn apply_camera_runtime_command(&self, cam_name: &str, key: &str, val: &Value) {
+        let updated_full = {
+            let Ok(mut fc) = self.full_config.write() else {
+                return;
+            };
+            let Some(cam) = fc.cameras.get_mut(cam_name) else {
+                return;
+            };
+            if let Some((sub_cmd, target)) = key.split_once('/') {
+                let on = val.as_bool().unwrap_or(false);
+                match sub_cmd {
+                    "zone" => {
+                        if let Some(z) = cam.zones.get_mut(target) {
+                            z.enabled = on;
+                        }
+                    }
+                    "motion_mask" => {
+                        if let Some(m) = cam.motion.mask.get_mut(target) {
+                            m.enabled = on;
+                        }
+                    }
+                    "object_mask" => {
+                        if let Some(m) = cam.objects.mask.get_mut(target) {
+                            m.enabled = on;
+                        }
+                    }
+                    _ => {}
+                }
+            } else {
+                match key {
+                    "enabled" => cam.enabled = val.as_bool().unwrap_or(cam.enabled),
+                    "detect" => cam.detect.enabled = val.as_bool().unwrap_or(cam.detect.enabled),
+                    "snapshots" => {
+                        cam.snapshots.enabled = val.as_bool().unwrap_or(cam.snapshots.enabled)
+                    }
+                    "recordings" => {
+                        cam.record.enabled = val.as_bool().unwrap_or(cam.record.enabled)
+                    }
+                    "audio" => cam.audio.enabled = val.as_bool().unwrap_or(cam.audio.enabled),
+                    "audio_transcription" => {
+                        cam.audio_transcription.live_enabled = val
+                            .as_bool()
+                            .unwrap_or(cam.audio_transcription.live_enabled);
+                    }
+                    "motion" => cam.motion.enabled = val.as_bool().unwrap_or(cam.motion.enabled),
+                    "improve_contrast" => {
+                        cam.motion.improve_contrast =
+                            val.as_bool().unwrap_or(cam.motion.improve_contrast)
+                    }
+                    "motion_threshold" => {
+                        if let Some(n) = val.as_i64() {
+                            cam.motion.threshold = n;
+                        }
+                    }
+                    "motion_contour_area" => {
+                        if let Some(n) = val.as_i64() {
+                            cam.motion.contour_area = n;
+                        }
+                    }
+                    "birdseye" => {
+                        cam.birdseye.enabled = val.as_bool().unwrap_or(cam.birdseye.enabled)
+                    }
+                    "birdseye_modes" => {
+                        if let Some(s) = val.as_str() {
+                            cam.birdseye.modes = s
+                                .split(',')
+                                .map(str::trim)
+                                .filter(|m| !m.is_empty())
+                                .map(String::from)
+                                .collect();
+                        }
+                    }
+                    "notifications" => {
+                        cam.notifications.enabled =
+                            val.as_bool().unwrap_or(cam.notifications.enabled)
+                    }
+                    "ptz_autotracker" => {
+                        cam.onvif.autotracking.enabled =
+                            val.as_bool().unwrap_or(cam.onvif.autotracking.enabled)
+                    }
+                    "review_alerts" => {
+                        cam.review.alerts.enabled =
+                            val.as_bool().unwrap_or(cam.review.alerts.enabled)
+                    }
+                    "review_detections" => {
+                        cam.review.detections.enabled =
+                            val.as_bool().unwrap_or(cam.review.detections.enabled)
+                    }
+                    "object_descriptions" => {
+                        cam.objects.genai.enabled =
+                            val.as_bool().unwrap_or(cam.objects.genai.enabled)
+                    }
+                    "review_descriptions" => {
+                        cam.review.genai.enabled = val.as_bool().unwrap_or(cam.review.genai.enabled)
+                    }
+                    _ => {}
+                }
+            }
+            fc.clone()
+        };
+
+        if let Ok(mut cfg) = self.config.write() {
+            cfg.full_config_json = serde_json::to_value(&updated_full).ok();
+        }
+        if let Ok(guard) = self.supervision.read()
+            && let Some(ref sup) = *guard
+        {
+            let core = self.cfg();
+            let db = self.bookkeeping.db();
+            sup.sync_camera(cam_name, &updated_full, &core, db.as_ref(), false);
         }
     }
 
@@ -197,17 +377,28 @@ impl ApiState {
             pm.snapshot_base(&new_cfg);
         }
         if let Ok(mut fc) = self.full_config.write() {
-            *fc = new_cfg;
+            *fc = new_cfg.clone();
         }
         self.dispatcher.update_config(new_core);
+        self.reload_notification_users();
         self.on_config_updated();
+
+        if let Ok(guard) = self.supervision.read()
+            && let Some(ref sup) = *guard
+        {
+            let core = self.cfg();
+            let db = self.bookkeeping.db();
+            sup.sync_all_cameras(&new_cfg, &core, db.as_ref(), false);
+        }
     }
 
-    /// Initialize auth (admin user, JWT secret, session map) after DB init.
+    /// Initialize auth (admin user, JWT secret, session map) and WebPush tokens
+    /// after DB init.
     pub fn on_db_ready(&self) {
         if let Some(db) = self.bookkeeping.db() {
             self.auth.init_with_db(&db);
         }
+        self.reload_notification_users();
     }
 
     /// Refresh derived API state after `CoreConfig` changes.

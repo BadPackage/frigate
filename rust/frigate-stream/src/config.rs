@@ -452,7 +452,16 @@ fn default_webrtc_listen() -> String {
 }
 
 fn default_ffmpeg_path() -> String {
-    "ffmpeg".into()
+    let ver = std::env::var("DEFAULT_FFMPEG_VERSION")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "9.1".to_string());
+    let bundled = format!("/usr/lib/ffmpeg/{ver}/bin/ffmpeg");
+    if std::path::Path::new(&bundled).exists() {
+        bundled
+    } else {
+        "ffmpeg".into()
+    }
 }
 
 fn default_shm_dir() -> PathBuf {

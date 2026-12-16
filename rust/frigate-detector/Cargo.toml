@@ -17,9 +17,9 @@ memmap2 = "0.9"
 # ONNX Runtime the images carry (onnxruntime-openvino 1.24).
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-24", "cuda", "tensorrt", "openvino"] }
 regex = "1"
-rusqlite = { version = "0.43", features = ["bundled", "load_extension"] }
+rusqlite = { version = "0.44", features = ["bundled", "load_extension"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
-tokenizers = { version = "0.23.2", default-features = false, features = ["fancy-regex"] }
+tokenizers = { version = "1.0.0", default-features = false, features = ["regex", "convert", "normalizers", "bpe", "unigram", "wordpiece", "wordlevel", "unicode-scripts"] }
 ureq = "3"
 zmq = "0.10"

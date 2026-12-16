@@ -54,6 +54,14 @@ fn default_log_dir() -> PathBuf {
     PathBuf::from("/dev/shm/logs")
 }
 
+fn default_ffmpeg_path() -> String {
+    frigate_config::resolve_ffmpeg_path("default", "ffmpeg")
+}
+
+fn default_ffprobe_path() -> String {
+    frigate_config::resolve_ffmpeg_path("default", "ffprobe")
+}
+
 fn default_internal_port() -> u16 {
     5000
 }
@@ -871,6 +879,10 @@ pub struct CoreConfig {
     pub log_dir: PathBuf,
     #[serde(default = "default_cache_dir")]
     pub cache_dir: PathBuf,
+    #[serde(default = "default_ffmpeg_path")]
+    pub ffmpeg_path: String,
+    #[serde(default = "default_ffprobe_path")]
+    pub ffprobe_path: String,
     #[serde(default)]
     pub safe_mode: bool,
     #[serde(default = "default_version")]
@@ -948,6 +960,8 @@ impl Default for CoreConfig {
             install_dir: default_install_dir(),
             log_dir: default_log_dir(),
             cache_dir: default_cache_dir(),
+            ffmpeg_path: default_ffmpeg_path(),
+            ffprobe_path: default_ffprobe_path(),
             safe_mode: false,
             version: default_version(),
             internal_port: default_internal_port(),

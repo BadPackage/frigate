@@ -14,13 +14,13 @@ use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, Server
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime};
 use rustls::{ClientConfig, DigitallySignedStruct, RootCertStore, SignatureScheme};
-use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, ReadBuf};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::net::TcpStream;
 use tokio::sync::{mpsc, oneshot};
 use tokio_rustls::TlsConnector;
 
 use crate::config::{CoreConfig, MqttConfig};
-use packet::{Packet, Will, encode, read_packet};
+use packet::{Packet, Will, encode, read_packet_buffered, try_decode_packet};
 
 pub const MQTT_KEEPALIVE_SECS: u16 = 60;
 pub const MQTT_RECONNECT_INTERVAL: Duration = Duration::from_secs(10);
@@ -463,7 +463,14 @@ async fn run_worker(
             continue;
         }
 
-        match tokio::time::timeout(Duration::from_secs(10), read_packet(&mut stream)).await {
+        let mut read_buf: Vec<u8> = Vec::with_capacity(4096);
+
+        match tokio::time::timeout(
+            Duration::from_secs(10),
+            read_packet_buffered(&mut stream, &mut read_buf),
+        )
+        .await
+        {
             Ok(Ok(Packet::ConnAck { return_code: 0, .. })) => {
                 info!(
                     "Connected to MQTT broker {}:{}",
@@ -524,58 +531,113 @@ async fn run_worker(
         let mut shutdown_tx: Option<oneshot::Sender<()>> = None;
 
         'session: loop {
-            tokio::select! {
-                pkt_res = read_packet(&mut stream) => {
-                    match pkt_res {
-                        Ok(Packet::SubAck { packet_id, .. }) if packet_id == sub_id => {
-                            subscription_ready = true;
-                            debug!("MQTT SUBACK received, flushing retained state");
-                            let initial = {
-                                let cfg_guard = config.read().unwrap();
-                                build_initial_retained_publishes(&cfg_guard)
-                            };
-                            for (t, p, r) in initial {
-                                if send_publish(&mut stream, &prefix, mqtt_cfg.qos, &mut next_packet_id, &mut inflight, OutboundPublish { topic: t, payload: p, retain: r, qos_override: None }).await.is_err() {
-                                    break 'session;
-                                }
-                            }
-                            for buffered in pending_retained.drain_all() {
-                                if send_publish(&mut stream, &prefix, mqtt_cfg.qos, &mut next_packet_id, &mut inflight, buffered).await.is_err() {
-                                    break 'session;
-                                }
-                            }
-                            on_suback();
-                        }
-                        Ok(Packet::PubAck { packet_id }) => {
-                            inflight.remove(&packet_id);
-                        }
-                        Ok(Packet::Publish { topic, payload, qos, packet_id, .. }) => {
-                            if qos == 1 && let Some(pid) = packet_id {
-                                let _ = stream.write_all(&encode(&Packet::PubAck { packet_id: pid })).await;
-                            }
-                            let expected_prefix = format!("{prefix}/");
-                            if let Some(sub_topic) = topic.strip_prefix(&expected_prefix)
-                                && is_command(sub_topic)
+            // Drain any complete packets already buffered before waiting on the socket.
+            loop {
+                match try_decode_packet(&mut read_buf) {
+                    Ok(Some(Packet::SubAck { packet_id, .. })) if packet_id == sub_id => {
+                        subscription_ready = true;
+                        debug!("MQTT SUBACK received, flushing retained state");
+                        let initial = {
+                            let cfg_guard = config.read().unwrap();
+                            build_initial_retained_publishes(&cfg_guard)
+                        };
+                        for (t, p, r) in initial {
+                            if send_publish(
+                                &mut stream,
+                                &prefix,
+                                mqtt_cfg.qos,
+                                &mut next_packet_id,
+                                &mut inflight,
+                                OutboundPublish {
+                                    topic: t,
+                                    payload: p,
+                                    retain: r,
+                                    qos_override: None,
+                                },
+                            )
+                            .await
+                            .is_err()
                             {
-                                if sub_topic == "onConnect" {
-                                    let now = Instant::now();
-                                    if last_on_connect.is_some_and(|t| now.duration_since(t) < MQTT_ON_CONNECT_RATE_LIMIT) {
-                                        continue;
-                                    }
-                                    last_on_connect = Some(now);
-                                }
-                                let text = String::from_utf8_lossy(&payload).into_owned();
-                                on_message(sub_topic.to_string(), text);
+                                break 'session;
                             }
                         }
-                        Ok(Packet::PingResp) | Ok(Packet::SubAck { .. }) => {}
-                        Ok(Packet::PingReq) => {
-                            let _ = stream.write_all(&encode(&Packet::PingResp)).await;
+                        for buffered in pending_retained.drain_all() {
+                            if send_publish(
+                                &mut stream,
+                                &prefix,
+                                mqtt_cfg.qos,
+                                &mut next_packet_id,
+                                &mut inflight,
+                                buffered,
+                            )
+                            .await
+                            .is_err()
+                            {
+                                break 'session;
+                            }
                         }
-                        Ok(_) | Err(_) => {
+                        on_suback();
+                    }
+                    Ok(Some(Packet::PubAck { packet_id })) => {
+                        inflight.remove(&packet_id);
+                    }
+                    Ok(Some(Packet::Publish {
+                        topic,
+                        payload,
+                        qos,
+                        packet_id,
+                        ..
+                    })) => {
+                        if qos == 1
+                            && let Some(pid) = packet_id
+                        {
+                            let _ = stream
+                                .write_all(&encode(&Packet::PubAck { packet_id: pid }))
+                                .await;
+                        }
+                        let expected_prefix = format!("{prefix}/");
+                        if let Some(sub_topic) = topic.strip_prefix(&expected_prefix)
+                            && is_command(sub_topic)
+                        {
+                            if sub_topic == "onConnect" {
+                                let now = Instant::now();
+                                if last_on_connect.is_some_and(|t| {
+                                    now.duration_since(t) < MQTT_ON_CONNECT_RATE_LIMIT
+                                }) {
+                                    continue;
+                                }
+                                last_on_connect = Some(now);
+                            }
+                            let text = String::from_utf8_lossy(&payload).into_owned();
+                            on_message(sub_topic.to_string(), text);
+                        }
+                    }
+                    Ok(Some(Packet::PingResp)) | Ok(Some(Packet::SubAck { .. })) => {}
+                    Ok(Some(Packet::PingReq)) => {
+                        let _ = stream.write_all(&encode(&Packet::PingResp)).await;
+                    }
+                    Ok(Some(_)) | Err(_) => {
+                        warning!("MQTT connection lost; reconnecting");
+                        break 'session;
+                    }
+                    Ok(None) => break,
+                }
+            }
+
+            // Ensure spare capacity so `read_buf` never sees a full Vec and returns Ok(0).
+            if read_buf.capacity() - read_buf.len() < 4096 {
+                read_buf.reserve(4096);
+            }
+
+            // Cancel-safe socket read into persistent `read_buf` alongside outbound publishes.
+            tokio::select! {
+                read_res = stream.read_buf(&mut read_buf) => {
+                    match read_res {
+                        Ok(0) | Err(_) => {
                             warning!("MQTT connection lost; reconnecting");
                             break 'session;
                         }
+                        Ok(_) => {}
                     }
                 }
                 cmd = rx.recv() => {
@@ -621,7 +683,12 @@ async fn run_worker(
                 let deadline = Instant::now() + MQTT_SHUTDOWN_FLUSH_TIMEOUT;
                 while Instant::now() < deadline {
                     let rem = deadline.saturating_duration_since(Instant::now());
-                    match tokio::time::timeout(rem, read_packet(&mut stream)).await {
+                    match tokio::time::timeout(
+                        rem,
+                        read_packet_buffered(&mut stream, &mut read_buf),
+                    )
+                    .await
+                    {
                         Ok(Ok(Packet::PubAck { packet_id })) if packet_id == pid => break,
                         Ok(Ok(_)) => continue,
                         _ => break,
@@ -719,6 +786,7 @@ async fn wait_or_buffer(
 mod tests {
     use super::*;
     use crate::config::CameraCoreConfig;
+    use crate::mqtt::packet::read_packet;
     use tokio::io::AsyncReadExt;
     use tokio::net::TcpListener;
 

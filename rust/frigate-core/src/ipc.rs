@@ -16,6 +16,183 @@ use crate::config::CoreConfig;
 use crate::db::embeddings::TriggerRow;
 use crate::dispatcher::CoreDispatcher;
 
+/// Python's `Dispatcher._receive` for the `[topic, payload]` requests the
+/// Rust services send.
+fn handle_topic(
+    topic: &str,
+    data: &Value,
+    disp: &CoreDispatcher,
+    bk: &BookkeepingManager,
+    api: Option<&ApiState>,
+) -> Value {
+    match topic {
+        "update_model_state" => {
+            if let (Some(model), Some(state)) = (
+                data.get("model").and_then(Value::as_str),
+                data.get("state").and_then(Value::as_str),
+            ) {
+                disp.update_model_state(model, state);
+            }
+        }
+        "handle_embeddings_reindex_progress" => {
+            if let Some(m) = data.as_object() {
+                disp.snapshots.write().unwrap().embeddings_reindex = m.clone();
+            }
+            disp.publish(
+                "embeddings_reindex_progress",
+                Value::String(data.to_string()),
+                false,
+                false,
+                false,
+            );
+        }
+        "update_audio_transcription_state" => {
+            if let Some(s) = data.as_str() {
+                disp.snapshots.write().unwrap().audio_transcription_state = s.to_string();
+            }
+            disp.publish(
+                "audio_transcription_state",
+                Value::String(data.to_string()),
+                false,
+                false,
+                false,
+            );
+        }
+        "update_birdseye_layout" => {
+            if let Some(m) = data.as_object() {
+                disp.snapshots.write().unwrap().birdseye_layout = m.clone();
+                disp.publish(
+                    "birdseye_layout",
+                    Value::String(data.to_string()),
+                    false,
+                    false,
+                    false,
+                );
+            }
+        }
+        "update_camera_activity_snapshot" => {
+            if let Some(m) = data.as_object() {
+                disp.snapshots.write().unwrap().camera_activity = m.clone();
+            }
+        }
+        "publish_dispatcher_batch" => {
+            for item in data.as_array().into_iter().flatten() {
+                if let Some(t) = item.get("topic").and_then(Value::as_str) {
+                    disp.publish(
+                        t,
+                        item.get("payload").cloned().unwrap_or(Value::Null),
+                        item.get("retain").and_then(Value::as_bool).unwrap_or(false),
+                        item.get("binary").and_then(Value::as_bool).unwrap_or(false),
+                        false,
+                    );
+                }
+            }
+        }
+        "insert_preview" => {
+            return handle_request(
+                &json!(["db_insert_preview", data]).to_string(),
+                disp,
+                bk,
+                api,
+            );
+        }
+        "update_event_description" => update_event_description(data, disp, bk),
+        "update_audio_activity" => {
+            if let Some(api) = api {
+                let cfg = api.full_config.read().unwrap().clone();
+                disp.audio_activity
+                    .lock()
+                    .unwrap()
+                    .update(disp, data, |cam| {
+                        crate::audio_activity::max_not_heard(&cfg, cam)
+                    });
+            }
+        }
+        "expire_audio_activity" => {
+            if let Some(camera) = data.as_str() {
+                disp.audio_activity.lock().unwrap().expire_all(disp, camera);
+            }
+        }
+        "genai_embed" => return json!([]),
+        "genai_transcribe" | "ptz_autotrack_actions" => return Value::Null,
+        _ => disp.publish(topic, data.clone(), false, false, false),
+    }
+    Value::Null
+}
+
+fn update_event_description(data: &Value, disp: &CoreDispatcher, bk: &BookkeepingManager) {
+    let (Some(id), Some(description)) = (
+        data.get("id").and_then(Value::as_str),
+        data.get("description").and_then(Value::as_str),
+    ) else {
+        return;
+    };
+    let Ok(db) = bk.ensure_db(false) else {
+        return;
+    };
+    let camera: Option<String> = {
+        let conn = db.lock();
+        let row: Option<(String, Option<String>)> = conn
+            .query_row(
+                "SELECT camera, data FROM event WHERE id = ?1",
+                params![id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .ok();
+        row.map(|(camera, raw)| {
+            let mut event_data: Value = raw
+                .as_deref()
+                .and_then(|s| serde_json::from_str(s).ok())
+                .unwrap_or_else(|| json!({}));
+            event_data["description"] = json!(description);
+            let _ = conn.execute(
+                "UPDATE event SET data = ?1 WHERE id = ?2",
+                params![event_data.to_string(), id],
+            );
+            camera
+        })
+    };
+    let Some(camera) = camera else {
+        return;
+    };
+    disp.publish(
+        "tracked_object_update",
+        Value::String(
+            json!({"type": "description", "id": id, "description": description, "camera": camera})
+                .to_string(),
+        ),
+        false,
+        false,
+        false,
+    );
+}
+
+/// The XSUB/XPUB detection bus every service publishes to and subscribes on
+/// (Python's `ZmqProxy`).
+pub fn start_detection_proxy(
+    pub_endpoint: &str,
+    sub_endpoint: &str,
+) -> Result<JoinHandle<()>, String> {
+    let ctx = zmq::Context::new();
+    let incoming = ctx.socket(zmq::XSUB).map_err(|e| e.to_string())?;
+    incoming
+        .bind(pub_endpoint)
+        .map_err(|e| format!("bind {pub_endpoint}: {e}"))?;
+    let outgoing = ctx.socket(zmq::XPUB).map_err(|e| e.to_string())?;
+    outgoing
+        .bind(sub_endpoint)
+        .map_err(|e| format!("bind {sub_endpoint}: {e}"))?;
+    thread::Builder::new()
+        .name("detection_proxy".into())
+        .spawn(move || {
+            let _ctx = ctx;
+            if let Err(e) = zmq::proxy(&incoming, &outgoing) {
+                error!("Detection proxy stopped: {e}");
+            }
+        })
+        .map_err(|e| e.to_string())
+}
+
 pub struct CoreIpcServer {
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
@@ -554,6 +731,34 @@ fn handle_request(
             }
             Err(e) => json!({"ok": false, "error": e}),
         },
-        other => json!({"ok": false, "error": format!("unknown op: {other}")}),
+        topic => handle_topic(topic, data, disp, bk, api),
+    }
+}
+
+#[cfg(test)]
+mod proxy_tests {
+    use super::*;
+
+    #[test]
+    fn detection_proxy_forwards_publications() {
+        let dir = std::env::temp_dir().join(format!("frigate-proxy-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pub_ep = format!("ipc://{}/pub", dir.display());
+        let sub_ep = format!("ipc://{}/sub", dir.display());
+        start_detection_proxy(&pub_ep, &sub_ep).unwrap();
+
+        let ctx = zmq::Context::new();
+        let sub = ctx.socket(zmq::SUB).unwrap();
+        sub.set_subscribe(b"").unwrap();
+        sub.connect(&sub_ep).unwrap();
+        let publisher = ctx.socket(zmq::PUB).unwrap();
+        publisher.connect(&pub_ep).unwrap();
+
+        let got = (0..250).find_map(|_| {
+            publisher.send("detection/x {}", 0).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            sub.recv_string(zmq::DONTWAIT).ok().and_then(Result::ok)
+        });
+        assert_eq!(got.as_deref(), Some("detection/x {}"));
     }
 }

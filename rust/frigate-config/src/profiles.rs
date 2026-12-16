@@ -58,6 +58,10 @@ impl ProfileManager {
         self.base_cameras = config.cameras.clone();
     }
 
+    pub fn base_cameras(&self) -> &BTreeMap<String, CameraConfig> {
+        &self.base_cameras
+    }
+
     pub fn active_profile(&self) -> Option<&str> {
         self.persisted.active.as_deref()
     }

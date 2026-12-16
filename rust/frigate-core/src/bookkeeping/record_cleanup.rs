@@ -105,7 +105,9 @@ impl RecordingCleanup {
         let global_days = cfg
             .record_retention
             .continuous_days
-            .max(cfg.record_retention.motion_days);
+            .max(cfg.record_retention.motion_days)
+            .max(cfg.record_retention.effective_alert_days())
+            .max(cfg.record_retention.effective_detection_days());
         let global_expire = now - global_days * 86_400.0;
         let db_cameras = self.list_distinct_recording_cameras();
         for cam in db_cameras {

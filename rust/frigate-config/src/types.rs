@@ -60,12 +60,16 @@ fn default_separator() -> String {
     ",".to_string()
 }
 
-fn default_internal_port() -> u16 {
-    5000
+fn default_internal_listen() -> ListenAddress {
+    ListenAddress::Port(5000)
 }
 
-fn default_external_port() -> u16 {
-    8971
+fn default_external_listen() -> ListenAddress {
+    ListenAddress::Port(8971)
+}
+
+fn default_ffmpeg_path() -> String {
+    "default".to_string()
 }
 
 fn default_detect_fps() -> u32 {
@@ -101,7 +105,7 @@ fn default_motion_contour_area() -> i64 {
 }
 
 fn default_snapshot_quality() -> u8 {
-    70
+    60
 }
 
 fn default_alert_cutoff() -> f64 {
@@ -145,7 +149,17 @@ fn default_onvif_port() -> u16 {
 }
 
 fn default_notification_ttl() -> String {
-    "none".to_string()
+    "immediate".to_string()
+}
+
+fn default_audio_listen() -> Vec<String> {
+    ["bark", "fire_alarm", "speech", "yell"]
+        .map(String::from)
+        .to_vec()
+}
+
+fn default_person_track() -> Vec<String> {
+    vec!["person".to_string()]
 }
 
 fn default_camera_type() -> String {
@@ -235,7 +249,7 @@ impl Default for MqttConfig {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct AuthConfig {
     /// Enable native Frigate authentication.
-    #[serde(default)]
+    #[serde(default = "default_true")]
     pub enabled: bool,
     /// Reset the admin password on next startup.
     #[serde(default)]
@@ -274,7 +288,7 @@ impl Default for AuthConfig {
         roles.insert("admin".to_string(), Vec::new());
         roles.insert("viewer".to_string(), Vec::new());
         Self {
-            enabled: false,
+            enabled: true,
             reset_admin_password: false,
             cookie_name: default_cookie_name(),
             cookie_secure: false,
@@ -348,23 +362,140 @@ pub struct Ipv6Config {
     pub enabled: bool,
 }
 
+/// A listen setting accepting either a bare port (`5000`) or a `host:port` /
+/// `*:port` / `[IPv6]:port` string.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum ListenAddress {
+    Port(u16),
+    Address(String),
+}
+
+impl ListenAddress {
+    /// Parse and normalize this listen address, returning `(normalized, port)`.
+    pub fn parse_normalized(&self) -> Result<(ListenAddress, u16), String> {
+        match self {
+            ListenAddress::Port(p) => {
+                if *p == 0 {
+                    return Err("invalid listen port: 0".to_string());
+                }
+                Ok((ListenAddress::Port(*p), *p))
+            }
+            ListenAddress::Address(s) => parse_listen_address(s),
+        }
+    }
+
+    /// Return the resolved TCP port number (or fallback if unparseable).
+    pub fn port(&self) -> Option<u16> {
+        self.parse_normalized().ok().map(|(_, p)| p)
+    }
+
+    /// Return the IPv4/specific bind addresses (and optional IPv6 wildcard).
+    pub fn bind_addresses(&self, ipv6_enabled: bool) -> Result<(Vec<String>, u16), String> {
+        let (norm, port) = self.parse_normalized()?;
+        let mut addrs = match &norm {
+            ListenAddress::Port(_) => vec![format!("0.0.0.0:{port}")],
+            ListenAddress::Address(s) if s.starts_with("*:") => vec![format!("0.0.0.0:{port}")],
+            ListenAddress::Address(s) => vec![s.clone()],
+        };
+        if ipv6_enabled && let Some(v6) = ipv6_listen_address(&norm, port) {
+            addrs.push(v6);
+        }
+        Ok((addrs, port))
+    }
+}
+
+impl std::fmt::Display for ListenAddress {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ListenAddress::Port(p) => write!(f, "{p}"),
+            ListenAddress::Address(s) => f.write_str(s),
+        }
+    }
+}
+
+/// Validate a `networking.listen` string value (`"5000"`, `"127.0.0.1:5000"`,
+/// `"*:5000"`, `"[::1]:5000"`) and return `(normalized, port)`.
+pub fn parse_listen_address(raw: &str) -> Result<(ListenAddress, u16), String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("invalid listen address: empty".to_string());
+    }
+
+    let (host, port_text, has_sep) = match trimmed.rsplit_once(':') {
+        Some((h, p)) => (h, p, true),
+        None => ("", trimmed, false),
+    };
+
+    if port_text.is_empty() || port_text.len() > 5 || !port_text.bytes().all(|b| b.is_ascii_digit())
+    {
+        return Err(format!("invalid listen port: '{raw}'"));
+    }
+    let port: u16 = port_text
+        .parse()
+        .map_err(|_| format!("invalid listen port: '{raw}'"))?;
+    if port == 0 {
+        return Err(format!("invalid listen port: '{raw}'"));
+    }
+
+    if !has_sep {
+        return Ok((ListenAddress::Port(port), port));
+    }
+
+    if host.starts_with('[') && host.ends_with(']') {
+        let inner = &host[1..host.len() - 1];
+        if inner.contains('%') {
+            return Err(format!("listen address must not have a scope ID: '{raw}'"));
+        }
+        let addr: std::net::Ipv6Addr = inner
+            .parse()
+            .map_err(|_| format!("invalid IPv6 listen address: '{raw}'"))?;
+        return Ok((ListenAddress::Address(format!("[{addr}]:{port}")), port));
+    }
+
+    if host == "*" {
+        return Ok((ListenAddress::Address(format!("*:{port}")), port));
+    }
+
+    let hostname_re = Regex::new(
+        r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$",
+    )
+    .expect("valid hostname regex");
+    if !hostname_re.is_match(host) {
+        return Err(format!("invalid listen address: '{raw}'"));
+    }
+
+    Ok((ListenAddress::Address(format!("{host}:{port}")), port))
+}
+
+/// Return the IPv6 wildcard address (`[::]:<port>`) only when the listen value
+/// is a wildcard (bare port, `*:port`, or `0.0.0.0:port`). Specific host binds
+/// are never widened to `[::]`.
+pub fn ipv6_listen_address(value: &ListenAddress, port: u16) -> Option<String> {
+    match value {
+        ListenAddress::Port(_) => Some(format!("[::]:{port}")),
+        ListenAddress::Address(s) if s.starts_with("*:") || s.starts_with("0.0.0.0:") => {
+            Some(format!("[::]:{port}"))
+        }
+        _ => None,
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ListenConfig {
-    /// Internal unauthenticated HTTP port (default 5000).
-    #[serde(default = "default_internal_port")]
-    #[schemars(range(min = 1, max = 65535))]
-    pub internal: u16,
-    /// External authenticated HTTP/HTTPS port (default 8971).
-    #[serde(default = "default_external_port")]
-    #[schemars(range(min = 1, max = 65535))]
-    pub external: u16,
+    /// Internal unauthenticated HTTP port or host:port (default 5000).
+    #[serde(default = "default_internal_listen")]
+    pub internal: ListenAddress,
+    /// External authenticated HTTP/HTTPS port or host:port (default 8971).
+    #[serde(default = "default_external_listen")]
+    pub external: ListenAddress,
 }
 
 impl Default for ListenConfig {
     fn default() -> Self {
         Self {
-            internal: default_internal_port(),
-            external: default_external_port(),
+            internal: default_internal_listen(),
+            external: default_external_listen(),
         }
     }
 }
@@ -675,6 +806,9 @@ pub struct SnapshotsConfig {
     /// Enable snapshots for tracked objects.
     #[serde(default)]
     pub enabled: bool,
+    /// Save a clean copy of the snapshot without bounding boxes or timestamps.
+    #[serde(default = "default_true")]
+    pub clean_copy: bool,
     /// Draw timestamp overlay on snapshots.
     #[serde(default)]
     pub timestamp: bool,
@@ -703,6 +837,7 @@ impl Default for SnapshotsConfig {
     fn default() -> Self {
         Self {
             enabled: false,
+            clean_copy: true,
             timestamp: false,
             bounding_box: true,
             crop: false,
@@ -727,7 +862,7 @@ pub struct StationaryConfig {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct DetectConfig {
     /// Enable object detection.
-    #[serde(default = "default_true")]
+    #[serde(default)]
     pub enabled: bool,
     /// Detection frame width in pixels.
     #[serde(default)]
@@ -753,7 +888,7 @@ pub struct DetectConfig {
 impl Default for DetectConfig {
     fn default() -> Self {
         Self {
-            enabled: true,
+            enabled: false,
             width: None,
             height: None,
             fps: default_detect_fps(),
@@ -917,7 +1052,7 @@ impl Default for ReviewTierConfig {
     }
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ReviewGenAiConfig {
     /// Enable GenAI review descriptions.
     #[serde(default)]
@@ -965,19 +1100,20 @@ impl Default for ReviewConfig {
     }
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct AudioConfig {
     /// Enable audio event detection.
     #[serde(default)]
     pub enabled: bool,
     /// Audio event labels to listen for.
-    #[serde(default)]
+    #[serde(default = "default_audio_listen")]
     pub listen: Vec<String>,
     /// Minimum RMS volume threshold.
     #[serde(default)]
     pub min_volume: Option<i64>,
     /// Audio labelmap overrides.
     #[serde(default)]
+    #[schemars(with = "BTreeMap<String, String>")]
     pub labelmap: BTreeMap<i32, String>,
     /// Extra fields preserved.
     #[serde(flatten)]
@@ -1016,8 +1152,11 @@ pub struct CameraInputConfig {
     pub hwaccel_args: Option<Value>,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct FfmpegConfig {
+    /// Path to the FFmpeg binary directory or version alias ("default", "9.1").
+    #[serde(default = "default_ffmpeg_path")]
+    pub path: String,
     /// Hardware acceleration preset or args.
     #[serde(default)]
     pub hwaccel_args: Option<Value>,
@@ -1038,6 +1177,20 @@ pub struct FfmpegConfig {
     pub retry_interval: Option<f64>,
 }
 
+impl Default for FfmpegConfig {
+    fn default() -> Self {
+        Self {
+            path: default_ffmpeg_path(),
+            hwaccel_args: None,
+            input_args: None,
+            output_args: BTreeMap::new(),
+            global_args: None,
+            inputs: Vec::new(),
+            retry_interval: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 pub struct LiveConfig {
     /// Mapping of stream display name to restream source name.
@@ -1051,7 +1204,7 @@ pub struct LiveConfig {
     pub quality: Option<u8>,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct AutotrackingConfig {
     /// Enable PTZ autotracking.
     #[serde(default)]
@@ -1066,7 +1219,7 @@ pub struct AutotrackingConfig {
     #[serde(default)]
     pub required_zones: Vec<String>,
     /// Tracked labels for autotracking.
-    #[serde(default)]
+    #[serde(default = "default_person_track")]
     pub track: Vec<String>,
     /// Zooming mode ("disabled", "absolute", "relative").
     #[serde(default)]
@@ -1263,10 +1416,13 @@ pub struct ModelEntryConfig {
     /// Model file path or built-in preset name.
     #[serde(default)]
     pub path: Option<String>,
+    /// Path to a labelmap file mapping numeric classes to string labels.
+    #[serde(default)]
+    pub labelmap_path: Option<String>,
     /// Target inference devices (e.g. ["onnx:0"], ["onnx:CPU"]).
     #[serde(default)]
     pub devices: Vec<String>,
-    /// Model type (e.g. "yolo-generic", "rfdetr", "yolonas").
+    /// Model type (e.g. "ssd", "yolox", "yolo-generic", "rfdetr", "yolonas", "dfine").
     #[serde(default)]
     pub model_type: Option<String>,
     /// Model input width in pixels.
@@ -1275,6 +1431,22 @@ pub struct ModelEntryConfig {
     /// Model input height in pixels.
     #[serde(default)]
     pub height: Option<u32>,
+    /// Tensor layout expected by the model ("nhwc", "nchw", "hwnc", "hwcn").
+    #[serde(default)]
+    pub input_tensor: Option<String>,
+    /// Pixel format expected by the model ("rgb", "bgr", "yuv").
+    #[serde(default)]
+    pub input_pixel_format: Option<String>,
+    /// Data type expected by the model ("int", "float", "float_denorm").
+    #[serde(default)]
+    pub input_dtype: Option<String>,
+    /// Labelmap overrides merged on top of the model labelmap.
+    #[serde(default)]
+    #[schemars(with = "BTreeMap<String, String>")]
+    pub labelmap: BTreeMap<i32, String>,
+    /// Mapping from object labels to attribute labels.
+    #[serde(default)]
+    pub attributes_map: BTreeMap<String, Vec<String>>,
     /// Extra fields preserved.
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
@@ -1605,6 +1777,90 @@ fn substitute_value_vars(val: &mut Value, vars: &HashMap<String, String>) {
     }
 }
 
+const CAMERA_INHERITED_SECTIONS: &[&str] = &[
+    "audio",
+    "audio_transcription",
+    "birdseye",
+    "face_recognition",
+    "lpr",
+    "record",
+    "snapshots",
+    "live",
+    "objects",
+    "review",
+    "motion",
+    "notifications",
+    "detect",
+    "ffmpeg",
+    "timestamp_style",
+];
+
+fn camera_allowed_fields(section: &str) -> Option<&'static [&'static str]> {
+    match section {
+        "face_recognition" => Some(&["enabled", "min_area"]),
+        "lpr" => Some(&["enabled", "expire_time", "min_area", "enhancement"]),
+        "audio_transcription" => Some(&["enabled", "live_enabled"]),
+        "live" => Some(&["streams", "height", "quality"]),
+        _ => None,
+    }
+}
+
+fn fill_from_global(
+    camera: &mut serde_json::Map<String, Value>,
+    global: &serde_json::Map<String, Value>,
+) {
+    for (k, gv) in global {
+        match camera.get_mut(k) {
+            None => {
+                camera.insert(k.clone(), gv.clone());
+            }
+            Some(Value::Object(cv)) => {
+                if let Value::Object(gm) = gv {
+                    fill_from_global(cv, gm);
+                }
+            }
+            Some(_) => {}
+        }
+    }
+}
+
+/// Python's `FrigateConfig` post-validation: every camera inherits the global
+/// sections it doesn't set itself.
+pub fn merge_global_into_cameras(val: &mut Value) {
+    let Some(root) = val.as_object_mut() else {
+        return;
+    };
+    let mut global = serde_json::Map::new();
+    for section in CAMERA_INHERITED_SECTIONS {
+        let Some(Value::Object(sec)) = root.get(*section) else {
+            continue;
+        };
+        let sec = match camera_allowed_fields(section) {
+            Some(allowed) => sec
+                .iter()
+                .filter(|(k, _)| allowed.contains(&k.as_str()))
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect(),
+            None => sec.clone(),
+        };
+        global.insert((*section).to_string(), Value::Object(sec));
+    }
+    if global.is_empty() {
+        return;
+    }
+    let Some(Value::Object(cameras)) = root.get_mut("cameras") else {
+        return;
+    };
+    for cam in cameras.values_mut() {
+        if cam.is_null() {
+            *cam = Value::Object(serde_json::Map::new());
+        }
+        if let Value::Object(cam) = cam {
+            fill_from_global(cam, &global);
+        }
+    }
+}
+
 impl FrigateConfig {
     /// Parse raw YAML text into a validated `FrigateConfig`.
     pub fn parse_yaml(raw_yaml: &str) -> Result<Self, String> {
@@ -1619,6 +1875,7 @@ impl FrigateConfig {
         }
         let vars = load_frigate_vars();
         substitute_value_vars(&mut val, &vars);
+        merge_global_into_cameras(&mut val);
 
         let mut cfg: FrigateConfig =
             serde_json::from_value(val).map_err(|e| format!("Config validation error: {e}"))?;
@@ -1638,10 +1895,14 @@ impl FrigateConfig {
         self.auth.roles.entry("admin".to_string()).or_default();
         self.auth.roles.entry("viewer".to_string()).or_default();
 
-        if self.networking.listen.internal == self.networking.listen.external {
+        let (norm_internal, internal_port) = self.networking.listen.internal.parse_normalized()?;
+        let (norm_external, external_port) = self.networking.listen.external.parse_normalized()?;
+        self.networking.listen.internal = norm_internal;
+        self.networking.listen.external = norm_external;
+
+        if internal_port == external_port {
             return Err(format!(
-                "networking.listen.internal and networking.listen.external cannot share port {}",
-                self.networking.listen.internal
+                "networking.listen.internal and networking.listen.external cannot share port {internal_port}"
             ));
         }
 
@@ -1698,4 +1959,81 @@ pub fn find_config_file(config_dir: &Path) -> PathBuf {
         }
     }
     config_dir.join("config.yml")
+}
+
+impl Default for ReviewGenAiConfig {
+    fn default() -> Self {
+        serde_json::from_value(serde_json::json!({})).expect("ReviewGenAiConfig field defaults")
+    }
+}
+
+impl Default for AudioConfig {
+    fn default() -> Self {
+        serde_json::from_value(serde_json::json!({})).expect("AudioConfig field defaults")
+    }
+}
+
+impl Default for AutotrackingConfig {
+    fn default() -> Self {
+        serde_json::from_value(serde_json::json!({})).expect("AutotrackingConfig field defaults")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cameras_inherit_global_sections_they_do_not_set() {
+        let yaml = r#"
+auth:
+  cookie_name: frigate_token
+record:
+  enabled: true
+detect:
+  enabled: true
+objects:
+  track: [person, car]
+lpr:
+  enabled: true
+  known_plates: {}
+live:
+  quality: 4
+cameras:
+  front:
+    ffmpeg:
+      inputs:
+        - path: rtsp://x/y
+          roles: [detect]
+  back:
+    record:
+      enabled: false
+    ffmpeg:
+      inputs:
+        - path: rtsp://x/z
+          roles: [detect]
+"#;
+        let cfg = FrigateConfig::parse_yaml(yaml).unwrap();
+        let front = &cfg.cameras["front"];
+        assert!(front.record.enabled);
+        assert!(front.detect.enabled);
+        assert_eq!(front.objects.track, vec!["person", "car"]);
+        assert!(front.lpr.enabled);
+        assert!(!cfg.cameras["back"].record.enabled);
+        assert!(cfg.auth.enabled);
+    }
+
+    #[test]
+    fn defaults_match_python() {
+        let cfg = FrigateConfig::parse_yaml("cameras: {}").unwrap();
+        assert!(cfg.auth.enabled);
+        assert!(!cfg.detect.enabled);
+        assert_eq!(cfg.snapshots.quality, 60);
+        assert_eq!(cfg.notifications.ttl, "immediate");
+        assert_eq!(
+            cfg.audio.listen,
+            vec!["bark", "fire_alarm", "speech", "yell"]
+        );
+        assert!(cfg.review.genai.alerts);
+    }
 }

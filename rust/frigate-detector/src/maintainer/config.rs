@@ -25,6 +25,8 @@ pub struct EmbeddingsMaintainerConfig {
     pub stats_path: PathBuf,
     #[serde(default = "default_backbone_path")]
     pub classification_backbone_path: PathBuf,
+    #[serde(default = "default_ffmpeg_path")]
+    pub ffmpeg_path: String,
     #[serde(default)]
     pub sqlite_vec_path: Option<String>,
     #[serde(default)]
@@ -71,6 +73,18 @@ fn default_stats_path() -> PathBuf {
 }
 fn default_backbone_path() -> PathBuf {
     PathBuf::from("/classification_backbone.onnx")
+}
+fn default_ffmpeg_path() -> String {
+    let ver = std::env::var("DEFAULT_FFMPEG_VERSION")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "9.1".to_string());
+    let bundled = format!("/usr/lib/ffmpeg/{ver}/bin/ffmpeg");
+    if std::path::Path::new(&bundled).exists() {
+        bundled
+    } else {
+        "ffmpeg".to_string()
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]

@@ -86,7 +86,11 @@ impl SegmentReportStore {
 
     pub fn take(&self, basename: &str) -> Option<SegmentReport> {
         let mut guard = self.inner.lock().unwrap();
-        guard.map.remove(basename)
+        let report = guard.map.remove(basename)?;
+        if let Some(pos) = guard.order.iter().position(|k| k == basename) {
+            guard.order.remove(pos);
+        }
+        Some(report)
     }
 
     pub fn is_active(&self) -> bool {
@@ -879,7 +883,8 @@ impl RecordingMaintainer {
                 r.audio_duration,
             )
         } else {
-            let Some(probed) = probe_video_ffprobe(cache_path) else {
+            let ffprobe_path = self.config.read().unwrap().ffprobe_path.clone();
+            let Some(probed) = probe_video_ffprobe(cache_path, &ffprobe_path) else {
                 self.emit_recording_signal(
                     "invalid",
                     json!([
@@ -1195,7 +1200,8 @@ impl RecordingMaintainer {
             }
             crate::ownership::chown_to_runtime(&dest);
         } else {
-            let status = Command::new("ffmpeg")
+            let ffmpeg_path = self.config.read().unwrap().ffmpeg_path.clone();
+            let status = Command::new(&ffmpeg_path)
                 .args([
                     "-hide_banner",
                     "-y",
@@ -1261,8 +1267,8 @@ enum RetentionDecision {
     Defer,
 }
 
-fn probe_video_ffprobe(path: &Path) -> Option<ProbeResult> {
-    let out = Command::new("ffprobe")
+fn probe_video_ffprobe(path: &Path, ffprobe_path: &str) -> Option<ProbeResult> {
+    let out = Command::new(ffprobe_path)
         .args([
             "-v",
             "error",
@@ -1325,6 +1331,24 @@ fn probe_video_ffprobe(path: &Path) -> Option<ProbeResult> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn segment_reports_do_not_accumulate_after_take() {
+        let store = SegmentReportStore::new();
+        for i in 0..5000 {
+            let name = format!("seg{i}.mp4");
+            store.push(
+                serde_json::from_value(
+                    serde_json::json!({"name": name, "start": 0.0, "duration": 10.0}),
+                )
+                .unwrap(),
+            );
+            assert!(store.take(&name).is_some());
+        }
+        let guard = store.inner.lock().unwrap();
+        assert!(guard.map.is_empty());
+        assert!(guard.order.is_empty());
+    }
     use super::*;
 
     #[test]

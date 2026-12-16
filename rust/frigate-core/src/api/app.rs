@@ -334,13 +334,20 @@ fn redact_config_for_response(mut val: Value, is_admin: bool) -> Value {
                     );
                 }
                 if !is_admin {
-                    cobj.remove("ffmpeg_cmds");
-                    if let Some(ff) = cobj.get_mut("ffmpeg").and_then(|v| v.as_object_mut())
-                        && let Some(inputs) = ff.get_mut("inputs").and_then(|v| v.as_array_mut())
-                    {
-                        for inp in inputs {
-                            if let Some(iobj) = inp.as_object_mut() {
-                                iobj.insert("path".to_string(), Value::String(String::new()));
+                    cobj.insert("ffmpeg_cmds".to_string(), json!([]));
+                    cobj.remove("webui_url");
+                    if let Some(ff) = cobj.get_mut("ffmpeg").and_then(|v| v.as_object_mut()) {
+                        for key in ["global_args", "input_args", "output_args"] {
+                            ff.remove(key);
+                        }
+                        if let Some(inputs) = ff.get_mut("inputs").and_then(|v| v.as_array_mut()) {
+                            for inp in inputs {
+                                if let Some(iobj) = inp.as_object_mut() {
+                                    iobj.insert("path".to_string(), Value::String(String::new()));
+                                    for key in ["global_args", "input_args", "output_args"] {
+                                        iobj.remove(key);
+                                    }
+                                }
                             }
                         }
                     }
@@ -398,8 +405,9 @@ async fn get_config(State(state): State<ApiState>, headers: HeaderMap) -> Respon
     let cfg = state.cfg();
     let is_admin = headers.get("remote-role").and_then(|v| v.to_str().ok()) == Some("admin");
 
-    if let Some(full) = cfg.full_config_json {
-        return Json(redact_config_for_response(full, is_admin)).into_response();
+    if let (Ok(fc), Ok(pm)) = (state.full_config.read(), state.profile_manager.lock()) {
+        let view = super::config_view::config_view(&fc, pm.base_cameras());
+        return Json(redact_config_for_response(view, is_admin)).into_response();
     }
 
     // Minimal synthesized fallback when Python hasn't pushed full_config_json
@@ -639,6 +647,33 @@ async fn config_set(
     }
 
     if b.skip_save {
+        let mut doc = {
+            let fc = state
+                .full_config
+                .read()
+                .map(|c| c.clone())
+                .unwrap_or_default();
+            serde_json::to_value(&fc).unwrap_or_else(|_| json!({}))
+        };
+        frigate_config::yaml_edit::apply_dotted_updates(&mut doc, &b.replace_paths, &updates);
+        let mut updated_cfg: frigate_config::FrigateConfig = match serde_json::from_value(doc) {
+            Ok(c) => c,
+            Err(e) => {
+                return json_error(
+                    StatusCode::BAD_REQUEST,
+                    format!("Config validation error: {e}"),
+                );
+            }
+        };
+        if let Err(e) = updated_cfg.normalize_and_validate() {
+            return json_error(StatusCode::BAD_REQUEST, e);
+        }
+        state.swap_frigate_config(updated_cfg);
+        if let Some(ref topic) = b.update_topic {
+            state
+                .dispatcher
+                .publish(topic, json!({}), false, false, false);
+        }
         return json_ok("Config applied in-memory");
     }
 

@@ -1446,6 +1446,7 @@ impl SemanticTriggerProcessor {
 pub struct AudioTranscriptionProcessor {
     config: AudioTranscriptionGlobalConfig,
     cache_dir: PathBuf,
+    ffmpeg_path: String,
     db: Arc<EmbeddingsDb>,
     whisper: Arc<dyn WhisperBackend>,
     embeddings: Option<Arc<EmbeddingsService>>,
@@ -1457,6 +1458,7 @@ impl AudioTranscriptionProcessor {
     pub fn new(
         config: AudioTranscriptionGlobalConfig,
         cache_dir: PathBuf,
+        ffmpeg_path: String,
         db: Arc<EmbeddingsDb>,
         whisper: Arc<dyn WhisperBackend>,
         embeddings: Option<Arc<EmbeddingsService>>,
@@ -1465,6 +1467,7 @@ impl AudioTranscriptionProcessor {
         Self {
             config,
             cache_dir,
+            ffmpeg_path,
             db,
             whisper,
             embeddings,
@@ -1488,6 +1491,7 @@ impl AudioTranscriptionProcessor {
 
         let cfg = self.config.clone();
         let cache_dir = self.cache_dir.clone();
+        let ffmpeg_path = self.ffmpeg_path.clone();
         let db = Arc::clone(&self.db);
         let whisper = Arc::clone(&self.whisper);
         let embeddings = self.embeddings.clone();
@@ -1504,6 +1508,7 @@ impl AudioTranscriptionProcessor {
                 transcribe_event_audio(
                     &cfg,
                     &cache_dir,
+                    &ffmpeg_path,
                     &db,
                     &whisper,
                     embeddings.as_deref(),
@@ -1522,9 +1527,11 @@ impl AudioTranscriptionProcessor {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn transcribe_event_audio(
     cfg: &AudioTranscriptionGlobalConfig,
     cache_dir: &Path,
+    ffmpeg_path: &str,
     db: &EmbeddingsDb,
     whisper: &Arc<dyn WhisperBackend>,
     embeddings: Option<&EmbeddingsService>,
@@ -1565,7 +1572,7 @@ fn transcribe_event_audio(
     let ss = (start_time - first_start).max(0.0);
     let dur = (end_time - start_time).clamp(1.0, 120.0);
 
-    let output = Command::new("ffmpeg")
+    let output = Command::new(ffmpeg_path)
         .args([
             "-hide_banner",
             "-loglevel",

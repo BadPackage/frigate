@@ -8,7 +8,7 @@ publish = false
 
 [dependencies]
 regex = "1"
-schemars = "0.8.22"
+schemars = "1.2.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
-serde-saphyr = "2"
+serde-saphyr = "3"

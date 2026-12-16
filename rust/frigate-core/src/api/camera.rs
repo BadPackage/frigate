@@ -361,10 +361,11 @@ async fn ffprobe_route(
         return json_error(StatusCode::NOT_FOUND, "No valid paths found");
     }
 
+    let ffprobe_path = cfg.ffprobe_path.clone();
     let results = tokio::task::spawn_blocking(move || {
         let mut out = Vec::with_capacity(targets.len());
         for path in targets {
-            let cmd = Command::new("ffprobe")
+            let cmd = Command::new(&ffprobe_path)
                 .args([
                     "-v",
                     "error",
@@ -443,8 +444,9 @@ async fn keyframe_analysis(
         return Json(json!({ "severity": "unknown" })).into_response();
     }
 
+    let ffprobe_path = cfg.ffprobe_path.clone();
     let res = tokio::task::spawn_blocking(move || {
-        let out = Command::new("ffprobe")
+        let out = Command::new(&ffprobe_path)
             .args([
                 "-v",
                 "error",
@@ -553,8 +555,9 @@ async fn ffprobe_snapshot(
     if !allowed_scheme || url.starts_with('-') || url.contains('\0') {
         return json_error(StatusCode::BAD_REQUEST, "Invalid stream URL scheme");
     }
+    let ffmpeg_path = cfg.ffmpeg_path.clone();
     let res = tokio::task::spawn_blocking(move || {
-        Command::new("ffmpeg")
+        Command::new(&ffmpeg_path)
             .args([
                 "-hide_banner",
                 "-loglevel",
