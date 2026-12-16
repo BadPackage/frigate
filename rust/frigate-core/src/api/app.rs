@@ -7,7 +7,7 @@ use std::process::Command;
 
 use axum::body::{Body, Bytes};
 use axum::extract::{Path as AxumPath, Query, State};
-use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
@@ -85,7 +85,7 @@ async fn config_schema(State(state): State<ApiState>) -> Response {
     if let Some(schema) = state.cfg().config_schema_json {
         return Json(schema).into_response();
     }
-    Json(json!({ "title": "FrigateConfig", "type": "object", "properties": {} })).into_response()
+    Json(frigate_config::generate_config_schema()).into_response()
 }
 
 /// Filter `/stats` for non-admin users so only permitted cameras and safe service
@@ -426,6 +426,9 @@ async fn get_profiles(State(state): State<ApiState>, headers: HeaderMap) -> Resp
     if let Some(info) = cfg.profiles_info_json {
         return Json(info).into_response();
     }
+    if let (Ok(pm), Ok(fc)) = (state.profile_manager.lock(), state.full_config.read()) {
+        return Json(pm.get_profile_info(&fc)).into_response();
+    }
     Json(json!({
         "active_profile": cfg.active_profile,
         "profiles": [],
@@ -554,81 +557,198 @@ async fn get_config_raw(State(state): State<ApiState>, headers: HeaderMap) -> Re
     }
 }
 
+#[derive(Deserialize, Default)]
+struct ConfigSaveQuery {
+    #[serde(default)]
+    save_option: String,
+}
+
 async fn config_save(
     State(state): State<ApiState>,
     headers: HeaderMap,
-    uri: Uri,
+    Query(q): Query<ConfigSaveQuery>,
     body: Bytes,
 ) -> Response {
     let cfg = state.cfg();
     if let Err(resp) = require_role(&headers, &cfg, &["admin"]) {
         return resp;
     }
-    let pq = uri
-        .path_and_query()
-        .map(|p| p.as_str())
-        .unwrap_or("/config/save");
-    state
-        .proxy_to_python(Method::POST, pq, &headers, body.to_vec())
-        .await
+    let raw = String::from_utf8_lossy(&body).into_owned();
+    if raw.trim().is_empty() {
+        return json_error(StatusCode::BAD_REQUEST, "Config body cannot be empty");
+    }
+    let config_file = frigate_config::types::find_config_file(&cfg.config_dir);
+    let parsed = match frigate_config::yaml_edit::save_raw_config(&config_file, &raw) {
+        Ok(p) => p,
+        Err(e) => return json_error(StatusCode::BAD_REQUEST, e),
+    };
+    state.swap_frigate_config(parsed);
+
+    if q.save_option == "restart" {
+        let _ = restart_process();
+        return json_ok(
+            "Config successfully saved, restarting (this can take up to one minute)...",
+        );
+    }
+    json_ok("Config successfully saved, restart to apply")
+}
+
+#[derive(Deserialize, Default)]
+struct ConfigSetBody {
+    #[serde(default = "default_one_i32")]
+    requires_restart: i32,
+    #[serde(default)]
+    update_topic: Option<String>,
+    #[serde(default)]
+    config_data: Option<Value>,
+    #[serde(default)]
+    skip_save: bool,
+    #[serde(default)]
+    replace_paths: Vec<String>,
+}
+
+fn default_one_i32() -> i32 {
+    1
 }
 
 async fn config_set(
     State(state): State<ApiState>,
     headers: HeaderMap,
     uri: Uri,
-    body: Bytes,
+    body: Option<Json<ConfigSetBody>>,
 ) -> Response {
     let cfg = state.cfg();
     if let Err(resp) = require_role(&headers, &cfg, &["admin"]) {
         return resp;
     }
-    let pq = uri
-        .path_and_query()
-        .map(|p| p.as_str())
-        .unwrap_or("/config/set");
+    let b = body.map(|j| j.0).unwrap_or_default();
+    let mut updates = BTreeMap::new();
+
+    // Query params take precedence over body.config_data
+    if let Some(q) = uri.query() {
+        for (k, v) in url::form_urlencoded::parse(q.as_bytes()) {
+            let parsed_val: Value = serde_json::from_str(&v).unwrap_or_else(|_| json!(v.as_ref()));
+            updates.insert(k.into_owned(), parsed_val);
+        }
+    }
+    if updates.is_empty()
+        && let Some(ref data) = b.config_data
+        && let Err(e) = frigate_config::yaml_edit::flatten_config_data(data, "", &mut updates)
+    {
+        return json_error(StatusCode::BAD_REQUEST, e);
+    }
+
+    if b.skip_save {
+        return json_ok("Config applied in-memory");
+    }
+
+    let config_file = frigate_config::types::find_config_file(&cfg.config_dir);
+    let updated_cfg = match frigate_config::yaml_edit::update_config_file(
+        &config_file,
+        &b.replace_paths,
+        &updates,
+    ) {
+        Ok(c) => c,
+        Err(e) => return json_error(StatusCode::BAD_REQUEST, e),
+    };
+
+    let keys: Vec<String> = updates.keys().cloned().collect();
     state
-        .proxy_to_python(Method::PUT, pq, &headers, body.to_vec())
-        .await
+        .dispatcher
+        .runtime_state
+        .read()
+        .unwrap()
+        .clear_for_yaml_keys(&keys);
+
+    if b.requires_restart == 0 || b.update_topic.is_some() {
+        state.swap_frigate_config(updated_cfg);
+        if let Some(ref topic) = b.update_topic {
+            state
+                .dispatcher
+                .publish(topic, json!({}), false, false, false);
+        }
+    }
+
+    let msg = if b.requires_restart == 0 {
+        "Config successfully updated"
+    } else {
+        "Config successfully updated, restart to apply"
+    };
+    Json(json!({
+        "success": true,
+        "message": msg,
+        "restream_synced": true,
+    }))
+    .into_response()
 }
 
-async fn genai_models(State(state): State<ApiState>, headers: HeaderMap, uri: Uri) -> Response {
-    let pq = uri
-        .path_and_query()
-        .map(|p| p.as_str())
-        .unwrap_or("/genai/models");
-    state
-        .proxy_to_python(Method::GET, pq, &headers, Vec::new())
+async fn genai_models(State(state): State<ApiState>, headers: HeaderMap) -> Response {
+    let cfg = state.cfg();
+    if let Err(resp) = require_role(&headers, &cfg, &["admin"]) {
+        return resp;
+    }
+    let genai = state.genai.clone();
+    let models = tokio::task::spawn_blocking(move || genai.list_models())
         .await
+        .unwrap_or_else(|_| json!({}));
+    Json(models).into_response()
 }
 
-async fn genai_roles(State(state): State<ApiState>, headers: HeaderMap, uri: Uri) -> Response {
-    let pq = uri
-        .path_and_query()
-        .map(|p| p.as_str())
-        .unwrap_or("/genai/roles");
-    state
-        .proxy_to_python(Method::GET, pq, &headers, Vec::new())
-        .await
+async fn genai_roles(State(state): State<ApiState>, headers: HeaderMap) -> Response {
+    let cfg = state.cfg();
+    if let Err(resp) = require_role(&headers, &cfg, &["admin"]) {
+        return resp;
+    }
+    Json(state.genai.role_info()).into_response()
+}
+
+#[derive(Deserialize)]
+struct GenAiProbeBody {
+    provider: String,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    api_key: Option<String>,
+    #[serde(default)]
+    base_url: Option<String>,
+    #[serde(default)]
+    provider_options: BTreeMap<String, Value>,
 }
 
 async fn genai_probe(
     State(state): State<ApiState>,
     headers: HeaderMap,
-    uri: Uri,
-    body: Bytes,
+    Json(body): Json<GenAiProbeBody>,
 ) -> Response {
     let cfg = state.cfg();
     if let Err(resp) = require_role(&headers, &cfg, &["admin"]) {
         return resp;
     }
-    let pq = uri
-        .path_and_query()
-        .map(|p| p.as_str())
-        .unwrap_or("/genai/probe");
-    state
-        .proxy_to_python(Method::POST, pq, &headers, body.to_vec())
-        .await
+    if crate::genai::GenAiProviderKind::parse(&body.provider).is_none() {
+        return json_error(StatusCode::BAD_REQUEST, "Unknown provider");
+    }
+    let api_key = if body.api_key.as_deref() == Some("__FRIGATE_SAVED_CREDENTIAL__") {
+        body.name
+            .as_deref()
+            .and_then(|n| state.genai.saved_api_key(n))
+    } else {
+        body.api_key
+    };
+    let probe_cfg = frigate_config::types::GenAiProviderConfig {
+        provider: body.provider,
+        api_key,
+        base_url: body.base_url,
+        model: String::new(),
+        roles: Vec::new(),
+        provider_options: body.provider_options,
+        runtime_options: BTreeMap::new(),
+    };
+    let genai = state.genai.clone();
+    match tokio::task::spawn_blocking(move || genai.probe(&probe_cfg)).await {
+        Ok(Ok(models)) => Json(json!({ "success": true, "models": models })).into_response(),
+        Ok(Err(e)) => Json(json!({ "success": false, "message": e })).into_response(),
+        Err(e) => Json(json!({ "success": false, "message": e.to_string() })).into_response(),
+    }
 }
 
 async fn vainfo(headers: HeaderMap) -> Response {
@@ -803,30 +923,31 @@ async fn get_logs(
     .into_response()
 }
 
+fn restart_process() -> bool {
+    if Path::new("/run/s6/services/frigate").exists() {
+        Command::new("s6-svc")
+            .args(["-r", "/run/s6/services/frigate"])
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false)
+    } else {
+        #[cfg(unix)]
+        unsafe {
+            libc::kill(libc::getpid(), libc::SIGTERM) == 0
+        }
+        #[cfg(not(unix))]
+        false
+    }
+}
+
 async fn restart(State(state): State<ApiState>, headers: HeaderMap) -> Response {
     let cfg = state.cfg();
     if let Err(resp) = require_role(&headers, &cfg, &["admin"]) {
         return resp;
     }
-    let result = tokio::task::spawn_blocking(|| {
-        if Path::new("/run/s6/services/frigate").exists() {
-            Command::new("s6-svc")
-                .args(["-r", "/run/s6/services/frigate"])
-                .status()
-                .map(|s| s.success())
-                .unwrap_or(false)
-        } else {
-            // Send SIGTERM to self so supervisor restarts us
-            #[cfg(unix)]
-            unsafe {
-                libc::kill(libc::getpid(), libc::SIGTERM) == 0
-            }
-            #[cfg(not(unix))]
-            false
-        }
-    })
-    .await
-    .unwrap_or(false);
+    let result = tokio::task::spawn_blocking(restart_process)
+        .await
+        .unwrap_or(false);
 
     if result {
         json_ok("Restarting (this can take up to one minute)...")
