@@ -1,5 +1,0 @@
-#!/usr/bin/env bash
-set -e
-
-# Ready once the control ZMQ IPC socket is bound
-while ! test -S /tmp/cache/core_comms; do sleep 0.2; done

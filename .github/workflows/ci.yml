@@ -17,9 +17,6 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  PYTHON_VERSION: "3.14"
-
 jobs:
   amd64_build:
     runs-on: ubuntu-22.04
@@ -73,7 +70,7 @@ jobs:
           # simulate a root-era install: root-owned 0600 jwt secret pre-exists
           docker run --rm -v /tmp/frigate-config:/config --entrypoint bash \
             ${{ steps.setup.outputs.image-name }}-amd64 \
-            -c "python3 -c 'import secrets; open(\"/config/.jwt_secret\",\"w\").write(secrets.token_hex(64))' && chmod 600 /config/.jwt_secret && chown 0:0 /config/.jwt_secret"
+            -c "openssl rand -hex 64 > /config/.jwt_secret && chmod 600 /config/.jwt_secret && chown 0:0 /config/.jwt_secret"
           docker run -d --name frigate --shm-size 256m \
             -v /tmp/frigate-config:/config \
             -v /tmp/frigate-media:/media/frigate \
@@ -119,8 +116,12 @@ jobs:
               echo "$1 is running as root"; exit 1
             fi
           }
-          assert_nonroot python3
+          assert_nonroot frigate-core
           assert_nonroot frigate-stream
+          # verify zero Python in the runtime image
+          if docker exec frigate command -v python3 >/dev/null 2>&1; then
+            echo "python3 is still present in runtime image"; exit 1
+          fi
           # root-era jwt secret must have been captured by the sweep and the
           # auth stack must be functional: wrong creds => clean 401, not 500
           docker exec frigate stat -c %u /config/.jwt_secret | grep -qx "$(docker exec frigate id -u frigate)"
@@ -183,7 +184,7 @@ jobs:
           if [ "$up" -ne 1 ]; then echo "escape hatch container never healthy"; docker logs frigate-root; exit 1; fi
           ps_out=$(docker exec frigate-root ps -eo user=,comm=)
           echo "$ps_out"
-          echo "$ps_out" | grep -w python3 | grep -q '^root'
+          echo "$ps_out" | grep -w frigate-core | grep -q '^root'
           echo "$ps_out" | grep -w frigate-stream | grep -q '^root'
           # an if, not ! test: bash exempts negated commands from set -e
           if docker exec frigate-root test -f /config/.permissions_version; then
@@ -209,7 +210,7 @@ jobs:
           echo "$ps_out"
           # the listed service runs as root, and the http service with it,
           # since that runs the camera sessions
-          echo "$ps_out" | grep -w python3 | grep -q '^root'
+          echo "$ps_out" | grep -w frigate-core | grep -q '^root'
           echo "$ps_out" | grep -w frigate-stream | grep -q '^root'
           # the sweep still ran and the sentinel records the mode
           docker exec frigate-granular cat /config/.permissions_version | grep -qx "2:1000:1000:frigate"
@@ -381,7 +382,7 @@ jobs:
           # the point of this mode over docker's user:: the drop still happens
           ps_out=$(docker exec frigate-rod ps -eo user=,comm=)
           echo "$ps_out"
-          for svc in python3 frigate-stream; do
+          for svc in frigate-core frigate-stream; do
             if echo "$ps_out" | grep -w "$svc" | grep -q '^root'; then
               echo "$svc is running as root"; exit 1
             fi

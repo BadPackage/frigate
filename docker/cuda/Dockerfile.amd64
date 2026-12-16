@@ -2,39 +2,47 @@
 
 ARG DEBIAN_FRONTEND=noninteractive
 
-ARG PIP_BREAK_SYSTEM_PACKAGES=1
-
-FROM wheels AS cuda-wheels
-ARG PIP_BREAK_SYSTEM_PACKAGES
+FROM wget AS cuda-libs
+ARG DEBIAN_FRONTEND
 
 COPY docker/cuda/requirements-amd64.txt /requirements-cuda.txt
-COPY docker/main/requirements-wheels.txt /requirements-wheels.txt
 
-RUN  sed -i '/\[.*\]/d' /requirements-wheels.txt \
-    && pip3 wheel --wheel-dir=/cuda-wheels -c /requirements-wheels.txt -r /requirements-cuda.txt
+RUN --mount=type=bind,from=uv,source=/uv,target=/usr/local/bin/uv \
+    mkdir -p /cuda-libs/usr/local/lib/nvidia /tmp/nvidia-site \
+    && UV_CACHE_DIR=/tmp/uv-cache \
+        uv pip install --target /tmp/nvidia-site \
+        --python-version 3.14 --python-platform x86_64-manylinux_2_28 \
+        --only-binary :all: --no-deps \
+        -r /requirements-cuda.txt \
+    && find /tmp/nvidia-site/nvidia -type f \( -name '*.so' -o -name '*.so.*' \) \
+        -exec cp -a {} /cuda-libs/usr/local/lib/nvidia/ \; \
+    && find /tmp/nvidia-site/nvidia -type l \( -name '*.so' -o -name '*.so.*' \) \
+        -exec cp -a {} /cuda-libs/usr/local/lib/nvidia/ \; \
+    && chmod -R a+rX /cuda-libs \
+    && rm -rf /tmp/nvidia-site /tmp/uv-python /tmp/uv-cache /requirements-cuda.txt
 
-FROM wheels AS cuda-ort
-ARG PIP_BREAK_SYSTEM_PACKAGES
+FROM wget AS cuda-ort
+ARG DEBIAN_FRONTEND
 ARG ORT_GPU_VERSION="1.32.*"
 
-RUN mkdir -p /cuda-ort/usr/local/lib/onnxruntime /tmp/ort-gpu \
-    && pip3 download --no-deps --only-binary=:all: --dest /tmp/ort-gpu \
+RUN --mount=type=bind,from=uv,source=/uv,target=/usr/local/bin/uv \
+    mkdir -p /cuda-ort/usr/local/lib/onnxruntime /tmp/ort-site \
+    && UV_CACHE_DIR=/tmp/uv-cache \
+        uv pip install --target /tmp/ort-site \
+        --python-version 3.14 --python-platform x86_64-manylinux_2_28 \
+        --only-binary :all: --no-deps \
         "onnxruntime-gpu==${ORT_GPU_VERSION}" \
-    && unzip -j /tmp/ort-gpu/onnxruntime_gpu-*.whl \
-        'onnxruntime/capi/libonnxruntime*.so*' \
-        -d /cuda-ort/usr/local/lib/onnxruntime \
+    && cp -a /tmp/ort-site/onnxruntime/capi/libonnxruntime*.so* \
+        /cuda-ort/usr/local/lib/onnxruntime/ \
     && set -- /cuda-ort/usr/local/lib/onnxruntime/libonnxruntime.so.* \
     && [ -f "$1" ] \
-    && ln -s "$(basename "$1")" /cuda-ort/usr/local/lib/onnxruntime/libonnxruntime.so \
+    && ln -sf "$(basename "$1")" /cuda-ort/usr/local/lib/onnxruntime/libonnxruntime.so \
     && chmod -R a+rX /cuda-ort \
-    && rm -rf /tmp/ort-gpu
+    && rm -rf /tmp/ort-site /tmp/uv-python /tmp/uv-cache
 
 FROM deps AS frigate-cuda
-ARG PIP_BREAK_SYSTEM_PACKAGES
 
-RUN --mount=type=bind,from=cuda-wheels,source=/cuda-wheels,target=/deps/cuda-wheels \
-    pip3 install -U /deps/cuda-wheels/*.whl
-
+COPY --from=cuda-libs /cuda-libs/ /
 COPY --from=cuda-ort /cuda-ort/ /
 COPY --from=rootfs / /
 ENV FRIGATE_IMAGE_VARIANT=cuda
@@ -47,9 +55,7 @@ WORKDIR /opt/frigate/
 
 FROM devcontainer AS devcontainer-cuda
 
-RUN --mount=type=bind,from=cuda-wheels,source=/cuda-wheels,target=/deps/cuda-wheels \
-    pip3 install -U /deps/cuda-wheels/*.whl
-
+COPY --from=cuda-libs /cuda-libs/ /
 COPY --from=cuda-ort /cuda-ort/ /
 ENV ORT_DYLIB_PATH=/usr/local/lib/onnxruntime/libonnxruntime.so
 COPY docker/cuda/detector/rootfs/etc/ld.so.conf.d /etc/ld.so.conf.d

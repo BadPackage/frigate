@@ -15,6 +15,12 @@ target "_build_args" {
   platforms = ["linux/${ARCH}"]
 }
 
+target uv {
+  dockerfile = "docker/main/Dockerfile"
+  target = "uv"
+  inherits = ["_build_args"]
+}
+
 target wget {
   dockerfile = "docker/main/Dockerfile"
   target = "wget"
@@ -33,12 +39,6 @@ target rootfs {
   inherits = ["_build_args"]
 }
 
-target wheels {
-  dockerfile = "docker/main/Dockerfile"
-  target = "wheels"
-  inherits = ["_build_args"]
-}
-
 target devcontainer {
   dockerfile = "docker/main/Dockerfile"
   platforms = ["linux/amd64"]
@@ -49,8 +49,8 @@ target "cuda" {
   dockerfile = "docker/cuda/Dockerfile.${ARCH}"
   context = "."
   contexts = {
+    uv = "target:uv",
     wget = "target:wget",
-    wheels = "target:wheels",
     deps = "target:deps",
     rootfs = "target:rootfs"
   }
@@ -62,7 +62,8 @@ target "devcontainer-cuda" {
   dockerfile = "docker/cuda/Dockerfile.amd64"
   context = "."
   contexts = {
-    wheels = "target:wheels",
+    uv = "target:uv",
+    wget = "target:wget",
     devcontainer = "target:devcontainer"
   }
   platforms = ["linux/amd64"]

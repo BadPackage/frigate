@@ -55,7 +55,7 @@ fn default_acme_root() -> PathBuf {
 }
 
 fn default_api() -> String {
-    "127.0.0.1:5001".into()
+    "127.0.0.1:5003".into()
 }
 
 fn default_mqtt_ws() -> String {
@@ -66,7 +66,7 @@ fn default_stream() -> String {
     "127.0.0.1:1984".into()
 }
 
-/// What `get_http_settings.py` prints, from Frigate's config file.
+/// What `frigate-core http-settings` prints, from Frigate's config file.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Settings {
     pub internal: Vec<String>,

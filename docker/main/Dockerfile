@@ -3,9 +3,6 @@
 # https://askubuntu.com/questions/972516/debian-frontend-environment-variable
 ARG DEBIAN_FRONTEND=noninteractive
 
-# Globally set pip break-system-packages option to avoid having to specify it every time
-ARG PIP_BREAK_SYSTEM_PACKAGES=1
-
 ARG BASE_IMAGE=debian:13
 ARG SLIM_BASE=debian:13-slim
 
@@ -15,13 +12,11 @@ ARG BASE_HOOK=
 FROM ghcr.io/astral-sh/uv:0.13.13 AS uv
 
 FROM ${BASE_IMAGE} AS base
-ARG PIP_BREAK_SYSTEM_PACKAGES
 ARG BASE_HOOK
 
 RUN sh -c "$BASE_HOOK"
 
 FROM ${SLIM_BASE} AS slim-base
-ARG PIP_BREAK_SYSTEM_PACKAGES
 ARG BASE_HOOK
 
 RUN sh -c "$BASE_HOOK"
@@ -158,52 +153,6 @@ ARG TARGETARCH
 RUN --mount=type=bind,source=docker/main/install_s6_overlay.sh,target=/deps/install_s6_overlay.sh \
     /deps/install_s6_overlay.sh
 
-
-FROM base AS wheels
-ARG DEBIAN_FRONTEND
-ARG TARGETARCH
-ARG DEBUG=false
-
-# Use a separate container to build wheels to prevent build dependencies in final image
-RUN apt-get -qq update \
-    && apt-get -qq install -y \
-    apt-transport-https wget unzip \
-    && apt-get -qq update \
-    && apt-get -qq install -y \
-    # opencv dependencies
-    build-essential cmake git pkg-config libgtk-3-dev \
-    libavcodec-dev libavformat-dev libswscale-dev libv4l-dev \
-    libxvidcore-dev libx264-dev libjpeg-dev libpng-dev libtiff-dev \
-    openexr libssl-dev \
-    libtbbmalloc2 libtbb-dev libdc1394-dev libopenexr-dev \
-    libgstreamer-plugins-base1.0-dev libgstreamer1.0-dev \
-    # sqlite3 dependencies
-    tclsh && \
-    rm -rf /var/lib/apt/lists/*
-
-RUN --mount=type=bind,from=uv,source=/uv,target=/deps/uv \
-    --mount=type=bind,source=docker/main/install_python.sh,target=/deps/install_python.sh \
-    /deps/install_python.sh
-
-RUN wget -q https://bootstrap.pypa.io/get-pip.py -O get-pip.py \
-    && sed -i 's/args.append("setuptools")/args.append("setuptools==77.0.3")/' get-pip.py \
-    && python3 get-pip.py "pip"
-
-COPY docker/main/requirements.txt /requirements.txt
-COPY docker/main/requirements-dev.txt /requirements-dev.txt
-
-RUN pip3 install -r /requirements.txt
-
-# Build pysqlite3 from source
-COPY docker/main/build_pysqlite3.sh /build_pysqlite3.sh
-RUN /build_pysqlite3.sh
-
-COPY docker/main/requirements-wheels.txt /requirements-wheels.txt
-RUN pip3 wheel --wheel-dir=/wheels -r /requirements-wheels.txt && \
-    if [ "$DEBUG" = "true" ]; then \
-        pip3 wheel --wheel-dir=/wheels -r /requirements-dev.txt; \
-    fi
-
 # Collect deps in a single layer
 FROM scratch AS deps-rootfs
 COPY --from=sqlite-vec /usr/local/lib/ /usr/local/lib/
@@ -215,13 +164,13 @@ COPY --from=rust /rootfs/ /
 COPY docker/main/rootfs/ /
 
 
-# Frigate deps (ffmpeg, python, s6-overlay, etc)
+# Frigate runtime dependencies (FFmpeg, s6-overlay, Rust binaries, ONNX models)
 FROM slim-base AS deps
 LABEL org.opencontainers.image.source="https://github.com/BadPackage/frigate" \
       org.opencontainers.image.url="https://github.com/BadPackage/frigate" \
       org.opencontainers.image.authors="BadPackage" \
       org.opencontainers.image.title="frigate" \
-      org.opencontainers.image.description="BadPackage fork of Frigate NVR with a Rust camera and detection path"
+      org.opencontainers.image.description="BadPackage fork of Frigate NVR running a pure-Rust runtime"
 
 ARG TARGETARCH
 ARG BASE_IMAGE
@@ -234,25 +183,13 @@ ARG APT_KEY_DONT_WARN_ON_DANGEROUS_USAGE=DontWarn
 ENV NVIDIA_VISIBLE_DEVICES=all
 ENV NVIDIA_DRIVER_CAPABILITIES="compute,video,utility"
 
-# Set OpenCV ffmpeg loglevel to fatal: https://ffmpeg.org/doxygen/trunk/log_8h.html
-ENV OPENCV_FFMPEG_LOGLEVEL=8
-
-# Set NumPy to ignore getlimits warning
-ENV PYTHONWARNINGS="ignore:::numpy.core.getlimits"
-
 # Disable ONNX Runtime's usage telemetry to Microsoft
 ENV ORT_DISABLE_TELEMETRY=1
-
-ENV PATH="/usr/local/python/current/bin:${PATH}"
 
 # Install dependencies
 RUN --mount=type=bind,source=docker/main/install_deps.sh,target=/deps/install_deps.sh \
     --mount=type=bind,source=docker/main/fetch_ffmpeg.sh,target=/deps/fetch_ffmpeg.sh \
     /deps/install_deps.sh
-
-RUN --mount=type=bind,from=uv,source=/uv,target=/deps/uv \
-    --mount=type=bind,source=docker/main/install_python.sh,target=/deps/install_python.sh \
-    /deps/install_python.sh
 
 # Runtime users. frigate may be remapped at start via PUID/PGID (init-usermod)
 # or replaced entirely with docker's --user. The stream server runs as a
@@ -268,13 +205,6 @@ RUN groupadd -o --gid 1000 frigate \
 
 ENV DEFAULT_FFMPEG_VERSION="9.1"
 ENV INCLUDED_FFMPEG_VERSIONS="${DEFAULT_FFMPEG_VERSION}"
-
-RUN wget -q https://bootstrap.pypa.io/get-pip.py -O get-pip.py \
-    && sed -i 's/args.append("setuptools")/args.append("setuptools==77.0.3")/' get-pip.py \
-    && python3 get-pip.py "pip"
-
-RUN --mount=type=bind,from=wheels,source=/wheels,target=/deps/wheels \
-    pip3 install -U /deps/wheels/*.whl
 
 COPY --from=deps-rootfs / /
 
@@ -320,9 +250,7 @@ ENV FRIGATE_RUN_AS_ROOT=true
 # But start a fake service for simulating the logs
 COPY docker/main/fake_frigate_run /etc/s6-overlay/s6-rc.d/frigate/run
 
-# Create symbolic link to the frigate source code
-RUN mkdir -p /opt/frigate \
-    && ln -svf /workspace/frigate/frigate /opt/frigate/frigate
+RUN mkdir -p /opt/frigate
 
 # Install Node 26
 RUN curl -SLO https://deb.nodesource.com/nsolid_setup_deb.sh && \
@@ -337,9 +265,6 @@ WORKDIR /workspace/frigate
 RUN apt-get update \
     && apt-get install make -y \
     && rm -rf /var/lib/apt/lists/*
-
-RUN --mount=type=bind,source=./docker/main/requirements-dev.txt,target=/workspace/frigate/requirements-dev.txt \
-    pip3 install -r requirements-dev.txt
 
 HEALTHCHECK NONE
 
@@ -361,8 +286,6 @@ RUN npm run build
 FROM scratch AS rootfs
 
 WORKDIR /opt/frigate/
-COPY frigate frigate/
-COPY migrations migrations/
 COPY --from=web-build /work/dist/ web/
 
 # Frigate final container
@@ -371,7 +294,3 @@ FROM deps-ort-${TARGETARCH} AS frigate
 WORKDIR /opt/frigate/
 COPY --from=rootfs / /
 ENV FRIGATE_IMAGE_VARIANT=standard
-
-# Pre-compile bytecode so a read-only rootfs doesn't force re-parsing the
-# source tree on every boot (pip-installed packages are already compiled)
-RUN python3 -m compileall -q -j0 /opt/frigate/frigate

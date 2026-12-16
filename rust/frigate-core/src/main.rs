@@ -185,11 +185,15 @@ async fn run_daemon() -> Result<(), String> {
                         "Failed loading {}: {e}; using default config",
                         cfg_file.display()
                     );
-                    (Some(FrigateConfig::default()), CoreConfig::default())
+                    let default_fc = FrigateConfig::default();
+                    let core = core_config_from_frigate(&default_fc, &config_dir);
+                    (Some(default_fc), core)
                 }
             }
         } else {
-            (Some(FrigateConfig::default()), CoreConfig::default())
+            let default_fc = FrigateConfig::default();
+            let core = core_config_from_frigate(&default_fc, &config_dir);
+            (Some(default_fc), core)
         }
     } else {
         (None, CoreConfig::default())
@@ -232,6 +236,84 @@ async fn run_daemon() -> Result<(), String> {
         let py_client = PythonCommsClient::new(python_comms);
         dispatcher.set_python_forwarder(Arc::new(move |topic, payload| {
             py_client.send(topic, payload);
+        }));
+    } else {
+        // Wire native Rust PTZ, profile, and WebPush token expiry handlers
+        let onvif = api_state.onvif.clone();
+        dispatcher.set_ptz_handler(Arc::new(move |cam, cmd| {
+            let onvif = onvif.clone();
+            std::thread::spawn(move || {
+                if let Err(e) = onvif.handle_command(&cam, &cmd) {
+                    warning!("ONVIF PTZ command '{cmd}' failed for {cam}: {e}");
+                }
+            });
+        }));
+
+        let profile_state = api_state.clone();
+        dispatcher.set_profile_handler(Arc::new(move |profile_name| {
+            let mut updated_cfg = profile_state
+                .full_config
+                .read()
+                .map(|c| c.clone())
+                .unwrap_or_default();
+            let res = profile_state
+                .profile_manager
+                .lock()
+                .map_err(|_| "profile lock poisoned".to_string())
+                .and_then(|mut pm| pm.activate(&mut updated_cfg, profile_name.as_deref()));
+            match res {
+                Ok(()) => {
+                    let state_str = updated_cfg
+                        .active_profile
+                        .clone()
+                        .unwrap_or_else(|| "none".to_string());
+                    profile_state.swap_frigate_config(updated_cfg);
+                    profile_state.dispatcher.publish(
+                        "profile/state",
+                        serde_json::Value::String(state_str),
+                        true,
+                        false,
+                        false,
+                    );
+                }
+                Err(e) => {
+                    warning!("Profile activation via MQTT/WS failed: {e}");
+                }
+            }
+        }));
+
+        let expire_bk = bookkeeping.clone();
+        dispatcher.set_expire_push_handler(Arc::new(move |username, endpoint| {
+            if let Some(db) = expire_bk.db() {
+                let _ = db.query(|conn| {
+                    let raw: Option<String> = conn
+                        .query_row(
+                            "SELECT notification_tokens FROM user WHERE username = ?1",
+                            rusqlite::params![username],
+                            |r| r.get(0),
+                        )
+                        .ok()
+                        .flatten();
+                    if let Some(json_str) = raw
+                        && let Ok(mut tokens) =
+                            serde_json::from_str::<Vec<serde_json::Value>>(&json_str)
+                    {
+                        let before = tokens.len();
+                        tokens.retain(|t| {
+                            t.get("endpoint").and_then(|v| v.as_str()) != Some(endpoint.as_str())
+                        });
+                        if tokens.len() != before
+                            && let Ok(serialized) = serde_json::to_string(&tokens)
+                        {
+                            let _ = conn.execute(
+                                "UPDATE user SET notification_tokens = ?1 WHERE username = ?2",
+                                rusqlite::params![serialized, username],
+                            );
+                        }
+                    }
+                    Ok(())
+                });
+            }
         }));
     }
 
