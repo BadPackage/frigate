@@ -1,20 +1,24 @@
-//! Shared HTTP API state, embeddings ZMQ client, and response helpers.
+//! Shared HTTP API state, embeddings ZMQ client, native Step 1.5 managers
+//! (GenAI, ONVIF, ProfileManager, DebugReplay), and response helpers.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::Json;
-use axum::body::Body;
-use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
+use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
+use frigate_config::{FrigateConfig, ProfileManager};
 use serde_json::{Value, json};
 
 use crate::bookkeeping::BookkeepingManager;
 use crate::config::CoreConfig;
 use crate::db::CoreDb;
 use crate::dispatcher::CoreDispatcher;
+use crate::genai::GenAiManager;
+use crate::onvif::OnvifController;
+use crate::supervision::core_config_from_frigate;
 
 use super::auth::AuthState;
 use super::export::ExportJobManager;
@@ -37,9 +41,19 @@ pub struct MediaSyncJob {
     pub error_message: Option<String>,
 }
 
+/// Active debug replay session state.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct DebugReplaySession {
+    pub job_id: String,
+    pub replay_camera: String,
+    pub source_camera: String,
+    pub start_time: f64,
+    pub end_time: f64,
+    pub live_ready: bool,
+}
+
 /// ZMQ REQ client talking to `frigate-detector`'s embeddings responder
-/// (`ipc:///tmp/cache/embeddings`). Fails fast if another call is in flight,
-/// matching `frigate/comms/embeddings_updater.py`.
+/// (`ipc:///tmp/cache/embeddings`).
 #[derive(Clone)]
 pub struct EmbeddingsZmqClient {
     endpoint: Arc<RwLock<String>>,
@@ -103,15 +117,20 @@ impl EmbeddingsZmqClient {
 #[derive(Clone)]
 pub struct ApiState {
     pub config: Arc<RwLock<CoreConfig>>,
+    pub full_config: Arc<RwLock<FrigateConfig>>,
+    pub profile_manager: Arc<Mutex<ProfileManager>>,
     pub dispatcher: Arc<CoreDispatcher>,
     pub bookkeeping: Arc<BookkeepingManager>,
     pub auth: Arc<AuthState>,
     pub notices: Arc<NoticeRegistry>,
+    pub genai: Arc<GenAiManager>,
+    pub onvif: Arc<OnvifController>,
     pub embeddings: EmbeddingsZmqClient,
     pub exports: Arc<ExportJobManager>,
     pub motion_search: Arc<MotionSearchManager>,
     pub media_sync_jobs: Arc<Mutex<HashMap<String, MediaSyncJob>>>,
     pub current_media_sync_id: Arc<Mutex<Option<String>>>,
+    pub debug_replay: Arc<Mutex<Option<DebugReplaySession>>>,
     pub enforce_default_admin: bool,
 }
 
@@ -121,12 +140,21 @@ impl ApiState {
         dispatcher: Arc<CoreDispatcher>,
         bookkeeping: Arc<BookkeepingManager>,
     ) -> Self {
-        let endpoint = config
+        let (endpoint, config_dir) = config
             .read()
-            .map(|c| c.embeddings_endpoint.clone())
-            .unwrap_or_else(|_| "ipc:///tmp/cache/embeddings".to_string());
+            .map(|c| (c.embeddings_endpoint.clone(), c.config_dir.clone()))
+            .unwrap_or_else(|_| {
+                (
+                    "ipc:///tmp/cache/embeddings".to_string(),
+                    std::path::PathBuf::from("/config"),
+                )
+            });
+        let full_cfg = FrigateConfig::default();
+        let profile_manager = Arc::new(Mutex::new(ProfileManager::new(&config_dir, &full_cfg)));
         let auth = Arc::new(AuthState::new(config.clone()));
         let notices = Arc::new(NoticeRegistry::new(bookkeeping.clone()));
+        let genai = GenAiManager::new(BTreeMap::new());
+        let onvif = OnvifController::new(BTreeMap::new());
         let exports = Arc::new(ExportJobManager::new(config.clone(), bookkeeping.clone()));
         let motion_search = Arc::new(MotionSearchManager::new(
             config.clone(),
@@ -135,20 +163,47 @@ impl ApiState {
 
         Self {
             config,
+            full_config: Arc::new(RwLock::new(full_cfg)),
+            profile_manager,
             dispatcher,
             bookkeeping,
             auth,
             notices,
+            genai,
+            onvif,
             embeddings: EmbeddingsZmqClient::new(endpoint),
             exports,
             motion_search,
             media_sync_jobs: Arc::new(Mutex::new(HashMap::new())),
             current_media_sync_id: Arc::new(Mutex::new(None)),
+            debug_replay: Arc::new(Mutex::new(None)),
             enforce_default_admin: true,
         }
     }
 
-    /// Initialize auth (admin user, JWT secret, session map) and notices after DB init.
+    /// Swap the live runtime `FrigateConfig` across all collaborators (port of
+    /// `frigate/api/config_util.py:swap_runtime_config`).
+    pub fn swap_frigate_config(&self, new_cfg: FrigateConfig) {
+        let config_dir = self.cfg().config_dir;
+        let new_core = core_config_from_frigate(&new_cfg, &config_dir);
+        let onvif_map: BTreeMap<_, _> = new_cfg
+            .cameras
+            .iter()
+            .map(|(k, c)| (k.clone(), c.onvif.clone()))
+            .collect();
+        self.genai.update_providers(new_cfg.genai.clone());
+        self.onvif.update_configs(onvif_map);
+        if let Ok(mut pm) = self.profile_manager.lock() {
+            pm.snapshot_base(&new_cfg);
+        }
+        if let Ok(mut fc) = self.full_config.write() {
+            *fc = new_cfg;
+        }
+        self.dispatcher.update_config(new_core);
+        self.on_config_updated();
+    }
+
+    /// Initialize auth (admin user, JWT secret, session map) after DB init.
     pub fn on_db_ready(&self) {
         if let Some(db) = self.bookkeeping.db() {
             self.auth.init_with_db(&db);
@@ -178,130 +233,6 @@ impl ApiState {
 
     pub fn cfg(&self) -> CoreConfig {
         self.config.read().map(|c| c.clone()).unwrap_or_default()
-    }
-
-    /// Forward a request to the co-located Python backend during the Step 1.4
-    /// transition for endpoints whose backing subsystem moves in Step 1.5
-    /// (GenAI, ONVIF, full YAML config save/validation).
-    pub async fn proxy_to_python(
-        &self,
-        method: Method,
-        path_and_query: &str,
-        req_headers: &HeaderMap,
-        body: Vec<u8>,
-    ) -> Response {
-        let Some(base) = self.cfg().python_api_url else {
-            return json_error(
-                StatusCode::NOT_IMPLEMENTED,
-                "Endpoint requires Step 1.5 native subsystem or FRIGATE_PYTHON_API_URL",
-            );
-        };
-        let url = format!("{}{}", base.trim_end_matches('/'), path_and_query);
-        let headers = req_headers.clone();
-
-        type ProxyOutput = (u16, Vec<(String, String)>, Vec<u8>);
-        let res = tokio::task::spawn_blocking(move || -> Result<ProxyOutput, String> {
-            let agent = ureq::Agent::config_builder()
-                .http_status_as_error(false)
-                .build()
-                .new_agent();
-
-            let mut resp = match method {
-                Method::GET => {
-                    let mut rb = agent.get(&url);
-                    for (name, val) in headers.iter() {
-                        let n = name.as_str();
-                        if matches!(
-                            n,
-                            "host" | "connection" | "content-length" | "transfer-encoding"
-                        ) {
-                            continue;
-                        }
-                        if let Ok(v) = val.to_str() {
-                            rb = rb.header(n, v);
-                        }
-                    }
-                    rb.call().map_err(|e| e.to_string())?
-                }
-                Method::DELETE => {
-                    let mut rb = agent.delete(&url);
-                    for (name, val) in headers.iter() {
-                        let n = name.as_str();
-                        if matches!(
-                            n,
-                            "host" | "connection" | "content-length" | "transfer-encoding"
-                        ) {
-                            continue;
-                        }
-                        if let Ok(v) = val.to_str() {
-                            rb = rb.header(n, v);
-                        }
-                    }
-                    rb.call().map_err(|e| e.to_string())?
-                }
-                Method::POST | Method::PUT | Method::PATCH => {
-                    let mut rb = match method {
-                        Method::POST => agent.post(&url),
-                        Method::PUT => agent.put(&url),
-                        _ => agent.patch(&url),
-                    };
-                    for (name, val) in headers.iter() {
-                        let n = name.as_str();
-                        if matches!(
-                            n,
-                            "host" | "connection" | "content-length" | "transfer-encoding"
-                        ) {
-                            continue;
-                        }
-                        if let Ok(v) = val.to_str() {
-                            rb = rb.header(n, v);
-                        }
-                    }
-                    rb.send(&body[..]).map_err(|e| e.to_string())?
-                }
-                _ => return Err(format!("Unsupported method {method}")),
-            };
-
-            let status = resp.status().as_u16();
-            let mut resp_headers = Vec::new();
-            for (k, v) in resp.headers().iter() {
-                if let Ok(vs) = v.to_str() {
-                    resp_headers.push((k.as_str().to_string(), vs.to_string()));
-                }
-            }
-            let bytes = resp.body_mut().read_to_vec().map_err(|e| e.to_string())?;
-            Ok((status, resp_headers, bytes))
-        })
-        .await;
-
-        match res {
-            Ok(Ok((status, resp_headers, bytes))) => {
-                let mut builder = Response::builder()
-                    .status(StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY));
-                for (k, v) in resp_headers {
-                    if matches!(
-                        k.to_ascii_lowercase().as_str(),
-                        "transfer-encoding" | "connection" | "content-length"
-                    ) {
-                        continue;
-                    }
-                    if let (Ok(hn), Ok(hv)) = (
-                        HeaderName::from_bytes(k.as_bytes()),
-                        HeaderValue::from_str(&v),
-                    ) {
-                        builder = builder.header(hn, hv);
-                    }
-                }
-                builder
-                    .body(Body::from(bytes))
-                    .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
-            }
-            Ok(Err(e)) => json_error(StatusCode::BAD_GATEWAY, format!("Upstream error: {e}")),
-            Err(e) => json_error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Proxy task error: {e}"),
-            ),
-        }
     }
 }
 

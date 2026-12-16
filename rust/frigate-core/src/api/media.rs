@@ -8,7 +8,7 @@ use std::process::Command;
 use axum::body::Body;
 use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::header::{CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_TYPE};
-use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri};
+use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get};
 use axum::{Json, Router};
@@ -1400,16 +1400,21 @@ async fn camera_ptz_info(
     State(state): State<ApiState>,
     headers: HeaderMap,
     AxumPath(camera_name): AxumPath<String>,
-    uri: Uri,
 ) -> Response {
     let cfg = state.cfg();
     if let Err(resp) = require_camera_access(&headers, &cfg, &camera_name) {
         return resp;
     }
-    let pq = uri.path_and_query().map(|p| p.as_str()).unwrap_or("/");
-    state
-        .proxy_to_python(Method::GET, pq, &headers, Vec::new())
-        .await
+    if !cfg.cameras.contains_key(&camera_name) {
+        return json_error(StatusCode::NOT_FOUND, "Camera not found");
+    }
+    let onvif = state.onvif.clone();
+    let cam = camera_name.clone();
+    match tokio::task::spawn_blocking(move || onvif.get_camera_info(&cam)).await {
+        Ok(Ok(info)) => Json(info).into_response(),
+        Ok(Err(e)) => json_error(StatusCode::NOT_FOUND, e),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
 }
 
 async fn camera_grid(

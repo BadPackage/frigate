@@ -13,6 +13,7 @@ axum = { version = "0.8", features = ["ws"] }
 base64 = "0.23"
 bytes = "1"
 crc32fast = "1"
+frigate-config = { path = "../frigate-config" }
 futures = "0.3"
 hkdf = "0.13"
 hmac = "0.13"
@@ -30,6 +31,7 @@ rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", 
 rustls-pki-types = { version = "1", features = ["std"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
+sha1 = "0.11"
 sha2 = "0.11.3"
 subtle = "2"
 tokio = { version = "1", features = ["full"] }

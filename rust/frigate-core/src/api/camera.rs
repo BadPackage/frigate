@@ -6,7 +6,7 @@ use std::process::Command;
 
 use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
-use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri};
+use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, put};
 use axum::{Json, Router};
@@ -661,34 +661,108 @@ async fn reolink_detect(
     }
 }
 
-async fn onvif_probe(State(state): State<ApiState>, headers: HeaderMap, uri: Uri) -> Response {
-    let cfg = state.cfg();
-    if let Err(resp) = require_role(&headers, &cfg, &["admin"]) {
-        return resp;
-    }
-    let pq = uri
-        .path_and_query()
-        .map(|p| p.as_str())
-        .unwrap_or("/onvif/probe");
-    state
-        .proxy_to_python(Method::GET, pq, &headers, Vec::new())
-        .await
+#[derive(Deserialize)]
+struct OnvifProbeQuery {
+    host: String,
+    #[serde(default = "default_onvif_probe_port")]
+    port: u16,
+    #[serde(default)]
+    username: String,
+    #[serde(default)]
+    password: String,
 }
 
-async fn delete_camera(
+fn default_onvif_probe_port() -> u16 {
+    80
+}
+
+async fn onvif_probe(
     State(state): State<ApiState>,
     headers: HeaderMap,
-    AxumPath(_camera_name): AxumPath<String>,
-    uri: Uri,
+    Query(q): Query<OnvifProbeQuery>,
 ) -> Response {
     let cfg = state.cfg();
     if let Err(resp) = require_role(&headers, &cfg, &["admin"]) {
         return resp;
     }
-    let pq = uri.path_and_query().map(|p| p.as_str()).unwrap_or("/");
+    let res = tokio::task::spawn_blocking(move || {
+        crate::onvif::probe_onvif_camera(&q.host, q.port, &q.username, &q.password)
+    })
+    .await;
+    match res {
+        Ok(Ok(val)) => Json(val).into_response(),
+        Ok(Err(e)) => json_error(StatusCode::SERVICE_UNAVAILABLE, e),
+        Err(e) => json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+#[derive(Deserialize, Default)]
+struct DeleteCameraQuery {
+    #[serde(default)]
+    delete_exports: bool,
+}
+
+async fn delete_camera(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    AxumPath(camera_name): AxumPath<String>,
+    Query(q): Query<DeleteCameraQuery>,
+) -> Response {
+    let cfg = state.cfg();
+    if let Err(resp) = require_role(&headers, &cfg, &["admin"]) {
+        return resp;
+    }
+    if !cfg.cameras.contains_key(&camera_name) {
+        return json_error(StatusCode::NOT_FOUND, "Camera not found");
+    }
+
+    let config_file = frigate_config::types::find_config_file(&cfg.config_dir);
+    let updated =
+        match frigate_config::yaml_edit::delete_camera_from_config(&config_file, &camera_name) {
+            Ok(c) => c,
+            Err(e) => return json_error(StatusCode::BAD_REQUEST, e),
+        };
+
+    let mut counts = Map::new();
+    if let Ok(db) = state.db() {
+        let _ = db.query(|conn| {
+            let ev = conn.execute("DELETE FROM event WHERE camera = ?1", [&camera_name])?;
+            let rec = conn.execute("DELETE FROM recordings WHERE camera = ?1", [&camera_name])?;
+            let rev = conn.execute(
+                "DELETE FROM reviewsegment WHERE camera = ?1",
+                [&camera_name],
+            )?;
+            let prev = conn.execute("DELETE FROM previews WHERE camera = ?1", [&camera_name])?;
+            let tl = conn.execute("DELETE FROM timeline WHERE camera = ?1", [&camera_name])?;
+            let reg = conn.execute("DELETE FROM regions WHERE camera = ?1", [&camera_name])?;
+            counts.insert("events".to_string(), json!(ev));
+            counts.insert("recordings".to_string(), json!(rec));
+            counts.insert("review_segments".to_string(), json!(rev));
+            counts.insert("previews".to_string(), json!(prev));
+            counts.insert("timeline".to_string(), json!(tl));
+            counts.insert("regions".to_string(), json!(reg));
+            if q.delete_exports {
+                let exp = conn.execute("DELETE FROM export WHERE camera = ?1", [&camera_name])?;
+                counts.insert("exports".to_string(), json!(exp));
+            }
+            Ok(())
+        });
+    }
+
     state
-        .proxy_to_python(Method::DELETE, pq, &headers, Vec::new())
-        .await
+        .dispatcher
+        .runtime_state
+        .read()
+        .unwrap()
+        .clear_camera(&camera_name);
+    state.swap_frigate_config(updated);
+
+    Json(json!({
+        "success": true,
+        "message": format!("Camera '{camera_name}' deleted."),
+        "cleanup": Value::Object(counts),
+    }))
+    .into_response()
 }
 
 #[derive(Deserialize)]
