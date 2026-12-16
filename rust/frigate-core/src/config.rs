@@ -86,10 +86,6 @@ fn default_core_comms() -> String {
     "ipc:///tmp/cache/core_comms".to_string()
 }
 
-fn default_python_comms() -> String {
-    "ipc:///tmp/cache/comms".to_string()
-}
-
 fn default_proxy_pub() -> String {
     "ipc:///tmp/cache/proxy_pub".to_string()
 }
@@ -198,8 +194,6 @@ fn default_version() -> String {
 pub struct CoreIpcConfig {
     #[serde(default = "default_core_comms")]
     pub core_comms: String,
-    #[serde(default = "default_python_comms")]
-    pub python_comms: String,
     #[serde(default = "default_proxy_pub")]
     pub proxy_pub: String,
     #[serde(default = "default_proxy_sub")]
@@ -210,7 +204,6 @@ impl Default for CoreIpcConfig {
     fn default() -> Self {
         Self {
             core_comms: default_core_comms(),
-            python_comms: default_python_comms(),
             proxy_pub: default_proxy_pub(),
             proxy_sub: default_proxy_sub(),
         }

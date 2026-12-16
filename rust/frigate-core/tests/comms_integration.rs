@@ -6,7 +6,7 @@
 //! - Exact initial retained MQTT topic set matching Python's `MqttClient`
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use frigate_core::config::{CameraCoreConfig, CoreConfig, ToggleConfig};
@@ -102,11 +102,6 @@ async fn live_ws_server_enforces_origin_and_camera_scoping_and_forwards_commands
         .insert("back".to_string(), CameraCoreConfig::default());
 
     let dispatcher = CoreDispatcher::new(Arc::new(RwLock::new(cfg)));
-    let forwarded = Arc::new(Mutex::new(Vec::<(String, Value)>::new()));
-    let fwd_clone = forwarded.clone();
-    dispatcher.set_python_forwarder(Arc::new(move |topic, payload| {
-        fwd_clone.lock().unwrap().push((topic.to_string(), payload));
-    }));
     dispatcher.start_transports();
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -131,15 +126,12 @@ async fn live_ws_server_enforces_origin_and_camera_scoping_and_forwards_commands
         assert!(resp.starts_with("HTTP/1.1 403"), "expected 403, got {resp}");
     }
 
-    // 2. Inbound command routing through CoreDispatcher
+    // 2. Inbound command routing updates live CoreConfig directly in Rust
     dispatcher.receive_inbound("front/detect/set", json!("OFF"));
     tokio::time::sleep(Duration::from_millis(20)).await;
     {
-        let f = forwarded.lock().unwrap();
-        assert_eq!(f.len(), 1);
-        assert_eq!(f[0].0, "core_inbound_command");
-        assert_eq!(f[0].1["topic"], "front/detect/set");
-        assert_eq!(f[0].1["payload"], "OFF");
+        let cfg = dispatcher.config.read().unwrap();
+        assert!(!cfg.cameras["front"].detect_enabled);
     }
 
     server.abort();

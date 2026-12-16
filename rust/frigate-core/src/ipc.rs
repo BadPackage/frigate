@@ -1,8 +1,7 @@
-//! ZMQ REP control/publish server (`ipc:///tmp/cache/core_comms`) and outbound
-//! ZMQ REQ forwarder to Python (`ipc:///tmp/cache/comms`).
+//! ZMQ REP control/publish server (`ipc:///tmp/cache/core_comms`).
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 
 use base64::Engine as _;
@@ -16,60 +15,6 @@ use crate::bookkeeping::stats::GenAiStatsCache;
 use crate::config::CoreConfig;
 use crate::db::embeddings::TriggerRow;
 use crate::dispatcher::CoreDispatcher;
-
-pub struct PythonCommsClient {
-    ctx: zmq::Context,
-    endpoint: String,
-    socket: Mutex<Option<zmq::Socket>>,
-}
-
-impl PythonCommsClient {
-    pub fn new(endpoint: String) -> Arc<Self> {
-        Arc::new(Self {
-            ctx: zmq::Context::new(),
-            endpoint,
-            socket: Mutex::new(None),
-        })
-    }
-
-    fn connect_req(&self) -> Result<zmq::Socket, String> {
-        let sock = self
-            .ctx
-            .socket(zmq::REQ)
-            .map_err(|e| format!("python comms REQ socket: {e}"))?;
-        let _ = sock.set_linger(0);
-        let _ = sock.set_rcvtimeo(5000);
-        let _ = sock.set_sndtimeo(5000);
-        sock.connect(&self.endpoint)
-            .map_err(|e| format!("python comms connect {}: {e}", self.endpoint))?;
-        Ok(sock)
-    }
-
-    pub fn send(&self, topic: &str, payload: Value) {
-        let Ok(body) = serde_json::to_string(&json!([topic, payload])) else {
-            return;
-        };
-        let mut guard = self.socket.lock().unwrap();
-        if guard.is_none() {
-            match self.connect_req() {
-                Ok(s) => *guard = Some(s),
-                Err(e) => {
-                    warning!("{e}");
-                    return;
-                }
-            }
-        }
-        let ok = if let Some(sock) = guard.as_ref() {
-            sock.send(&body, 0).is_ok() && sock.recv_bytes(0).is_ok()
-        } else {
-            false
-        };
-        if !ok {
-            // Reset broken REQ socket state machine
-            *guard = None;
-        }
-    }
-}
 
 pub struct CoreIpcServer {
     stop: Arc<AtomicBool>,

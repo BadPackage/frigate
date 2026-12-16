@@ -38,7 +38,6 @@ pub const SUB_COMMAND_TOPICS: &[&str] = &["motion_mask", "object_mask", "zone"];
 pub const GLOBAL_SET_COMMANDS: &[&str] = &["notifications", "profile"];
 pub const BARE_COMMANDS: &[&str] = &["onConnect", "restart"];
 
-pub type PythonForwarder = Arc<dyn Fn(&str, Value) + Send + Sync>;
 pub type PtzCommandHandler = Arc<dyn Fn(String, String) + Send + Sync>;
 pub type ProfileCommandHandler = Arc<dyn Fn(Option<String>) + Send + Sync>;
 pub type ExpirePushTokenHandler = Arc<dyn Fn(String, String) + Send + Sync>;
@@ -62,7 +61,6 @@ pub struct CoreDispatcher {
     pub webpush: RwLock<Option<Arc<WebPushHandle>>>,
     pub runtime_state: RwLock<RuntimeStatePersistence>,
     pub snapshots: RwLock<CachedSnapshots>,
-    python_forwarder: RwLock<Option<PythonForwarder>>,
     ptz_handler: RwLock<Option<PtzCommandHandler>>,
     profile_handler: RwLock<Option<ProfileCommandHandler>>,
     expire_push_handler: RwLock<Option<ExpirePushTokenHandler>>,
@@ -84,15 +82,10 @@ impl CoreDispatcher {
             webpush: RwLock::new(None),
             runtime_state: RwLock::new(RuntimeStatePersistence::new(rt_path)),
             snapshots: RwLock::new(snaps),
-            python_forwarder: RwLock::new(None),
             ptz_handler: RwLock::new(None),
             profile_handler: RwLock::new(None),
             expire_push_handler: RwLock::new(None),
         })
-    }
-
-    pub fn set_python_forwarder(&self, cb: PythonForwarder) {
-        *self.python_forwarder.write().unwrap() = Some(cb);
     }
 
     pub fn set_ptz_handler(&self, cb: PtzCommandHandler) {
@@ -126,11 +119,6 @@ impl CoreDispatcher {
                 let handler = disp_wp_exp.expire_push_handler.read().unwrap().clone();
                 if let Some(cb) = handler {
                     cb(user, endpoint);
-                } else {
-                    disp_wp_exp.forward_to_python(
-                        "core_expire_push_token",
-                        json!({"user": user, "endpoint": endpoint}),
-                    );
                 }
             }),
         );
@@ -167,13 +155,6 @@ impl CoreDispatcher {
         let rt_path = new_cfg.runtime_state_path.clone();
         *self.config.write().unwrap() = new_cfg;
         *self.runtime_state.write().unwrap() = RuntimeStatePersistence::new(rt_path);
-    }
-
-    fn forward_to_python(&self, topic: &str, payload: Value) {
-        let fwd = self.python_forwarder.read().unwrap().clone();
-        if let Some(cb) = fwd {
-            cb(topic, payload);
-        }
     }
 
     fn cache_snapshot_from_publish(&self, topic: &str, payload: &Value) {
@@ -474,9 +455,8 @@ impl CoreDispatcher {
             return;
         }
 
-        // Handle `notifications/set` directly in standalone mode
+        // Handle `notifications/set` directly
         if topic == "notifications/set"
-            && self.python_forwarder.read().unwrap().is_none()
             && let Some(val_str) = payload.as_str()
         {
             let on = val_str.eq_ignore_ascii_case("ON");
@@ -492,8 +472,8 @@ impl CoreDispatcher {
             return;
         }
 
-        // Handle `restart` in standalone mode (SIGTERM so s6 cleanly restarts the service)
-        if topic == "restart" && self.python_forwarder.read().unwrap().is_none() {
+        // Handle `restart` (SIGTERM so s6 cleanly restarts the service)
+        if topic == "restart" {
             crate::info!("Received restart command; sending SIGTERM to self");
             #[cfg(unix)]
             unsafe {
@@ -514,43 +494,32 @@ impl CoreDispatcher {
             if crate::runtime_state::is_tracked_topic(cmd) {
                 self.runtime_state.read().unwrap().set(cam_name, cmd, on);
             }
-            if self.python_forwarder.read().unwrap().is_none() {
-                if let Some(cam) = self.config.write().unwrap().cameras.get_mut(cam_name) {
-                    match cmd {
-                        "detect" => cam.detect_enabled = on,
-                        "enabled" => cam.enabled = on,
-                        "snapshots" => cam.snapshots_enabled = on,
-                        "recordings" => cam.record.enabled = on,
-                        "audio" => cam.audio.enabled = on,
-                        "audio_transcription" => cam.audio_transcription.enabled = on,
-                        "notifications" => cam.notifications.enabled = on,
-                        "ptz_autotracker" => cam.ptz_autotracker.enabled = on,
-                        "review_alerts" => cam.review_alerts.enabled = on,
-                        "review_detections" => cam.review_detections.enabled = on,
-                        "object_descriptions" => cam.object_descriptions.enabled = on,
-                        "review_descriptions" => cam.review_descriptions.enabled = on,
-                        _ => {}
-                    }
+            if let Some(cam) = self.config.write().unwrap().cameras.get_mut(cam_name) {
+                match cmd {
+                    "detect" => cam.detect_enabled = on,
+                    "enabled" => cam.enabled = on,
+                    "snapshots" => cam.snapshots_enabled = on,
+                    "recordings" => cam.record.enabled = on,
+                    "audio" => cam.audio.enabled = on,
+                    "audio_transcription" => cam.audio_transcription.enabled = on,
+                    "notifications" => cam.notifications.enabled = on,
+                    "ptz_autotracker" => cam.ptz_autotracker.enabled = on,
+                    "review_alerts" => cam.review_alerts.enabled = on,
+                    "review_detections" => cam.review_detections.enabled = on,
+                    "object_descriptions" => cam.object_descriptions.enabled = on,
+                    "review_descriptions" => cam.review_descriptions.enabled = on,
+                    _ => {}
                 }
-                let state = if on { "ON" } else { "OFF" };
-                self.publish(
-                    &format!("{cam_name}/{cmd}/state"),
-                    Value::String(state.to_string()),
-                    true,
-                    false,
-                    false,
-                );
-                return;
             }
+            let state = if on { "ON" } else { "OFF" };
+            self.publish(
+                &format!("{cam_name}/{cmd}/state"),
+                Value::String(state.to_string()),
+                true,
+                false,
+                false,
+            );
         }
-
-        self.forward_to_python(
-            "core_inbound_command",
-            json!({
-                "topic": topic,
-                "payload": payload,
-            }),
-        );
     }
 
     pub fn suspended_map(&self) -> BTreeMap<String, u64> {
