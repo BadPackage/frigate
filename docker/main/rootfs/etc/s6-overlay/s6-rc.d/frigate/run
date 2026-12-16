@@ -13,7 +13,7 @@ fi
 # Tell S6-Overlay not to restart this service
 s6-svc -O .
 
-echo "$(date +"%Y-%m-%d %H:%M:%S")  [INFO] Preparing Frigate..."
+log-line INFO frigate.s6.frigate "Preparing Frigate..."
 
 mkdir -p /tmp/cache
 if [[ "$(id -u)" -eq 0 && "$runs_as_root" -eq 0 ]]; then
@@ -36,9 +36,9 @@ run_as+=(env
     "LD_LIBRARY_PATH=${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${runtime_home}/.local/lib"
     "PATH=${PATH}:${runtime_home}/.local/bin")
 
-echo "$(date +"%Y-%m-%d %H:%M:%S")  [INFO] Starting Frigate..."
+log-line INFO frigate.s6.frigate "Starting Frigate..."
 
-cd /opt/frigate || echo "$(date +"%Y-%m-%d %H:%M:%S")  [ERROR] Failed to change working directory to /opt/frigate"
+cd /opt/frigate || log-line ERROR frigate.s6.frigate "Failed to change working directory to /opt/frigate"
 
 # Replace the bash process with frigate-core, redirecting stderr to stdout
 exec 2>&1

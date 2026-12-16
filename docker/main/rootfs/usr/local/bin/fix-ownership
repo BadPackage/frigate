@@ -29,17 +29,17 @@ while [[ "${1:-}" == --* ]]; do
         --dry-run) dry_run=1; shift ;;
         --sentinel)
             if [[ -z "${2:-}" ]]; then
-                echo "[ERROR] fix-ownership: --sentinel requires a file argument" >&2
+                log-line ERROR frigate.fix-ownership "--sentinel requires a file argument" >&2
                 exit 2
             fi
             sentinel="$2"; shift 2 ;;
         --mode)
             if [[ -z "${2:-}" ]]; then
-                echo "[ERROR] fix-ownership: --mode requires a value" >&2
+                log-line ERROR frigate.fix-ownership "--mode requires a value" >&2
                 exit 2
             fi
             mode="$2"; shift 2 ;;
-        *) echo "[ERROR] fix-ownership: unknown option $1" >&2; exit 2 ;;
+        *) log-line ERROR frigate.fix-ownership "unknown option $1" >&2; exit 2 ;;
     esac
 done
 
@@ -53,7 +53,7 @@ target_gid="$2"
 shift 2
 
 if [[ "$(id -u)" -ne 0 ]]; then
-    echo "[INFO] fix-ownership: not running as root, skipping (ownership is managed by the host in --user mode)"
+    log-line INFO frigate.fix-ownership "not running as root, skipping (ownership is managed by the host in --user mode)"
     exit 0
 fi
 
@@ -93,7 +93,7 @@ if [[ "$dry_run" -eq 0 && -n "$sentinel" ]]; then
     if existing=$(/usr/local/bin/safe-sentinel read "$sentinel" 2>/dev/null) && \
         { [[ "$existing" == "${sentinel_content}:unmanaged" ]] || \
             { [[ "$existing" == "$sentinel_content" ]] && [[ -z "$(first_mismatched_root "$@")" ]]; }; }; then
-        echo "[INFO] fix-ownership: ${target_uid}:${target_gid} (schema ${schema}) already applied, skipping"
+        log-line INFO frigate.fix-ownership "${target_uid}:${target_gid} (schema ${schema}) already applied, skipping"
         exit 0
     fi
 fi
@@ -106,11 +106,11 @@ for path in "$@"; do
     # otherwise record success and the volume would never be swept once added.
     if [[ ! -d "$path" ]]; then
         swept_clean=0
-        echo "[WARN] fix-ownership: $path does not exist, skipping; will retry on next boot"
+        log-line WARN frigate.fix-ownership "$path does not exist, skipping; will retry on next boot"
         continue
     fi
 
-    echo "[INFO] fix-ownership: scanning ${path} for ownership mismatches; this may take a while on large filesystems"
+    log-line INFO frigate.fix-ownership "scanning ${path} for ownership mismatches; this may take a while on large filesystems"
 
     # find may fail mid-walk on a live volume (file deleted under it) or on a
     # stale mount. Tolerate it rather than aborting under errexit, but never
@@ -129,12 +129,12 @@ for path in "$@"; do
             }
             END { print mismatched + 0 }'); then
         swept_clean=0
-        echo "[WARN] fix-ownership: could not scan ${path}; will retry on next boot"
+        log-line WARN frigate.fix-ownership "could not scan ${path}; will retry on next boot"
         continue
     fi
 
     if [[ "$count" -eq 0 ]]; then
-        echo "[INFO] fix-ownership: $path already owned by ${target_uid}:${target_gid}, nothing to do"
+        log-line INFO frigate.fix-ownership "$path already owned by ${target_uid}:${target_gid}, nothing to do"
         continue
     fi
 
@@ -142,12 +142,12 @@ for path in "$@"; do
     # anything behind a symlinked directory is outside this sweep. Following
     # them is not an option: a link could walk the chown out of the volume.
     if [[ -n "$(find "$path" -type l -xtype d -print -quit 2>/dev/null)" ]]; then
-        echo "[WARN] fix-ownership: ${path} contains symlinked directories; ownership behind them is not managed and must be aligned by hand"
+        log-line WARN frigate.fix-ownership "${path} contains symlinked directories; ownership behind them is not managed and must be aligned by hand"
     fi
 
-    echo "[WARN] fix-ownership: adjusting ownership of ${count} entries under ${path}"
+    log-line WARN frigate.fix-ownership "adjusting ownership of ${count} entries under ${path}"
     if [[ "$dry_run" -eq 1 ]]; then
-        echo "[INFO] fix-ownership: dry run, not changing ${path}"
+        log-line INFO frigate.fix-ownership "dry run, not changing ${path}"
         continue
     fi
 
@@ -175,10 +175,10 @@ for path in "$@"; do
         else
             elapsed="${elapsed}s"
         fi
-        echo "[INFO] fix-ownership: finished ${path} in ${elapsed}"
+        log-line INFO frigate.fix-ownership "finished ${path} in ${elapsed}"
     else
         swept_clean=0
-        echo "[WARN] fix-ownership: some entries under ${path} could not be updated (deleted mid-sweep or chown denied); will retry on next mismatch"
+        log-line WARN frigate.fix-ownership "some entries under ${path} could not be updated (deleted mid-sweep or chown denied); will retry on next mismatch"
     fi
 done
 
@@ -187,9 +187,9 @@ if [[ "$dry_run" -eq 0 && -n "$sentinel" && "$swept_clean" -eq 1 ]]; then
     # the root can never match. Without this every boot would sweep again.
     unmanaged_root=$(first_mismatched_root "$@")
     if [[ -n "$unmanaged_root" ]]; then
-        echo "[WARN] fix-ownership: ${unmanaged_root} kept its owner after chown; its filesystem ignores ownership changes, so set the owner through its mount options"
+        log-line WARN frigate.fix-ownership "${unmanaged_root} kept its owner after chown; its filesystem ignores ownership changes, so set the owner through its mount options"
         sentinel_content="${sentinel_content}:unmanaged"
     fi
     /usr/local/bin/safe-sentinel write "$sentinel" "$sentinel_content" || \
-        echo "[WARN] fix-ownership: could not write ${sentinel}; the sweep will run again on next boot"
+        log-line WARN frigate.fix-ownership "could not write ${sentinel}; the sweep will run again on next boot"
 fi

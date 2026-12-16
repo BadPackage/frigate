@@ -247,11 +247,11 @@ impl StreamSupervisor {
 fn log_stream_line(line: &str) {
     let (level, msg) = line.split_once(' ').unwrap_or(("DEBUG", line));
     match level {
-        "ERROR" => error!("[stream] {msg}"),
-        "WARNING" | "WARN" => warning!("[stream] {msg}"),
-        "INFO" => info!("[stream] {msg}"),
-        "DEBUG" => debug!("[stream] {msg}"),
-        _ => debug!("[stream] {line}"),
+        "ERROR" => error!(target: "frigate.stream", "{msg}"),
+        "WARNING" | "WARN" => warning!(target: "frigate.stream", "{msg}"),
+        "INFO" => info!(target: "frigate.stream", "{msg}"),
+        "DEBUG" => debug!(target: "frigate.stream", "{msg}"),
+        _ => debug!(target: "frigate.stream", "{line}"),
     }
 }
 

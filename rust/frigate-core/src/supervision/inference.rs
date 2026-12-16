@@ -653,11 +653,11 @@ fn reset_detection_start(path: &PathBuf) -> std::io::Result<()> {
 fn log_detector_line(line: &str) {
     let (level, msg) = line.split_once(' ').unwrap_or(("INFO", line));
     match level {
-        "ERROR" => error!("[detector] {msg}"),
-        "WARNING" | "WARN" => warning!("[detector] {msg}"),
-        "DEBUG" => debug!("[detector] {msg}"),
-        "INFO" => info!("[detector] {msg}"),
-        _ => info!("[detector] {line}"),
+        "ERROR" => error!(target: "frigate.detector", "{msg}"),
+        "WARNING" | "WARN" => warning!(target: "frigate.detector", "{msg}"),
+        "DEBUG" => debug!(target: "frigate.detector", "{msg}"),
+        "INFO" => info!(target: "frigate.detector", "{msg}"),
+        _ => info!(target: "frigate.detector", "{line}"),
     }
 }
 

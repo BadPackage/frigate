@@ -14,7 +14,7 @@ if [[ "$(id -u)" -eq 0 ]]; then
     fi
 fi
 
-echo "[INFO] Starting the HTTP server..."
+log-line INFO frigate.s6.http "Starting the HTTP server..."
 
 # The control socket's folder is rebuilt root-owned every start, then handed
 # to the runtime user: a symlink planted by an earlier unprivileged run must
@@ -50,7 +50,7 @@ if [[ "$(echo "$settings" | jq -r .tls_enabled)" == "true" ]]; then
         elif [[ "$(id -u)" -eq 0 ]]; then
             for link in "$cert_path" "$cert_path/privkey.pem" "$cert_path/fullchain.pem"; do
                 if [[ -L "$link" ]]; then
-                    echo "[ERROR] ${link} is a symlink; refusing to write TLS material through it as root" >&2
+                    log-line ERROR frigate.s6.http "${link} is a symlink; refusing to write TLS material through it as root" >&2
                     exit 1
                 fi
             done
@@ -59,7 +59,7 @@ if [[ "$(echo "$settings" | jq -r .tls_enabled)" == "true" ]]; then
         "${gen[@]}" mkdir -p "$cert_path"
 
         if [ ! \( -f "$cert_path/privkey.pem" -a -f "$cert_path/fullchain.pem" \) ]; then
-            echo "[INFO] No TLS certificate found. Generating a self signed certificate..."
+            log-line INFO frigate.s6.http "No TLS certificate found. Generating a self signed certificate..."
             "${gen[@]}" openssl req -new -newkey rsa:4096 -days 365 -nodes -x509 \
                 -subj "/O=FRIGATE DEFAULT CERT/CN=*" \
                 -keyout "$cert_path/privkey.pem" -out "$cert_path/fullchain.pem" 2>/dev/null
@@ -80,7 +80,7 @@ if [[ "$(echo "$settings" | jq -r .tls_enabled)" == "true" ]]; then
         for file in privkey.pem fullchain.pem; do
             if ! "${as_runtime[@]}" test -r "$cert_path/$file"; then
                 runtime_gid=$("${as_runtime[@]}" id -g)
-                echo "[ERROR] The mounted ${file} is not readable by the runtime user; on the host, give it group ${runtime_gid} with read access and let that group enter the folders above it" >&2
+                log-line ERROR frigate.s6.http "The mounted ${file} is not readable by the runtime user; on the host, give it group ${runtime_gid} with read access and let that group enter the folders above it" >&2
             fi
         done
     fi
