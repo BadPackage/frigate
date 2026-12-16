@@ -238,8 +238,8 @@ impl CoreDispatcher {
                 }
             }
             "audio_transcription_state" => {
-                if let Some(s) = payload.as_str() {
-                    self.snapshots.write().unwrap().audio_transcription_state = s.to_string();
+                if let Some(Value::String(s)) = parse_val() {
+                    self.snapshots.write().unwrap().audio_transcription_state = s;
                 }
             }
             "profile/state" => {
@@ -400,7 +400,7 @@ impl CoreDispatcher {
                     .clone();
                 self.publish(
                     "audio_transcription_state",
-                    Value::String(s),
+                    Value::String(Value::String(s).to_string()),
                     false,
                     false,
                     false,
@@ -818,5 +818,28 @@ mod tests {
         assert!(!g.cameras["front"].zones["yard"].enabled);
         assert!(!g.cameras["front"].motion_masks["tree"].enabled);
         assert_eq!(events.lock().unwrap().len(), 5);
+    }
+
+    #[test]
+    fn audio_transcription_state_stays_a_json_string() {
+        let disp = CoreDispatcher::new(Arc::new(RwLock::new(CoreConfig::default())));
+        let reply = || {
+            disp.receive_inbound("audioTranscriptionState", Value::Null);
+            disp.snapshots
+                .read()
+                .unwrap()
+                .audio_transcription_state
+                .clone()
+        };
+        assert_eq!(reply(), "idle");
+
+        disp.publish(
+            "audio_transcription_state",
+            Value::String(json!("processing").to_string()),
+            false,
+            false,
+            false,
+        );
+        assert_eq!(reply(), "processing");
     }
 }
