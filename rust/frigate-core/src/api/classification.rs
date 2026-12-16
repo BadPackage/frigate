@@ -92,6 +92,8 @@ pub fn router() -> Router<ApiState> {
 fn is_safe_segment(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 200
+        && s != "."
+        && s != ".."
         && !s.contains('/')
         && !s.contains('\\')
         && !s.contains("..")
@@ -540,47 +542,72 @@ async fn transcribe_audio(
     if let Err(resp) = require_role(&headers, &cfg, &["admin"]) {
         return resp;
     }
-    if !cfg.audio_transcription_enabled {
-        return json_error(
-            StatusCode::BAD_REQUEST,
-            "Audio transcription is not enabled.",
-        );
-    }
     let db = match state.db() {
         Ok(d) => d,
         Err(r) => return r,
     };
-    let exists = db
+    let event = db
         .query(|conn| {
             conn.query_row(
-                "SELECT 1 FROM event WHERE id = ?1",
+                "SELECT id, camera, label, start_time, end_time FROM event WHERE id = ?1",
                 params![body.event_id],
-                |_| Ok(true),
+                |r| {
+                    Ok(json!({
+                        "id": r.get::<_, String>(0)?,
+                        "camera": r.get::<_, String>(1)?,
+                        "label": r.get::<_, String>(2)?,
+                        "start_time": r.get::<_, f64>(3)?,
+                        "end_time": r.get::<_, Option<f64>>(4)?,
+                    }))
+                },
             )
             .ok()
-            .map_or(Ok(false), Ok)
+            .map_or(Ok(None), |v| Ok(Some(v)))
+        })
+        .ok()
+        .flatten();
+    let Some(event) = event else {
+        return json_error(
+            StatusCode::NOT_FOUND,
+            format!("Event {} not found", body.event_id),
+        );
+    };
+    let camera = event["camera"].as_str().unwrap_or_default().to_string();
+    let enabled = state
+        .full_config
+        .read()
+        .ok()
+        .and_then(|fc| {
+            fc.cameras
+                .get(&camera)
+                .map(|c| c.audio_transcription.enabled)
         })
         .unwrap_or(false);
-    if !exists {
-        return json_error(StatusCode::NOT_FOUND, "Event not found");
+    if !enabled {
+        return json_error(
+            StatusCode::BAD_REQUEST,
+            format!("Audio transcription is not enabled for {camera}."),
+        );
     }
 
     let emb = state.embeddings.clone();
-    let eid = body.event_id;
-    match tokio::task::spawn_blocking(move || emb.request("transcribe_audio", json!(eid))).await {
-        Ok(Ok(val)) => {
-            if val.get("status").and_then(|v| v.as_str()) == Some("in_progress") {
-                return json_error(StatusCode::CONFLICT, "Transcription already in progress");
-            }
-            (
-                StatusCode::ACCEPTED,
-                Json(json!({ "success": true, "message": "Audio transcription started." })),
-            )
-                .into_response()
-        }
+    let reply = tokio::task::spawn_blocking(move || {
+        emb.request("transcribe_audio", json!({ "event": event }))
+    })
+    .await;
+    match reply {
+        Ok(Ok(Value::String(s))) if s == "started" => (
+            StatusCode::ACCEPTED,
+            Json(json!({ "success": true, "message": "Audio transcription has started." })),
+        )
+            .into_response(),
+        Ok(Ok(Value::String(s))) if s == "in_progress" => json_error(
+            StatusCode::CONFLICT,
+            "Audio transcription for a speech event is currently in progress. Try again later.",
+        ),
         _ => json_error(
             StatusCode::INTERNAL_SERVER_ERROR,
-            "Failed to start audio transcription",
+            "Failed to transcribe audio.",
         ),
     }
 }
@@ -646,7 +673,7 @@ async fn get_classification_attributes(
 }
 
 fn read_training_metadata(model_dir: &Path, current_count: usize) -> Option<Value> {
-    let meta_path = model_dir.join("training_metadata.json");
+    let meta_path = model_dir.join(TRAINING_METADATA_FILE);
     let text = std::fs::read_to_string(meta_path).ok()?;
     let val: Value = serde_json::from_str(&text).ok()?;
     let last_count = val
@@ -702,7 +729,7 @@ async fn get_classification_dataset(
         }
     }
 
-    let meta = read_training_metadata(&cfg.model_cache_dir.join(&name), total_images);
+    let meta = read_training_metadata(&cfg.clips_dir.join(&name), total_images);
     Json(json!({
         "categories": Value::Object(categories),
         "training_metadata": meta,
@@ -749,11 +776,127 @@ async fn start_classification_train(
         return json_error(StatusCode::NOT_FOUND, "Classification model not found");
     }
     let emb = state.embeddings.clone();
-    let _ = tokio::task::spawn_blocking(move || {
-        emb.request("reload_classification_model", json!(name))
-    })
-    .await;
-    json_ok("Classification training started.")
+    let disp = state.dispatcher.clone();
+    let dataset_dir = cfg.clips_dir.join(&name).join("dataset");
+    let model_dir = cfg.model_cache_dir.join(&name);
+    let clips_model_dir = cfg.clips_dir.join(&name);
+    std::thread::spawn(move || {
+        disp.update_model_state(&name, "training");
+        let trained = train_classification_model(&dataset_dir, &model_dir, &clips_model_dir);
+        match trained {
+            Ok(()) => {
+                let _ = emb.request("reload_classification_model", json!({ "model_name": name }));
+                info!("Finished training {name}");
+                disp.update_model_state(&name, "complete");
+            }
+            Err(e) => {
+                error!("Training failed for {name}: {e}");
+                disp.update_model_state(&name, "failed");
+            }
+        }
+    });
+    json_ok("Started classification model training.")
+}
+
+const CLASSIFICATION_BACKBONE_PATH: &str = "/classification_backbone.onnx";
+const TRAINING_METADATA_FILE: &str = ".training_metadata.json";
+
+fn enrichment_socket_path() -> PathBuf {
+    std::env::var("FRIGATE_ENRICHMENT_SOCKET")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/tmp/cache/enrichment.sock"))
+}
+
+fn enrichment_rpc(header: &Value, timeout: std::time::Duration) -> Result<Value, String> {
+    use std::io::{Read, Write};
+    let path = enrichment_socket_path();
+    let mut sock = std::os::unix::net::UnixStream::connect(&path)
+        .map_err(|e| format!("connect {}: {e}", path.display()))?;
+    sock.set_read_timeout(Some(timeout))
+        .map_err(|e| e.to_string())?;
+    let body = serde_json::to_vec(header).map_err(|e| e.to_string())?;
+    sock.write_all(&(body.len() as u32).to_le_bytes())
+        .and_then(|()| sock.write_all(&body))
+        .map_err(|e| format!("send: {e}"))?;
+    let mut len = [0u8; 4];
+    sock.read_exact(&mut len)
+        .map_err(|e| format!("recv: {e}"))?;
+    let len = u32::from_le_bytes(len) as usize;
+    if len == 0 || len > 16 * 1024 * 1024 {
+        return Err(format!("invalid response header length {len}"));
+    }
+    let mut buf = vec![0u8; len];
+    sock.read_exact(&mut buf)
+        .map_err(|e| format!("recv: {e}"))?;
+    let reply: Value = serde_json::from_slice(&buf).map_err(|e| e.to_string())?;
+    if reply.get("ok").and_then(Value::as_bool) != Some(true) {
+        return Err(reply
+            .get("error")
+            .and_then(Value::as_str)
+            .unwrap_or("enrichment server returned an error")
+            .to_string());
+    }
+    Ok(reply)
+}
+
+fn count_dataset_images(dataset_dir: &Path) -> usize {
+    let Ok(categories) = std::fs::read_dir(dataset_dir) else {
+        return 0;
+    };
+    categories
+        .flatten()
+        .filter(|c| c.path().is_dir())
+        .filter_map(|c| std::fs::read_dir(c.path()).ok())
+        .flat_map(|files| files.flatten())
+        .filter(|f| {
+            let name = f.file_name().to_string_lossy().to_lowercase();
+            [".webp", ".png", ".jpg", ".jpeg"]
+                .iter()
+                .any(|ext| name.ends_with(ext))
+        })
+        .count()
+}
+
+fn train_classification_model(
+    dataset_dir: &Path,
+    model_dir: &Path,
+    clips_model_dir: &Path,
+) -> Result<(), String> {
+    let reply = enrichment_rpc(
+        &json!({
+            "op": "classify_train",
+            "dataset_dir": dataset_dir,
+            "model_dir": model_dir,
+            "backbone_path": CLASSIFICATION_BACKBONE_PATH,
+            "device": "CPU",
+        }),
+        std::time::Duration::from_secs(3600),
+    )?;
+    let classes: Vec<String> = reply
+        .get("classes")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(|c| c.as_str().map(String::from))
+                .collect()
+        })
+        .unwrap_or_default();
+    std::fs::create_dir_all(model_dir).map_err(|e| e.to_string())?;
+    let labelmap: String = classes.iter().map(|c| format!("{c}\n")).collect();
+    std::fs::write(model_dir.join("labelmap.txt"), labelmap).map_err(|e| e.to_string())?;
+
+    std::fs::create_dir_all(clips_model_dir).map_err(|e| e.to_string())?;
+    let metadata = json!({
+        "last_training_date": jiff::Timestamp::now().strftime("%Y-%m-%dT%H:%M:%S").to_string(),
+        "last_training_image_count": count_dataset_images(dataset_dir),
+    });
+    std::fs::write(
+        clips_model_dir.join(TRAINING_METADATA_FILE),
+        serde_json::to_string_pretty(&metadata).unwrap_or_default(),
+    )
+    .map_err(|e| e.to_string())
 }
 
 async fn create_classification_category(
@@ -1066,6 +1209,9 @@ async fn delete_classification_model(
     }
     let clips_model = cfg.clips_dir.join(&name);
     let cache_model = cfg.model_cache_dir.join(&name);
+    if clips_model == cfg.clips_dir || cache_model == cfg.model_cache_dir {
+        return json_error(StatusCode::BAD_REQUEST, "Invalid model name");
+    }
     if clips_model.exists() {
         let _ = std::fs::remove_dir_all(&clips_model);
     }

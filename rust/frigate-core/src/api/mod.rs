@@ -8,6 +8,7 @@ pub mod auth;
 pub mod camera;
 pub mod chat;
 pub mod classification;
+pub mod config_view;
 pub mod debug_replay;
 pub mod events;
 pub mod export;

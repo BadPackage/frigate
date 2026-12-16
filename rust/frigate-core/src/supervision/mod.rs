@@ -27,7 +27,7 @@ use crate::config::{
 use crate::dispatcher::CoreDispatcher;
 use crate::guard::{StopSignal, ThreadGuard};
 
-use inference::{InferenceSupervisor, build_detector_server_config};
+use inference::{InferenceSupervisor, build_detector_server_config, plan_detector_runners};
 use stream::{StreamSupervisor, build_stream_startup_config};
 
 const WATCHDOG_INTERVAL: Duration = Duration::from_secs(10);
@@ -56,29 +56,35 @@ impl SupervisionManager {
         let detector_bin = std::env::var("FRIGATE_DETECTOR")
             .map(PathBuf::from)
             .unwrap_or_else(|_| PathBuf::from("/usr/local/bin/frigate-detector"));
-        let cache_dir = core_cfg
-            .read()
-            .map(|c| c.cache_dir.to_string_lossy().to_string())
-            .unwrap_or_else(|_| "/tmp/cache".to_string());
-        let clips_dir = core_cfg
-            .read()
-            .map(|c| c.clips_dir.to_string_lossy().to_string())
-            .unwrap_or_else(|_| "/media/frigate/clips".to_string());
-        let model_cache = core_cfg
-            .read()
-            .map(|c| c.model_cache_dir.to_string_lossy().to_string())
-            .unwrap_or_else(|_| "/config/model_cache".to_string());
+        let core_snapshot = core_cfg.read().unwrap().clone();
+        let cache_dir = core_snapshot.cache_dir.to_string_lossy().to_string();
+        let clips_dir = core_snapshot.clips_dir.to_string_lossy().to_string();
+        let model_cache = core_snapshot.model_cache_dir.to_string_lossy().to_string();
 
-        let (det_cfg, runner_count) =
-            build_detector_server_config(full_cfg, "/dev/shm", &model_cache);
-        let inference = InferenceSupervisor::new(detector_bin, det_cfg, runner_count);
+        let (det_cfg, runners) =
+            build_detector_server_config(full_cfg, &core_snapshot, "/dev/shm", &model_cache);
+        let inference = InferenceSupervisor::new(detector_bin, det_cfg, runners);
+        let db_opt = bookkeeping.db();
+        for (cam_name, cam) in &full_cfg.cameras {
+            if !cam.enabled {
+                continue;
+            }
+            inference.sync_camera(cam_name, full_cfg, &core_snapshot, db_opt.as_ref(), false);
+        }
         inference.start();
 
         let stream_sock = std::env::var("FRIGATE_STREAM_SOCKET")
             .map(PathBuf::from)
             .unwrap_or_else(|_| PathBuf::from("/tmp/frigate-stream/control.sock"));
         let session_id = random_hex(16);
-        let stream_cfg = build_stream_startup_config(full_cfg, &session_id, &cache_dir, &clips_dir);
+        let stream_cfg = build_stream_startup_config(
+            full_cfg,
+            &core_snapshot.ipc,
+            &session_id,
+            &cache_dir,
+            &clips_dir,
+            &model_cache,
+        );
         let stream = StreamSupervisor::new(stream_sock, stream_cfg, bookkeeping.reports());
         stream.start();
 
@@ -135,6 +141,82 @@ impl SupervisionManager {
     pub fn stop_inference(&self) {
         self.inference.stop();
     }
+
+    /// Push live configuration updates for a single camera to both
+    /// `frigate-stream` and `frigate-detector`.
+    pub fn sync_camera(
+        &self,
+        cam_name: &str,
+        full_cfg: &FrigateConfig,
+        core_cfg: &CoreConfig,
+        db: Option<&crate::db::CoreDb>,
+        refresh: bool,
+    ) {
+        let clips_dir = core_cfg.clips_dir.to_string_lossy();
+        self.stream.sync_camera(full_cfg, cam_name, &clips_dir);
+        self.inference
+            .sync_camera(cam_name, full_cfg, core_cfg, db, refresh);
+    }
+
+    /// Push live configuration updates for all configured cameras to both
+    /// `frigate-stream` and `frigate-detector`.
+    pub fn sync_all_cameras(
+        &self,
+        full_cfg: &FrigateConfig,
+        core_cfg: &CoreConfig,
+        db: Option<&crate::db::CoreDb>,
+        refresh: bool,
+    ) {
+        for cam_name in full_cfg.cameras.keys() {
+            self.sync_camera(cam_name, full_cfg, core_cfg, db, refresh);
+        }
+    }
+}
+
+/// Reapply persisted `.runtime_state.json` toggles onto both `FrigateConfig`
+/// and `CoreConfig` during startup so runtime switches survive restarts.
+pub fn apply_runtime_state_to_configs(
+    full_cfg: &mut FrigateConfig,
+    core_cfg: &mut CoreConfig,
+    saved: &BTreeMap<String, BTreeMap<String, bool>>,
+) {
+    for (cam_name, toggles) in saved {
+        let Some(cam_full) = full_cfg.cameras.get_mut(cam_name) else {
+            continue;
+        };
+        let Some(cam_core) = core_cfg.cameras.get_mut(cam_name) else {
+            continue;
+        };
+        if !cam_core.enabled_in_config {
+            continue;
+        }
+        for (topic, &val) in toggles {
+            match topic.as_str() {
+                "enabled" => {
+                    cam_full.enabled = val;
+                    cam_core.enabled = val;
+                }
+                "detect" => {
+                    cam_full.detect.enabled = val;
+                    cam_core.detect_enabled = val;
+                }
+                "snapshots" => {
+                    cam_full.snapshots.enabled = val;
+                    cam_core.snapshots_enabled = val;
+                }
+                "recordings" => {
+                    cam_full.record.enabled = val;
+                    cam_core.record.enabled = val;
+                }
+                "audio" => {
+                    cam_full.audio.enabled = val;
+                    cam_core.audio.enabled = val;
+                }
+                _ => {}
+            }
+        }
+    }
+    core_cfg.full_config_json = serde_json::to_value(&*full_cfg).ok();
 }
 
 fn precreate_camera_shm(cfg: &FrigateConfig) {
@@ -562,17 +644,57 @@ pub fn core_config_from_frigate(cfg: &FrigateConfig, config_dir: &Path) -> CoreC
         })
         .collect();
 
-    let detectors = cfg
-        .models
-        .iter()
-        .flat_map(|m| m.devices.iter())
-        .enumerate()
-        .map(|(idx, dev)| DetectorInfoConfig {
-            name: format!("detector_{idx}"),
-            index: idx,
-            detector_type: dev.split(':').next().unwrap_or("onnx").to_string(),
+    let detectors = plan_detector_runners(cfg)
+        .into_iter()
+        .map(|plan| DetectorInfoConfig {
+            name: plan.name,
+            index: plan.index,
+            detector_type: "onnx".to_string(),
         })
         .collect();
+
+    let global_record_retention = RecordRetentionConfig {
+        continuous_days: cfg.record.continuous.days,
+        motion_days: cfg.record.motion.days,
+        alerts: RecordRetainTier {
+            days: cfg.record.alerts.retain.days,
+            mode: cfg.record.alerts.retain.mode.clone(),
+            pre_capture: cfg.record.alerts.pre_capture,
+            post_capture: cfg.record.alerts.post_capture,
+        },
+        detections: RecordRetainTier {
+            days: cfg.record.detections.retain.days,
+            mode: cfg.record.detections.retain.mode.clone(),
+            pre_capture: cfg.record.detections.pre_capture,
+            post_capture: cfg.record.detections.post_capture,
+        },
+        sub: RecordSubRetentionConfig {
+            enabled: cfg.record.sub.enabled,
+            continuous_days: cfg.record.sub.continuous.days,
+            motion_days: cfg.record.sub.motion.days,
+            alerts: RecordRetainTier {
+                days: cfg.record.sub.alerts.days,
+                mode: cfg.record.sub.alerts.mode.clone(),
+                pre_capture: cfg.record.alerts.pre_capture,
+                post_capture: cfg.record.alerts.post_capture,
+            },
+            detections: RecordRetainTier {
+                days: cfg.record.sub.detections.days,
+                mode: cfg.record.sub.detections.mode.clone(),
+                pre_capture: cfg.record.detections.pre_capture,
+                post_capture: cfg.record.detections.post_capture,
+            },
+        },
+        expire_interval: cfg.record.expire_interval,
+    };
+
+    let global_snapshots_retain = SnapshotsRetainConfig {
+        default: cfg.snapshots.retain.default,
+        objects: cfg.snapshots.retain.objects.clone(),
+    };
+
+    let ffmpeg_path = frigate_config::resolve_ffmpeg_path(&cfg.ffmpeg.path, "ffmpeg");
+    let ffprobe_path = frigate_config::resolve_ffmpeg_path(&cfg.ffmpeg.path, "ffprobe");
 
     let ttl_secs = match cfg.notifications.ttl.as_str() {
         "1m" => 60,
@@ -652,9 +774,13 @@ pub fn core_config_from_frigate(cfg: &FrigateConfig, config_dir: &Path) -> CoreC
         runtime_state_path: config_dir.join(".runtime_state.json"),
         config_dir: config_dir.to_path_buf(),
         database_path: PathBuf::from(&cfg.database.path),
+        ffmpeg_path,
+        ffprobe_path,
         safe_mode: cfg.safe_mode,
-        internal_port: cfg.networking.listen.internal,
+        internal_port: cfg.networking.listen.internal.port().unwrap_or(5000),
         ui_timezone: cfg.ui.timezone.clone(),
+        record_retention: global_record_retention,
+        snapshots_retain: global_snapshots_retain,
         custom_classifications,
         detectors,
         telemetry: TelemetryConfig {

@@ -3,7 +3,7 @@
 
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use axum::body::Body;
 use axum::extract::{Path as AxumPath, Query, State};
@@ -14,12 +14,14 @@ use axum::routing::{delete, get};
 use axum::{Json, Router};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64_STD;
+use bytes::Bytes;
 use image::codecs::jpeg::JpegEncoder;
 use image::{DynamicImage, GenericImage, GenericImageView, ImageFormat, Rgb, RgbImage};
 use percent_encoding::percent_decode_str;
 use rusqlite::params;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
+use tokio::io::AsyncReadExt;
 
 use super::app::resolve_timezone;
 use super::auth::{random_hex, require_authenticated, require_camera_access, require_role};
@@ -807,12 +809,20 @@ fn event_thumbnail_inner(
 // Recording clips & ffmpeg helpers
 // ---------------------------------------------------------------------------
 
-fn run_clip_ffmpeg(
+struct TempFileGuard(PathBuf);
+
+impl Drop for TempFileGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+fn prepare_clip_playlist(
     state: &ApiState,
     camera_name: &str,
     start_ts: f64,
     end_ts: f64,
-) -> Result<Vec<u8>, Response> {
+) -> Result<(PathBuf, String), Response> {
     let db = state.db()?;
     let fetch = |stream_type: &str| -> Vec<RecordingRow> {
         db.query(|conn| {
@@ -875,7 +885,29 @@ fn run_clip_ffmpeg(
         ));
     }
 
-    let out = Command::new("ffmpeg")
+    Ok((playlist_path, cfg.ffmpeg_path))
+}
+
+async fn stream_clip_ffmpeg(
+    state: &ApiState,
+    camera_name: &str,
+    start_ts: f64,
+    end_ts: f64,
+) -> Response {
+    let st = state.clone();
+    let cam = camera_name.to_string();
+    let (playlist_path, ffmpeg_path) = match tokio::task::spawn_blocking(move || {
+        prepare_clip_playlist(&st, &cam, start_ts, end_ts)
+    })
+    .await
+    {
+        Ok(Ok(v)) => v,
+        Ok(Err(resp)) => return resp,
+        Err(_) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Clip task failed"),
+    };
+
+    let guard = TempFileGuard(playlist_path.clone());
+    let mut child = match tokio::process::Command::new(&ffmpeg_path)
         .args([
             "-hide_banner",
             "-loglevel",
@@ -896,17 +928,63 @@ fn run_clip_ffmpeg(
             "mp4",
             "pipe:1",
         ])
-        .output();
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+    {
+        Ok(c) => c,
+        Err(_) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Failed to generate clip"),
+    };
 
-    let _ = std::fs::remove_file(&playlist_path);
+    let Some(mut stdout) = child.stdout.take() else {
+        return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Failed to generate clip");
+    };
 
-    match out {
-        Ok(o) if o.status.success() && !o.stdout.is_empty() => Ok(o.stdout),
-        _ => Err(json_error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Failed to generate clip",
-        )),
-    }
+    // Read the first chunk before committing HTTP 200 so immediate ffmpeg
+    // failures still return 500 instead of an empty 200 stream.
+    let mut first_buf = vec![0u8; 64 * 1024];
+    let first_n = match stdout.read(&mut first_buf).await {
+        Ok(n) if n > 0 => n,
+        _ => {
+            let _ = child.wait().await;
+            return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Failed to generate clip");
+        }
+    };
+    first_buf.truncate(first_n);
+    let first_chunk = Bytes::from(first_buf);
+
+    let stream = futures::stream::unfold(
+        (Some(first_chunk), stdout, child, guard),
+        |(mut pending, mut stdout, mut child, guard)| async move {
+            if let Some(chunk) = pending.take() {
+                return Some((
+                    Ok::<Bytes, std::io::Error>(chunk),
+                    (None, stdout, child, guard),
+                ));
+            }
+            let mut buf = vec![0u8; 64 * 1024];
+            match stdout.read(&mut buf).await {
+                Ok(0) => {
+                    let _ = child.wait().await;
+                    None
+                }
+                Ok(n) => {
+                    buf.truncate(n);
+                    Some((Ok(Bytes::from(buf)), (None, stdout, child, guard)))
+                }
+                Err(e) => {
+                    let _ = child.kill().await;
+                    Some((Err(e), (None, stdout, child, guard)))
+                }
+            }
+        },
+    );
+
+    let mut resp = (StatusCode::OK, Body::from_stream(stream)).into_response();
+    resp.headers_mut()
+        .insert(CONTENT_TYPE, HeaderValue::from_static("video/mp4"));
+    resp
 }
 
 async fn recording_clip(
@@ -918,18 +996,7 @@ async fn recording_clip(
     if let Err(resp) = require_camera_access(&headers, &cfg, &camera_name) {
         return resp;
     }
-    let st = state.clone();
-    let cam = camera_name.clone();
-    match tokio::task::spawn_blocking(move || run_clip_ffmpeg(&st, &cam, start_ts, end_ts)).await {
-        Ok(Ok(bytes)) => {
-            let mut resp = (StatusCode::OK, bytes).into_response();
-            resp.headers_mut()
-                .insert(CONTENT_TYPE, HeaderValue::from_static("video/mp4"));
-            resp
-        }
-        Ok(Err(resp)) => resp,
-        Err(_) => json_error(StatusCode::INTERNAL_SERVER_ERROR, "Clip task failed"),
-    }
+    stream_clip_ffmpeg(&state, &camera_name, start_ts, end_ts).await
 }
 
 async fn event_clip(
@@ -976,19 +1043,8 @@ async fn event_clip(
         );
     }
     let pad = q.padding.max(0) as f64;
-    let st = state.clone();
     let end_ts = end.unwrap_or_else(now_ts) + pad;
-    match tokio::task::spawn_blocking(move || run_clip_ffmpeg(&st, &cam, start - pad, end_ts)).await
-    {
-        Ok(Ok(bytes)) => {
-            let mut resp = (StatusCode::OK, bytes).into_response();
-            resp.headers_mut()
-                .insert(CONTENT_TYPE, HeaderValue::from_static("video/mp4"));
-            resp
-        }
-        Ok(Err(resp)) => resp,
-        Err(_) => json_error(StatusCode::INTERNAL_SERVER_ERROR, "Clip task failed"),
-    }
+    stream_clip_ffmpeg(&state, &cam, start - pad, end_ts).await
 }
 
 async fn review_clip(
@@ -1028,19 +1084,8 @@ async fn review_clip(
         return resp;
     }
     let pad = q.padding.max(0) as f64;
-    let st = state.clone();
     let end_ts = end.unwrap_or_else(now_ts) + pad;
-    match tokio::task::spawn_blocking(move || run_clip_ffmpeg(&st, &cam, start - pad, end_ts)).await
-    {
-        Ok(Ok(bytes)) => {
-            let mut resp = (StatusCode::OK, bytes).into_response();
-            resp.headers_mut()
-                .insert(CONTENT_TYPE, HeaderValue::from_static("video/mp4"));
-            resp
-        }
-        Ok(Err(resp)) => resp,
-        Err(_) => json_error(StatusCode::INTERNAL_SERVER_ERROR, "Clip task failed"),
-    }
+    stream_clip_ffmpeg(&state, &cam, start - pad, end_ts).await
 }
 
 // ---------------------------------------------------------------------------
@@ -1293,9 +1338,10 @@ async fn recording_snapshot_inner(
         ("mjpeg", "image/jpeg")
     };
     let height = q.height;
+    let ffmpeg_path = cfg.ffmpeg_path.clone();
 
     let res = tokio::task::spawn_blocking(move || {
-        let mut cmd = Command::new("ffmpeg");
+        let mut cmd = Command::new(&ffmpeg_path);
         cmd.args([
             "-hide_banner",
             "-loglevel",
@@ -1520,7 +1566,7 @@ fn generate_preview_media(
     let _ = std::fs::create_dir_all(&cfg.cache_dir);
     let _ = std::fs::write(&playlist_path, &playlist);
 
-    let mut cmd = Command::new("ffmpeg");
+    let mut cmd = Command::new(&cfg.ffmpeg_path);
     cmd.args([
         "-hide_banner",
         "-loglevel",

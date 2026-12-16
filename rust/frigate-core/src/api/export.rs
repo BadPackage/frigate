@@ -244,7 +244,7 @@ impl ExportJobManager {
         }
         let _ = std::fs::write(&pl, content);
 
-        let status = Command::new("ffmpeg")
+        let status = Command::new(&cfg.ffmpeg_path)
             .args([
                 "-hide_banner",
                 "-loglevel",

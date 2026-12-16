@@ -41,6 +41,9 @@ pub const BARE_COMMANDS: &[&str] = &["onConnect", "restart"];
 pub type PtzCommandHandler = Arc<dyn Fn(String, String) + Send + Sync>;
 pub type ProfileCommandHandler = Arc<dyn Fn(Option<String>) + Send + Sync>;
 pub type ExpirePushTokenHandler = Arc<dyn Fn(String, String) + Send + Sync>;
+/// Callback invoked whenever a runtime camera setting, toggle, numeric value,
+/// or zone/mask state changes via MQTT or WebSocket: `(camera_name, key, value)`.
+pub type CameraRuntimeCommandHandler = Arc<dyn Fn(String, String, Value) + Send + Sync>;
 
 #[derive(Default)]
 pub struct CachedSnapshots {
@@ -64,6 +67,9 @@ pub struct CoreDispatcher {
     ptz_handler: RwLock<Option<PtzCommandHandler>>,
     profile_handler: RwLock<Option<ProfileCommandHandler>>,
     expire_push_handler: RwLock<Option<ExpirePushTokenHandler>>,
+    camera_command_handler: RwLock<Option<CameraRuntimeCommandHandler>>,
+    bus: std::sync::Mutex<Option<(zmq::Context, zmq::Socket)>>,
+    pub audio_activity: std::sync::Mutex<crate::audio_activity::AudioActivity>,
 }
 
 impl CoreDispatcher {
@@ -85,7 +91,44 @@ impl CoreDispatcher {
             ptz_handler: RwLock::new(None),
             profile_handler: RwLock::new(None),
             expire_push_handler: RwLock::new(None),
+            camera_command_handler: RwLock::new(None),
+            bus: std::sync::Mutex::new(None),
+            audio_activity: std::sync::Mutex::new(Default::default()),
         })
+    }
+
+    pub fn update_model_state(&self, model: &str, state: &str) {
+        let snapshot = {
+            let mut snaps = self.snapshots.write().unwrap();
+            snaps
+                .model_state
+                .insert(model.to_string(), Value::String(state.to_string()));
+            Value::Object(snaps.model_state.clone()).to_string()
+        };
+        self.publish("model_state", Value::String(snapshot), false, false, false);
+    }
+
+    /// Publish `topic payload` on the detection bus (Python's ZMQ `Publisher`).
+    pub fn publish_bus(&self, topic: &str, payload: Value) {
+        let Ok(mut guard) = self.bus.lock() else {
+            return;
+        };
+        if guard.is_none() {
+            let endpoint = self.config.read().unwrap().ipc.proxy_pub.clone();
+            let ctx = zmq::Context::new();
+            let Ok(sock) = ctx.socket(zmq::PUB) else {
+                return;
+            };
+            let _ = sock.set_linger(0);
+            if let Err(e) = sock.connect(&endpoint) {
+                crate::warning!("Detection bus connect {endpoint} failed: {e}");
+                return;
+            }
+            *guard = Some((ctx, sock));
+        }
+        if let Some((_, sock)) = guard.as_ref() {
+            let _ = sock.send(format!("{topic} {payload}").as_str(), 0);
+        }
     }
 
     pub fn set_ptz_handler(&self, cb: PtzCommandHandler) {
@@ -98,6 +141,10 @@ impl CoreDispatcher {
 
     pub fn set_expire_push_handler(&self, cb: ExpirePushTokenHandler) {
         *self.expire_push_handler.write().unwrap() = Some(cb);
+    }
+
+    pub fn set_camera_command_handler(&self, cb: CameraRuntimeCommandHandler) {
+        *self.camera_command_handler.write().unwrap() = Some(cb);
     }
 
     pub fn start_transports(self: &Arc<Self>) {
@@ -482,19 +529,136 @@ impl CoreDispatcher {
             return;
         }
 
-        // Persist tracked camera toggles and apply them to live CoreConfig
-        if parts.len() == 3
-            && parts[2] == "set"
-            && CAMERA_SET_COMMANDS.contains(&parts[1])
-            && let Some(val_str) = payload.as_str()
-        {
+        // Handle 4-part camera sub-commands: `<camera>/<zone|motion_mask|object_mask>/<name>/set`
+        if parts.len() == 4 && parts[3] == "set" && SUB_COMMAND_TOPICS.contains(&parts[1]) {
+            let cam_name = parts[0];
+            let sub_cmd = parts[1];
+            let target_name = parts[2];
+            let on = parse_on_off_payload(&payload);
+            let updated = if let Some(cam) = self.config.write().unwrap().cameras.get_mut(cam_name)
+            {
+                let map = match sub_cmd {
+                    "zone" => &mut cam.zones,
+                    "motion_mask" => &mut cam.motion_masks,
+                    "object_mask" => &mut cam.object_masks,
+                    _ => return,
+                };
+                if let Some(entry) = map.get_mut(target_name) {
+                    entry.enabled = on;
+                    true
+                } else {
+                    false
+                }
+            } else {
+                false
+            };
+
+            if updated {
+                if let Some(cb) = self.camera_command_handler.read().unwrap().clone() {
+                    cb(
+                        cam_name.to_string(),
+                        format!("{sub_cmd}/{target_name}"),
+                        Value::Bool(on),
+                    );
+                }
+                let state = if on { "ON" } else { "OFF" };
+                self.publish(
+                    &format!("{cam_name}/{sub_cmd}/{target_name}/state"),
+                    Value::String(state.to_string()),
+                    true,
+                    false,
+                    false,
+                );
+            }
+            return;
+        }
+
+        // Persist tracked camera toggles and apply all camera commands to live CoreConfig
+        // and downstream stream/detector pipelines.
+        if parts.len() == 3 && parts[2] == "set" && CAMERA_SET_COMMANDS.contains(&parts[1]) {
             let cam_name = parts[0];
             let cmd = parts[1];
-            let on = val_str.eq_ignore_ascii_case("ON");
+
+            // Numeric commands: motion_threshold, motion_contour_area
+            if matches!(cmd, "motion_threshold" | "motion_contour_area") {
+                let Some(num) = parse_i64_payload(&payload) else {
+                    crate::warning!("Invalid numeric payload for {topic}: {payload}");
+                    return;
+                };
+                let valid = if cmd == "motion_threshold" {
+                    (1..=255).contains(&num)
+                } else {
+                    num >= 0
+                };
+                if !valid {
+                    crate::warning!("Out-of-range value {num} for {topic}");
+                    return;
+                }
+                let applied =
+                    if let Some(cam) = self.config.write().unwrap().cameras.get_mut(cam_name) {
+                        if cmd == "motion_threshold" {
+                            cam.motion_threshold = num;
+                        } else {
+                            cam.motion_contour_area = num;
+                        }
+                        true
+                    } else {
+                        false
+                    };
+                if applied {
+                    if let Some(cb) = self.camera_command_handler.read().unwrap().clone() {
+                        cb(cam_name.to_string(), cmd.to_string(), json!(num));
+                    }
+                    self.publish(
+                        &format!("{cam_name}/{cmd}/state"),
+                        Value::String(num.to_string()),
+                        true,
+                        false,
+                        false,
+                    );
+                }
+                return;
+            }
+
+            // String mode command: birdseye_modes
+            if cmd == "birdseye_modes" {
+                let Some(mode_str) = payload.as_str().map(str::trim).filter(|s| !s.is_empty())
+                else {
+                    return;
+                };
+                let applied =
+                    if let Some(cam) = self.config.write().unwrap().cameras.get_mut(cam_name) {
+                        cam.birdseye_mode = mode_str.to_string();
+                        true
+                    } else {
+                        false
+                    };
+                if applied {
+                    if let Some(cb) = self.camera_command_handler.read().unwrap().clone() {
+                        cb(
+                            cam_name.to_string(),
+                            cmd.to_string(),
+                            Value::String(mode_str.to_string()),
+                        );
+                    }
+                    self.publish(
+                        &format!("{cam_name}/{cmd}/state"),
+                        Value::String(mode_str.to_string()),
+                        true,
+                        false,
+                        false,
+                    );
+                }
+                return;
+            }
+
+            // Boolean ON/OFF toggle commands
+            let on = parse_on_off_payload(&payload);
             if crate::runtime_state::is_tracked_topic(cmd) {
                 self.runtime_state.read().unwrap().set(cam_name, cmd, on);
             }
-            if let Some(cam) = self.config.write().unwrap().cameras.get_mut(cam_name) {
+            let applied = if let Some(cam) = self.config.write().unwrap().cameras.get_mut(cam_name)
+            {
                 match cmd {
                     "detect" => cam.detect_enabled = on,
                     "enabled" => cam.enabled = on,
@@ -502,6 +666,9 @@ impl CoreDispatcher {
                     "recordings" => cam.record.enabled = on,
                     "audio" => cam.audio.enabled = on,
                     "audio_transcription" => cam.audio_transcription.enabled = on,
+                    "motion" => cam.motion_enabled = on,
+                    "improve_contrast" => cam.motion_improve_contrast = on,
+                    "birdseye" => cam.birdseye_enabled = on,
                     "notifications" => cam.notifications.enabled = on,
                     "ptz_autotracker" => cam.ptz_autotracker.enabled = on,
                     "review_alerts" => cam.review_alerts.enabled = on,
@@ -510,15 +677,23 @@ impl CoreDispatcher {
                     "review_descriptions" => cam.review_descriptions.enabled = on,
                     _ => {}
                 }
+                true
+            } else {
+                false
+            };
+            if applied {
+                if let Some(cb) = self.camera_command_handler.read().unwrap().clone() {
+                    cb(cam_name.to_string(), cmd.to_string(), Value::Bool(on));
+                }
+                let state = if on { "ON" } else { "OFF" };
+                self.publish(
+                    &format!("{cam_name}/{cmd}/state"),
+                    Value::String(state.to_string()),
+                    true,
+                    false,
+                    false,
+                );
             }
-            let state = if on { "ON" } else { "OFF" };
-            self.publish(
-                &format!("{cam_name}/{cmd}/state"),
-                Value::String(state.to_string()),
-                true,
-                false,
-                false,
-            );
         }
     }
 
@@ -536,6 +711,24 @@ impl CoreDispatcher {
         }
         map
     }
+}
+
+fn parse_on_off_payload(payload: &Value) -> bool {
+    match payload {
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_i64().is_some_and(|v| v != 0),
+        Value::String(s) => {
+            s.trim().eq_ignore_ascii_case("ON") || s.trim().eq_ignore_ascii_case("true")
+        }
+        _ => false,
+    }
+}
+
+fn parse_i64_payload(payload: &Value) -> Option<i64> {
+    payload
+        .as_i64()
+        .or_else(|| payload.as_f64().map(|f| f.round() as i64))
+        .or_else(|| payload.as_str().and_then(|s| s.trim().parse::<i64>().ok()))
 }
 
 /// Exact port of `Dispatcher.is_command_topic` + `MqttClient._is_supported_command_topic`.
@@ -596,5 +789,51 @@ mod tests {
         // notifications/set disabled when notifications_enabled_in_config is false
         cfg.notifications.enabled_in_config = false;
         assert!(!is_command_topic("notifications/set", &cfg));
+    }
+
+    #[test]
+    fn inbound_handles_numeric_birdseye_and_zone_mask_commands() {
+        use crate::config::ToggleConfig;
+        use std::sync::Mutex;
+
+        let mut cfg = CoreConfig::default();
+        let mut cam = CameraCoreConfig::default();
+        cam.zones.insert(
+            "yard".to_string(),
+            ToggleConfig {
+                enabled: true,
+                enabled_in_config: true,
+            },
+        );
+        cam.motion_masks.insert(
+            "tree".to_string(),
+            ToggleConfig {
+                enabled: true,
+                enabled_in_config: true,
+            },
+        );
+        cfg.cameras.insert("front".to_string(), cam);
+
+        let shared = Arc::new(RwLock::new(cfg));
+        let disp = CoreDispatcher::new(shared.clone());
+        let events = Arc::new(Mutex::new(Vec::<(String, String, Value)>::new()));
+        let ev_clone = events.clone();
+        disp.set_camera_command_handler(Arc::new(move |c, k, v| {
+            ev_clone.lock().unwrap().push((c, k, v));
+        }));
+
+        disp.receive_inbound("front/motion_threshold/set", json!("42"));
+        disp.receive_inbound("front/motion_contour_area/set", json!(25));
+        disp.receive_inbound("front/birdseye_modes/set", json!("motion"));
+        disp.receive_inbound("front/zone/yard/set", json!("OFF"));
+        disp.receive_inbound("front/motion_mask/tree/set", json!("OFF"));
+
+        let g = shared.read().unwrap();
+        assert_eq!(g.cameras["front"].motion_threshold, 42);
+        assert_eq!(g.cameras["front"].motion_contour_area, 25);
+        assert_eq!(g.cameras["front"].birdseye_mode, "motion");
+        assert!(!g.cameras["front"].zones["yard"].enabled);
+        assert!(!g.cameras["front"].motion_masks["tree"].enabled);
+        assert_eq!(events.lock().unwrap().len(), 5);
     }
 }

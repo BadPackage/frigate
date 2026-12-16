@@ -959,21 +959,10 @@ async fn regenerate_review_description(
         );
     }
 
-    let emb = state.embeddings.clone();
-    let rid = review_id.clone();
-    let _ = tokio::task::spawn_blocking(move || {
-        emb.request("regenerate_review_description", json!(rid))
-    })
-    .await;
-
-    (
-        StatusCode::ACCEPTED,
-        Json(json!({
-            "success": true,
-            "message": format!("Review {review_id} description generation has been requested"),
-        })),
+    json_error(
+        StatusCode::NOT_IMPLEMENTED,
+        format!("GenAI review descriptions are not available yet; {review_id} was not regenerated"),
     )
-        .into_response()
 }
 
 async fn set_not_viewed(
@@ -1033,19 +1022,8 @@ async fn summarize_review(
     if let Err(resp) = require_full_camera_access(&headers, &cfg) {
         return resp;
     }
-    let emb = state.embeddings.clone();
-    let res = tokio::task::spawn_blocking(move || {
-        emb.request("summarize_review", json!([start_ts, end_ts]))
-    })
-    .await;
-
-    match res {
-        Ok(Ok(val)) if !val.is_null() && val != json!("") => {
-            Json(json!({ "success": true, "summary": val })).into_response()
-        }
-        _ => json_error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Failed to create summary",
-        ),
-    }
+    json_error(
+        StatusCode::NOT_IMPLEMENTED,
+        format!("GenAI review summaries are not available yet ({start_ts}-{end_ts})"),
+    )
 }

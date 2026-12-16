@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use tokenizers::Tokenizer;
+use tokenizers::{DecodeOptions, EncodeOptions, Tokenizer};
 
 const PUNCTUATION: &str = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~";
 
@@ -20,7 +20,7 @@ pub struct WhisperTokenizer {
 
 impl WhisperTokenizer {
     pub fn load(path: &Path) -> Result<Self, String> {
-        let hf = Tokenizer::from_file(path)
+        let hf = tokenizers::from_file(path)
             .map_err(|e| format!("failed to load {}: {e}", path.display()))?;
         let id = |token: &str| {
             hf.token_to_id(token)
@@ -68,16 +68,22 @@ impl WhisperTokenizer {
     }
 
     pub fn encode(&self, text: &str) -> Vec<u32> {
+        let options = EncodeOptions::default().with_add_special_tokens(false);
         self.hf
-            .encode(text, false)
-            .map(|encoding| encoding.get_ids().to_vec())
+            .encode(text, &options)
+            .wait()
+            .ok()
+            .and_then(|mut encodings| encodings.pop())
+            .map(|encoding| encoding.ids().to_vec())
             .unwrap_or_default()
     }
 
     /// The tokens' text; special tokens are skipped, as faster-whisper's
     /// decode_with_timestamps does through the Hugging Face default.
     fn decode_with_timestamps(&self, tokens: &[u32]) -> String {
-        self.hf.decode(tokens, true).unwrap_or_default()
+        self.hf
+            .decode(tokens, &DecodeOptions::default())
+            .unwrap_or_default()
     }
 
     /// The tokens faster-whisper suppresses with `suppress_tokens=[-1]`:

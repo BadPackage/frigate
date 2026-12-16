@@ -208,39 +208,7 @@ pub fn encode(packet: &Packet) -> Vec<u8> {
     out
 }
 
-pub async fn read_packet<R: AsyncRead + Unpin>(reader: &mut R) -> Result<Packet, String> {
-    let header = reader
-        .read_u8()
-        .await
-        .map_err(|e| format!("MQTT read header failed: {e}"))?;
-
-    // Variable-length remaining length (1..=4 bytes)
-    let mut multiplier: usize = 1;
-    let mut remaining: usize = 0;
-    for _ in 0..4 {
-        let byte = reader
-            .read_u8()
-            .await
-            .map_err(|e| format!("MQTT read length failed: {e}"))?;
-        remaining += ((byte & 0x7F) as usize) * multiplier;
-        if (byte & 0x80) == 0 {
-            break;
-        }
-        multiplier *= 128;
-    }
-
-    if remaining > 16 * 1024 * 1024 {
-        return Err(format!("MQTT packet too large: {remaining} bytes"));
-    }
-
-    let mut body = vec![0u8; remaining];
-    if remaining > 0 {
-        reader
-            .read_exact(&mut body)
-            .await
-            .map_err(|e| format!("MQTT read body failed: {e}"))?;
-    }
-
+fn decode_body(header: u8, body: &[u8]) -> Result<Packet, String> {
     let ptype = header >> 4;
     match ptype {
         2 => {
@@ -257,7 +225,7 @@ pub async fn read_packet<R: AsyncRead + Unpin>(reader: &mut R) -> Result<Packet,
             let qos = (header >> 1) & 0x03;
             let retain = (header & 0x01) != 0;
             let mut pos = 0usize;
-            let topic = read_str(&body, &mut pos)?;
+            let topic = read_str(body, &mut pos)?;
             let packet_id = if qos > 0 {
                 if pos + 2 > body.len() {
                     return Err("truncated PUBLISH packet id".to_string());
@@ -301,6 +269,116 @@ pub async fn read_packet<R: AsyncRead + Unpin>(reader: &mut R) -> Result<Packet,
     }
 }
 
+/// Attempt to decode a single complete MQTT packet from the front of `buf`.
+///
+/// Returns `Ok(None)` without consuming any bytes when `buf` only holds a
+/// partial packet. This makes buffered reading fully cancel-safe when paired
+/// with `AsyncReadExt::read_buf` inside `tokio::select!`.
+pub fn try_decode_packet(buf: &mut Vec<u8>) -> Result<Option<Packet>, String> {
+    if buf.is_empty() {
+        return Ok(None);
+    }
+
+    let header = buf[0];
+    let mut pos = 1usize;
+    let mut multiplier: usize = 1;
+    let mut remaining: usize = 0;
+    let mut length_complete = false;
+
+    for _ in 0..4 {
+        if pos >= buf.len() {
+            return Ok(None);
+        }
+        let byte = buf[pos];
+        pos += 1;
+        remaining += ((byte & 0x7F) as usize) * multiplier;
+        if (byte & 0x80) == 0 {
+            length_complete = true;
+            break;
+        }
+        multiplier *= 128;
+    }
+
+    if !length_complete {
+        return Err("malformed MQTT remaining length (> 4 bytes)".to_string());
+    }
+    if remaining > 16 * 1024 * 1024 {
+        return Err(format!("MQTT packet too large: {remaining} bytes"));
+    }
+    let total_len = pos + remaining;
+    if buf.len() < total_len {
+        return Ok(None);
+    }
+
+    let pkt = decode_body(header, &buf[pos..total_len])?;
+    buf.drain(..total_len);
+    Ok(Some(pkt))
+}
+
+/// Read the next packet from `reader` using a persistent byte buffer so any
+/// bytes pipelined after this packet remain available for subsequent reads.
+pub async fn read_packet_buffered<R: AsyncRead + Unpin>(
+    reader: &mut R,
+    buf: &mut Vec<u8>,
+) -> Result<Packet, String> {
+    loop {
+        if let Some(pkt) = try_decode_packet(buf)? {
+            return Ok(pkt);
+        }
+        if buf.capacity() - buf.len() < 4096 {
+            buf.reserve(4096);
+        }
+        let n = reader
+            .read_buf(buf)
+            .await
+            .map_err(|e| format!("MQTT read failed: {e}"))?;
+        if n == 0 {
+            return Err("MQTT stream closed (EOF)".to_string());
+        }
+    }
+}
+
+/// Stateless exact-byte packet reader for callers that do not keep a
+/// persistent read buffer (not cancel-safe inside `tokio::select!`).
+pub async fn read_packet<R: AsyncRead + Unpin>(reader: &mut R) -> Result<Packet, String> {
+    let header = reader
+        .read_u8()
+        .await
+        .map_err(|e| format!("MQTT read header failed: {e}"))?;
+
+    let mut multiplier: usize = 1;
+    let mut remaining: usize = 0;
+    let mut complete = false;
+    for _ in 0..4 {
+        let byte = reader
+            .read_u8()
+            .await
+            .map_err(|e| format!("MQTT read length failed: {e}"))?;
+        remaining += ((byte & 0x7F) as usize) * multiplier;
+        if (byte & 0x80) == 0 {
+            complete = true;
+            break;
+        }
+        multiplier *= 128;
+    }
+    if !complete {
+        return Err("malformed MQTT remaining length (> 4 bytes)".to_string());
+    }
+    if remaining > 16 * 1024 * 1024 {
+        return Err(format!("MQTT packet too large: {remaining} bytes"));
+    }
+
+    let mut body = vec![0u8; remaining];
+    if remaining > 0 {
+        reader
+            .read_exact(&mut body)
+            .await
+            .map_err(|e| format!("MQTT read body failed: {e}"))?;
+    }
+
+    decode_body(header, &body)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -333,5 +411,31 @@ mod tests {
         };
         let mut cursor = std::io::Cursor::new(encode(&sa));
         assert_eq!(read_packet(&mut cursor).await.unwrap(), sa);
+    }
+
+    #[test]
+    fn try_decode_packet_handles_partial_and_coalesced_frames() {
+        let p1 = Packet::Publish {
+            dup: false,
+            qos: 1,
+            retain: false,
+            topic: "frigate/front/detect/set".to_string(),
+            packet_id: Some(11),
+            payload: b"OFF".to_vec(),
+        };
+        let p2 = Packet::PingResp;
+        let mut wire = encode(&p1);
+        wire.extend_from_slice(&encode(&p2));
+
+        let mut buf = Vec::new();
+        let mut decoded = Vec::new();
+        for b in wire {
+            buf.push(b);
+            while let Some(pkt) = try_decode_packet(&mut buf).unwrap() {
+                decoded.push(pkt);
+            }
+        }
+        assert!(buf.is_empty());
+        assert_eq!(decoded, vec![p1, p2]);
     }
 }

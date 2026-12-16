@@ -789,7 +789,7 @@ async fn search_events(
             let payload = if let Some(ref eid) = event_id_str {
                 json!({ "event_id": eid })
             } else {
-                json!(query_str.as_deref().unwrap_or(""))
+                json!({ "query": query_str.as_deref().unwrap_or("") })
             };
             if let Ok(Value::Array(arr)) = emb.request("search_thumbnail", payload) {
                 for item in arr {
@@ -811,7 +811,8 @@ async fn search_events(
         }
         if search_descs
             && let Some(ref qtxt) = query_str
-            && let Ok(Value::Array(arr)) = emb.request("search_description", json!(qtxt))
+            && let Ok(Value::Array(arr)) =
+                emb.request("search_description", json!({ "query": qtxt }))
         {
             for item in arr {
                 if let Some(pair) = item.as_array()
@@ -1232,12 +1233,9 @@ async fn set_sub_label(
         Ok(())
     });
 
-    state.dispatcher.publish(
+    state.dispatcher.publish_bus(
         "event_metadata/sub_label",
         json!([event_id, new_sub, body.sub_label_score]),
-        false,
-        false,
-        false,
     );
 
     json_ok(format!("Event {event_id} sub label set"))
@@ -1320,7 +1318,7 @@ async fn set_recognized_license_plate(
         Ok(())
     });
 
-    state.dispatcher.publish(
+    state.dispatcher.publish_bus(
         "event_metadata/attribute",
         json!([
             event_id,
@@ -1328,9 +1326,6 @@ async fn set_recognized_license_plate(
             plate,
             body.recognized_license_plate_score
         ]),
-        false,
-        false,
-        false,
     );
 
     json_ok(format!("Event {event_id} recognized license plate updated"))
@@ -1413,12 +1408,9 @@ async fn set_attributes(
                 if let Some(obj) = data.as_object_mut() {
                     obj.insert(model_key.clone(), json!(attr));
                 }
-                state.dispatcher.publish(
+                state.dispatcher.publish_bus(
                     "event_metadata/attribute",
                     json!([event_id, model_key, attr, 1.0]),
-                    false,
-                    false,
-                    false,
                 );
             }
         }
@@ -1587,12 +1579,9 @@ async fn regenerate_description(
         );
     }
 
-    state.dispatcher.publish(
+    state.dispatcher.publish_bus(
         "event_metadata/regenerate_description",
         json!([event_id, q.source, q.force]),
-        false,
-        false,
-        false,
     );
     json_ok(format!(
         "Event {event_id} description regeneration requested"
@@ -1762,24 +1751,21 @@ async fn create_manual_event(
     let b = body.map(|j| j.0).unwrap_or_default();
     let now = now_ts();
     let event_id = format!("{now:.6}-{}", random_hex(3));
-    let payload = json!({
-        "event_id": event_id,
-        "camera": camera_name,
-        "label": label,
-        "sub_label": b.sub_label,
-        "score": b.score.unwrap_or(0.0),
-        "duration": b.duration.unwrap_or(30),
-        "include_recording": b.include_recording.unwrap_or(true),
-        "draw": b.draw.unwrap_or_else(|| json!({})),
-        "pre_capture": b.pre_capture,
-        "start_time": now,
-    });
-    state.dispatcher.publish(
+    state.dispatcher.publish_bus(
         "event_metadata/manual_event_create",
-        payload,
-        false,
-        false,
-        false,
+        json!([
+            now,
+            camera_name,
+            label,
+            event_id,
+            b.include_recording.unwrap_or(true),
+            b.score.unwrap_or(0.0),
+            b.sub_label,
+            b.duration.unwrap_or(30),
+            "api",
+            b.draw.unwrap_or_else(|| json!({})),
+            b.pre_capture,
+        ]),
     );
 
     Json(json!({
@@ -1833,12 +1819,9 @@ async fn end_manual_event(
         return json_error(StatusCode::BAD_REQUEST, "end_time must be >= start_time");
     }
 
-    state.dispatcher.publish(
+    state.dispatcher.publish_bus(
         "event_metadata/manual_event_end",
         json!([event_id, end_time]),
-        false,
-        false,
-        false,
     );
     json_ok("Event successfully ended.")
 }

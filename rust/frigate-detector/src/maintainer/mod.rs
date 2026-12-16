@@ -232,6 +232,7 @@ fn run_maintainer(
     let audio_proc = AudioTranscriptionProcessor::new(
         config.audio_transcription.clone(),
         config.cache_dir.clone(),
+        config.ffmpeg_path.clone(),
         Arc::clone(&db),
         registry.whisper_backend(),
         embeddings.clone(),

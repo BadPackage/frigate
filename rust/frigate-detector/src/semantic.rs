@@ -5,7 +5,7 @@ use std::sync::{Arc, RwLock};
 use image::imageops::FilterType;
 use image::{DynamicImage, RgbImage};
 use serde::{Deserialize, Serialize};
-use tokenizers::{PaddingParams, PaddingStrategy, Tokenizer};
+use tokenizers::{EncodeOptions, Encoding, PaddingStrategy, Tokenizer};
 
 use crate::enrichment::{ModelRunner, NativeInput, NativeOutput, TensorSpec};
 
@@ -94,32 +94,60 @@ fn parse_filter(name: &str) -> Result<FilterType, String> {
 /// When `pad_to_longest` is true (Jina v1), dynamic batch padding is
 /// re-enabled using the file's original pad token parameters. When false
 /// (Jina v2), both truncation and padding stay disabled.
-pub fn load_tokenizer(path: &Path, pad_to_longest: bool) -> Result<Tokenizer, String> {
-    let mut tokenizer = Tokenizer::from_file(path)
-        .map_err(|e| format!("failed to load tokenizer {}: {e}", path.display()))?;
-    let orig_padding = tokenizer.get_padding().cloned();
+pub struct SemanticTokenizer {
+    inner: Tokenizer,
+    options: EncodeOptions,
+}
 
-    tokenizer
-        .with_truncation(None)
-        .map_err(|e| format!("failed to disable tokenizer truncation: {e}"))?;
-    tokenizer.with_padding(None);
-
-    if pad_to_longest {
-        let params = match orig_padding {
-            Some(p) => PaddingParams {
-                strategy: PaddingStrategy::BatchLongest,
-                direction: p.direction,
-                pad_to_multiple_of: None,
-                pad_id: p.pad_id,
-                pad_type_id: p.pad_type_id,
-                pad_token: p.pad_token,
-            },
-            None => PaddingParams::default(),
-        };
-        tokenizer.with_padding(Some(params));
+impl SemanticTokenizer {
+    pub fn encode_batch(&self, texts: Vec<String>) -> Result<Vec<Encoding>, String> {
+        self.inner
+            .encode(texts, &self.options)
+            .wait()
+            .map_err(|e| e.to_string())
     }
 
-    Ok(tokenizer)
+    pub fn encode(&self, text: &str) -> Result<Encoding, String> {
+        self.inner
+            .encode(text, &self.options)
+            .wait()
+            .map_err(|e| e.to_string())?
+            .pop()
+            .ok_or_else(|| "no encoding".to_string())
+    }
+}
+
+pub fn load_tokenizer(path: &Path, pad_to_longest: bool) -> Result<SemanticTokenizer, String> {
+    let inner = tokenizers::from_file(path)
+        .map_err(|e| format!("failed to load tokenizer {}: {e}", path.display()))?;
+    let mut options = EncodeOptions::default().without_truncation();
+    options = if pad_to_longest {
+        let mut params = inner.get_padding().cloned().unwrap_or_default();
+        params.strategy = PaddingStrategy::BatchLongest;
+        params.pad_to_multiple_of = None;
+        options.with_padding(params)
+    } else {
+        options.without_padding()
+    };
+    Ok(SemanticTokenizer { inner, options })
+}
+
+fn ids_i64(enc: &Encoding) -> impl Iterator<Item = i64> + '_ {
+    enc.ids().iter().map(|&id| i64::from(id))
+}
+
+fn type_ids_i64(enc: &Encoding) -> Vec<i64> {
+    match enc.type_ids() {
+        Some(t) => t.iter().map(|&v| i64::from(v)).collect(),
+        None => vec![0; enc.len()],
+    }
+}
+
+fn attention_mask_i64(enc: &Encoding) -> Vec<i64> {
+    match enc.attention_mask() {
+        Some(m) => m.iter().map(|&v| i64::from(v)).collect(),
+        None => vec![1; enc.len()],
+    }
 }
 
 fn composite_alpha_on_white(img: &DynamicImage) -> RgbImage {
@@ -329,14 +357,14 @@ fn extract_output<'a>(
 
 enum SemanticState {
     JinaV1Text {
-        tokenizer: Tokenizer,
+        tokenizer: SemanticTokenizer,
         input_names: HashSet<String>,
     },
     JinaV1Vision {
         preprocessor: PreprocessorConfig,
     },
     JinaV2 {
-        tokenizer: Tokenizer,
+        tokenizer: SemanticTokenizer,
     },
 }
 
@@ -451,7 +479,7 @@ impl SemanticEngine {
                 input_names,
             } => {
                 let encodings = tokenizer
-                    .encode_batch(texts, true)
+                    .encode_batch(texts)
                     .map_err(|e| format!("jina_v1 tokenization failed: {e}"))?;
                 let batch = encodings.len();
                 let seq_len = encodings.first().map_or(0, |e| e.len());
@@ -460,7 +488,7 @@ impl SemanticEngine {
                 if input_names.contains("input_ids") {
                     let mut data = Vec::with_capacity(batch * seq_len);
                     for enc in &encodings {
-                        data.extend(enc.get_ids().iter().map(|&id| id as i64));
+                        data.extend(ids_i64(enc));
                     }
                     inputs.push(NativeInput::I64 {
                         name: "input_ids".to_string(),
@@ -471,7 +499,7 @@ impl SemanticEngine {
                 if input_names.contains("token_type_ids") {
                     let mut data = Vec::with_capacity(batch * seq_len);
                     for enc in &encodings {
-                        data.extend(enc.get_type_ids().iter().map(|&id| id as i64));
+                        data.extend(type_ids_i64(enc));
                     }
                     inputs.push(NativeInput::I64 {
                         name: "token_type_ids".to_string(),
@@ -482,7 +510,7 @@ impl SemanticEngine {
                 if input_names.contains("attention_mask") {
                     let mut data = Vec::with_capacity(batch * seq_len);
                     for enc in &encodings {
-                        data.extend(enc.get_attention_mask().iter().map(|&m| m as i64));
+                        data.extend(attention_mask_i64(enc));
                     }
                     inputs.push(NativeInput::I64 {
                         name: "attention_mask".to_string(),
@@ -504,9 +532,9 @@ impl SemanticEngine {
                 // Jina v2 disables padding, so texts are encoded and run 1-by-1.
                 for text in texts {
                     let enc = tokenizer
-                        .encode(text, true)
+                        .encode(&text)
                         .map_err(|e| format!("jina_v2 tokenization failed: {e}"))?;
-                    let ids: Vec<i64> = enc.get_ids().iter().map(|&id| id as i64).collect();
+                    let ids: Vec<i64> = ids_i64(&enc).collect();
                     let seq_len = ids.len();
 
                     let inputs = vec![
@@ -759,17 +787,19 @@ mod tests {
 
         let tok = load_tokenizer(&path, false).unwrap();
         assert_eq!(
-            tok.encode("a b c a b", true).unwrap().get_ids(),
+            tok.encode("a b c a b").unwrap().ids(),
             &[1, 3, 4, 5, 3, 4, 2]
         );
-        assert_eq!(tok.encode("", true).unwrap().get_ids(), &[1, 2]);
+        assert_eq!(tok.encode("").unwrap().ids(), &[1, 2]);
 
         let tok_padded = load_tokenizer(&path, true).unwrap();
-        let batch = tok_padded.encode_batch(vec!["a", "a b c"], true).unwrap();
-        assert_eq!(batch[0].get_ids(), &[1, 3, 2, TEST_PAD_ID, TEST_PAD_ID]);
-        assert_eq!(batch[0].get_attention_mask(), &[1, 1, 1, 0, 0]);
-        assert_eq!(batch[0].get_type_ids(), &[0, 0, 0, 2, 2]);
-        assert_eq!(batch[1].get_ids(), &[1, 3, 4, 5, 2]);
+        let batch = tok_padded
+            .encode_batch(vec!["a".to_string(), "a b c".to_string()])
+            .unwrap();
+        assert_eq!(batch[0].ids(), &[1, 3, 2, TEST_PAD_ID, TEST_PAD_ID]);
+        assert_eq!(attention_mask_i64(&batch[0]), vec![1, 1, 1, 0, 0]);
+        assert_eq!(type_ids_i64(&batch[0]), vec![0, 0, 0, 2, 2]);
+        assert_eq!(batch[1].ids(), &[1, 3, 4, 5, 2]);
 
         std::fs::remove_dir_all(dir).unwrap();
     }

@@ -23,7 +23,10 @@ use frigate_core::api::{ApiState, openapi, serve_api};
 use frigate_core::bookkeeping::BookkeepingManager;
 use frigate_core::dispatcher::CoreDispatcher;
 use frigate_core::ipc::CoreIpcServer;
-use frigate_core::supervision::{SupervisionManager, core_config_from_frigate};
+use frigate_core::runtime_state::RuntimeStatePersistence;
+use frigate_core::supervision::{
+    SupervisionManager, apply_runtime_state_to_configs, core_config_from_frigate,
+};
 use frigate_core::{error, info, warning};
 
 #[tokio::main]
@@ -175,11 +178,14 @@ async fn run_daemon() -> Result<(), String> {
                 (parsed, core)
             }
             Err(e) => {
-                warning!(
-                    "Failed loading {}: {e}; using default config",
+                error!(
+                    "Failed loading {}: {e}; starting in safe mode",
                     cfg_file.display()
                 );
-                let default_fc = FrigateConfig::default();
+                let default_fc = FrigateConfig {
+                    safe_mode: true,
+                    ..FrigateConfig::default()
+                };
                 let core = core_config_from_frigate(&default_fc, &config_dir);
                 (default_fc, core)
             }
@@ -208,12 +214,29 @@ async fn run_daemon() -> Result<(), String> {
     let api_bind = cfg.api_bind.clone();
     let core_comms = cfg.ipc.core_comms.clone();
 
+    if let Err(e) = frigate_core::ipc::start_detection_proxy(&cfg.ipc.proxy_pub, &cfg.ipc.proxy_sub)
+    {
+        error!("Failed starting the detection proxy: {e}");
+    }
+
     let shared_cfg = Arc::new(RwLock::new(cfg));
     let dispatcher = CoreDispatcher::new(shared_cfg.clone());
     let bookkeeping = BookkeepingManager::new(shared_cfg.clone(), dispatcher.clone());
     let api_state = ApiState::new(shared_cfg.clone(), dispatcher.clone(), bookkeeping.clone());
 
     api_state.swap_frigate_config(full_cfg.clone());
+
+    // Reapply persisted runtime camera toggles (.runtime_state.json) after
+    // swap_frigate_config so `*_enabled_in_config` retains the config.yml values.
+    if !shared_cfg.read().unwrap().safe_mode {
+        let rt_path = shared_cfg.read().unwrap().runtime_state_path.clone();
+        let saved_toggles = RuntimeStatePersistence::new(rt_path).load();
+        if !saved_toggles.is_empty() {
+            let mut fc_guard = api_state.full_config.write().unwrap();
+            let mut core_guard = shared_cfg.write().unwrap();
+            apply_runtime_state_to_configs(&mut fc_guard, &mut core_guard, &saved_toggles);
+        }
+    }
 
     // Wire native Rust PTZ, profile, and WebPush token expiry handlers
     let onvif = api_state.onvif.clone();
@@ -257,6 +280,11 @@ async fn run_daemon() -> Result<(), String> {
                 warning!("Profile activation via MQTT/WS failed: {e}");
             }
         }
+    }));
+
+    let cmd_state = api_state.clone();
+    dispatcher.set_camera_command_handler(Arc::new(move |cam, key, val| {
+        cmd_state.apply_camera_runtime_command(&cam, &key, &val);
     }));
 
     let expire_bk = bookkeeping.clone();
@@ -307,17 +335,21 @@ async fn run_daemon() -> Result<(), String> {
     }
     api_state.on_db_ready();
 
-    let spawn_workers = std::env::var("FRIGATE_SUPERVISE")
-        .map(|v| v != "0" && !v.eq_ignore_ascii_case("false"))
-        .unwrap_or(true);
+    let spawn_workers = !shared_cfg.read().unwrap().safe_mode
+        && std::env::var("FRIGATE_SUPERVISE")
+            .map(|v| v != "0" && !v.eq_ignore_ascii_case("false"))
+            .unwrap_or(true);
     let supervision = if spawn_workers {
-        Some(SupervisionManager::start(
-            &full_cfg,
+        let active_full_cfg = api_state.full_config.read().unwrap().clone();
+        let sup = SupervisionManager::start(
+            &active_full_cfg,
             shared_cfg.clone(),
             dispatcher.clone(),
             bookkeeping.clone(),
             api_state.notices.clone(),
-        ))
+        );
+        api_state.set_supervision(sup.clone());
+        Some(sup)
     } else {
         None
     };
