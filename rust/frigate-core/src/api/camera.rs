@@ -350,6 +350,9 @@ async fn ffprobe_route(
         }
     } else {
         for p in q.paths.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+            if p.starts_with('-') || p.contains('\0') {
+                return json_error(StatusCode::BAD_REQUEST, "Invalid probe path");
+            }
             targets.push(p.to_string());
         }
     }
@@ -370,6 +373,7 @@ async fn ffprobe_route(
                     "-show_error",
                     "-show_streams",
                     "-show_format",
+                    "-i",
                     &path,
                 ])
                 .output();
@@ -536,10 +540,19 @@ async fn ffprobe_snapshot(
     if let Err(resp) = require_role(&headers, &cfg, &["admin"]) {
         return resp;
     }
-    if q.url.trim().is_empty() {
+    let url = q.url.trim().to_string();
+    if url.is_empty() {
         return json_error(StatusCode::BAD_REQUEST, "Missing url parameter");
     }
-    let url = q.url;
+    let allowed_scheme = [
+        "rtsp://", "rtsps://", "http://", "https://", "rtmp://", "rtmps://", "srt://", "udp://",
+        "tcp://",
+    ]
+    .iter()
+    .any(|s| url.to_ascii_lowercase().starts_with(s));
+    if !allowed_scheme || url.starts_with('-') || url.contains('\0') {
+        return json_error(StatusCode::BAD_REQUEST, "Invalid stream URL scheme");
+    }
     let res = tokio::task::spawn_blocking(move || {
         Command::new("ffmpeg")
             .args([

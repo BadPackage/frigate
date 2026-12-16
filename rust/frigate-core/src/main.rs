@@ -21,9 +21,8 @@ use std::sync::{Arc, RwLock};
 use frigate_config::{FrigateConfig, migrate_config_file};
 use frigate_core::api::{ApiState, openapi, serve_api};
 use frigate_core::bookkeeping::BookkeepingManager;
-use frigate_core::config::CoreConfig;
 use frigate_core::dispatcher::CoreDispatcher;
-use frigate_core::ipc::{CoreIpcServer, PythonCommsClient};
+use frigate_core::ipc::CoreIpcServer;
 use frigate_core::supervision::{SupervisionManager, core_config_from_frigate};
 use frigate_core::{error, info, warning};
 
@@ -164,39 +163,31 @@ fn run_config_translations(args: &[String]) -> ExitCode {
 }
 
 async fn run_daemon() -> Result<(), String> {
-    let standalone = std::env::var("FRIGATE_STANDALONE")
-        .map(|v| v != "0" && !v.eq_ignore_ascii_case("false"))
-        .unwrap_or(true);
-
     let config_dir = config_dir_from_env();
-    let (full_cfg, mut cfg) = if standalone {
-        let cfg_file = frigate_config::types::find_config_file(&config_dir);
-        if cfg_file.exists() {
-            if let Err(e) = migrate_config_file(&cfg_file) {
-                warning!("Config migration warning for {}: {e}", cfg_file.display());
+    let cfg_file = frigate_config::types::find_config_file(&config_dir);
+    let (full_cfg, mut cfg) = if cfg_file.exists() {
+        if let Err(e) = migrate_config_file(&cfg_file) {
+            warning!("Config migration warning for {}: {e}", cfg_file.display());
+        }
+        match FrigateConfig::parse_file(&cfg_file) {
+            Ok(parsed) => {
+                let core = core_config_from_frigate(&parsed, &config_dir);
+                (parsed, core)
             }
-            match FrigateConfig::parse_file(&cfg_file) {
-                Ok(parsed) => {
-                    let core = core_config_from_frigate(&parsed, &config_dir);
-                    (Some(parsed), core)
-                }
-                Err(e) => {
-                    warning!(
-                        "Failed loading {}: {e}; using default config",
-                        cfg_file.display()
-                    );
-                    let default_fc = FrigateConfig::default();
-                    let core = core_config_from_frigate(&default_fc, &config_dir);
-                    (Some(default_fc), core)
-                }
+            Err(e) => {
+                warning!(
+                    "Failed loading {}: {e}; using default config",
+                    cfg_file.display()
+                );
+                let default_fc = FrigateConfig::default();
+                let core = core_config_from_frigate(&default_fc, &config_dir);
+                (default_fc, core)
             }
-        } else {
-            let default_fc = FrigateConfig::default();
-            let core = core_config_from_frigate(&default_fc, &config_dir);
-            (Some(default_fc), core)
         }
     } else {
-        (None, CoreConfig::default())
+        let default_fc = FrigateConfig::default();
+        let core = core_config_from_frigate(&default_fc, &config_dir);
+        (default_fc, core)
     };
 
     if let Ok(ws_bind) = std::env::var("FRIGATE_CORE_WS_BIND")
@@ -212,110 +203,95 @@ async fn run_daemon() -> Result<(), String> {
     {
         cfg.ipc.core_comms = ep;
     }
-    if let Ok(ep) = std::env::var("FRIGATE_PYTHON_COMMS")
-        && !ep.is_empty()
-    {
-        cfg.ipc.python_comms = ep;
-    }
 
     let ws_bind = cfg.ws_bind.clone();
     let api_bind = cfg.api_bind.clone();
     let core_comms = cfg.ipc.core_comms.clone();
-    let python_comms = cfg.ipc.python_comms.clone();
 
     let shared_cfg = Arc::new(RwLock::new(cfg));
     let dispatcher = CoreDispatcher::new(shared_cfg.clone());
     let bookkeeping = BookkeepingManager::new(shared_cfg.clone(), dispatcher.clone());
     let api_state = ApiState::new(shared_cfg.clone(), dispatcher.clone(), bookkeeping.clone());
 
-    if let Some(ref fc) = full_cfg {
-        api_state.swap_frigate_config(fc.clone());
-    }
+    api_state.swap_frigate_config(full_cfg.clone());
 
-    if !standalone {
-        let py_client = PythonCommsClient::new(python_comms);
-        dispatcher.set_python_forwarder(Arc::new(move |topic, payload| {
-            py_client.send(topic, payload);
-        }));
-    } else {
-        // Wire native Rust PTZ, profile, and WebPush token expiry handlers
-        let onvif = api_state.onvif.clone();
-        dispatcher.set_ptz_handler(Arc::new(move |cam, cmd| {
-            let onvif = onvif.clone();
-            std::thread::spawn(move || {
-                if let Err(e) = onvif.handle_command(&cam, &cmd) {
-                    warning!("ONVIF PTZ command '{cmd}' failed for {cam}: {e}");
-                }
-            });
-        }));
-
-        let profile_state = api_state.clone();
-        dispatcher.set_profile_handler(Arc::new(move |profile_name| {
-            let mut updated_cfg = profile_state
-                .full_config
-                .read()
-                .map(|c| c.clone())
-                .unwrap_or_default();
-            let res = profile_state
-                .profile_manager
-                .lock()
-                .map_err(|_| "profile lock poisoned".to_string())
-                .and_then(|mut pm| pm.activate(&mut updated_cfg, profile_name.as_deref()));
-            match res {
-                Ok(()) => {
-                    let state_str = updated_cfg
-                        .active_profile
-                        .clone()
-                        .unwrap_or_else(|| "none".to_string());
-                    profile_state.swap_frigate_config(updated_cfg);
-                    profile_state.dispatcher.publish(
-                        "profile/state",
-                        serde_json::Value::String(state_str),
-                        true,
-                        false,
-                        false,
-                    );
-                }
-                Err(e) => {
-                    warning!("Profile activation via MQTT/WS failed: {e}");
-                }
+    // Wire native Rust PTZ, profile, and WebPush token expiry handlers
+    let onvif = api_state.onvif.clone();
+    dispatcher.set_ptz_handler(Arc::new(move |cam, cmd| {
+        let onvif = onvif.clone();
+        std::thread::spawn(move || {
+            if let Err(e) = onvif.handle_command(&cam, &cmd) {
+                warning!("ONVIF PTZ command '{cmd}' failed for {cam}: {e}");
             }
-        }));
+        });
+    }));
 
-        let expire_bk = bookkeeping.clone();
-        dispatcher.set_expire_push_handler(Arc::new(move |username, endpoint| {
-            if let Some(db) = expire_bk.db() {
-                let _ = db.query(|conn| {
-                    let raw: Option<String> = conn
-                        .query_row(
-                            "SELECT notification_tokens FROM user WHERE username = ?1",
-                            rusqlite::params![username],
-                            |r| r.get(0),
-                        )
-                        .ok()
-                        .flatten();
-                    if let Some(json_str) = raw
-                        && let Ok(mut tokens) =
-                            serde_json::from_str::<Vec<serde_json::Value>>(&json_str)
+    let profile_state = api_state.clone();
+    dispatcher.set_profile_handler(Arc::new(move |profile_name| {
+        let mut updated_cfg = profile_state
+            .full_config
+            .read()
+            .map(|c| c.clone())
+            .unwrap_or_default();
+        let res = profile_state
+            .profile_manager
+            .lock()
+            .map_err(|_| "profile lock poisoned".to_string())
+            .and_then(|mut pm| pm.activate(&mut updated_cfg, profile_name.as_deref()));
+        match res {
+            Ok(()) => {
+                let state_str = updated_cfg
+                    .active_profile
+                    .clone()
+                    .unwrap_or_else(|| "none".to_string());
+                profile_state.swap_frigate_config(updated_cfg);
+                profile_state.dispatcher.publish(
+                    "profile/state",
+                    serde_json::Value::String(state_str),
+                    true,
+                    false,
+                    false,
+                );
+            }
+            Err(e) => {
+                warning!("Profile activation via MQTT/WS failed: {e}");
+            }
+        }
+    }));
+
+    let expire_bk = bookkeeping.clone();
+    dispatcher.set_expire_push_handler(Arc::new(move |username, endpoint| {
+        if let Some(db) = expire_bk.db() {
+            let _ = db.query(|conn| {
+                let raw: Option<String> = conn
+                    .query_row(
+                        "SELECT notification_tokens FROM user WHERE username = ?1",
+                        rusqlite::params![username],
+                        |r| r.get(0),
+                    )
+                    .ok()
+                    .flatten();
+                if let Some(json_str) = raw
+                    && let Ok(mut tokens) =
+                        serde_json::from_str::<Vec<serde_json::Value>>(&json_str)
+                {
+                    let before = tokens.len();
+                    tokens.retain(|t| {
+                        t.get("endpoint").and_then(|v| v.as_str()) != Some(endpoint.as_str())
+                    });
+                    if tokens.len() != before
+                        && let Ok(serialized) = serde_json::to_string(&tokens)
                     {
-                        let before = tokens.len();
-                        tokens.retain(|t| {
-                            t.get("endpoint").and_then(|v| v.as_str()) != Some(endpoint.as_str())
-                        });
-                        if tokens.len() != before
-                            && let Ok(serialized) = serde_json::to_string(&tokens)
-                        {
-                            let _ = conn.execute(
-                                "UPDATE user SET notification_tokens = ?1 WHERE username = ?2",
-                                rusqlite::params![serialized, username],
-                            );
-                        }
+                        let _ = conn.execute(
+                            "UPDATE user SET notification_tokens = ?1 WHERE username = ?2",
+                            rusqlite::params![serialized, username],
+                        );
                     }
-                    Ok(())
-                });
-            }
-        }));
-    }
+                }
+                Ok(())
+            });
+        }
+    }));
 
     dispatcher.start_transports();
 
@@ -326,27 +302,22 @@ async fn run_daemon() -> Result<(), String> {
         Some(api_state.clone()),
     )?;
 
-    // In standalone mode, initialize SQLite + migrations + auth + bookkeeping + supervisors
-    let supervision = if let Some(ref fc) = full_cfg {
-        if let Err(e) = bookkeeping.start(true) {
-            warning!("Standalone bookkeeping start warning: {e}");
-        }
-        api_state.on_db_ready();
+    if let Err(e) = bookkeeping.start(true) {
+        warning!("Bookkeeping start warning: {e}");
+    }
+    api_state.on_db_ready();
 
-        let spawn_workers = std::env::var("FRIGATE_SUPERVISE")
-            .map(|v| v != "0" && !v.eq_ignore_ascii_case("false"))
-            .unwrap_or(true);
-        if spawn_workers {
-            Some(SupervisionManager::start(
-                fc,
-                shared_cfg.clone(),
-                dispatcher.clone(),
-                bookkeeping.clone(),
-                api_state.notices.clone(),
-            ))
-        } else {
-            None
-        }
+    let spawn_workers = std::env::var("FRIGATE_SUPERVISE")
+        .map(|v| v != "0" && !v.eq_ignore_ascii_case("false"))
+        .unwrap_or(true);
+    let supervision = if spawn_workers {
+        Some(SupervisionManager::start(
+            &full_cfg,
+            shared_cfg.clone(),
+            dispatcher.clone(),
+            bookkeeping.clone(),
+            api_state.notices.clone(),
+        ))
     } else {
         None
     };
@@ -371,7 +342,7 @@ async fn run_daemon() -> Result<(), String> {
         None
     };
 
-    info!("frigate-core started (standalone={standalone})");
+    info!("frigate-core started");
 
     wait_for_shutdown_signal().await;
     info!("frigate-core shutting down...");
