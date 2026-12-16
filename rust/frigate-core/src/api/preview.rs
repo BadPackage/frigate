@@ -138,7 +138,7 @@ async fn preview_hour(
 
 static PREVIEW_LISTING_CACHE: OnceLock<Mutex<(i64, Vec<String>)>> = OnceLock::new();
 
-fn cached_preview_listing(preview_dir: &Path) -> Vec<String> {
+pub(super) fn cached_preview_listing(preview_dir: &Path) -> Vec<String> {
     let mtime_ns = std::fs::metadata(preview_dir)
         .and_then(|m| m.modified())
         .ok()

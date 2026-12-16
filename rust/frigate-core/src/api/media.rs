@@ -1591,6 +1591,22 @@ struct PreviewCacheQuery {
     max_cache_age: u64,
 }
 
+fn py_float(v: f64) -> String {
+    if v.is_finite() && v.fract() == 0.0 {
+        format!("{v:.1}")
+    } else {
+        v.to_string()
+    }
+}
+
+fn current_hour_start() -> f64 {
+    let now = jiff::Timestamp::now();
+    let local = now.to_zoned_datetime(jiff::tz::TimeZone::system());
+    now.as_microsecond() as f64 / 1e6 - f64::from(local.minute()) * 60.0 - f64::from(local.second())
+}
+
+// Like upstream: past hours cut the hour's preview MP4, the current hour
+// strings together the cached preview frames.
 fn generate_preview_media(
     state: &ApiState,
     camera_name: &str,
@@ -1598,84 +1614,133 @@ fn generate_preview_media(
     end_ts: f64,
     as_mp4: bool,
 ) -> Result<Vec<u8>, Response> {
-    let db = state.db()?;
     let cfg = state.cfg();
-
-    let preview_paths: Vec<String> = db
-        .query(|conn| {
-            let mut stmt = conn.prepare(
-                "SELECT path FROM previews
-                 WHERE camera = ?1 AND start_time <= ?3 AND end_time >= ?2
-                 ORDER BY start_time ASC",
-            )?;
-            let rows = stmt.query_map(params![camera_name, start_ts, end_ts], |r| {
-                r.get::<_, String>(0)
-            })?;
-            Ok(rows.filter_map(|r| r.ok()).collect())
-        })
-        .unwrap_or_default();
-
-    let existing: Vec<String> = preview_paths
-        .into_iter()
-        .filter(|p| Path::new(p).exists())
-        .collect();
-
-    if existing.is_empty() {
-        return Err(json_error(
-            StatusCode::NOT_FOUND,
-            "No previews found for the requested time range",
-        ));
-    }
-
-    let playlist_path =
-        cfg.cache_dir
-            .join(format!("preview_pl_{}_{}.txt", camera_name, random_hex(6)));
-    let mut playlist = String::new();
-    for p in &existing {
-        playlist.push_str(&format!("file '{}'\n", p.replace('\'', "'\\''")));
-    }
+    let not_found = || json_error(StatusCode::NOT_FOUND, "Preview not found");
     let _ = std::fs::create_dir_all(&cfg.cache_dir);
-    let _ = std::fs::write(&playlist_path, &playlist);
-
+    let tag = random_hex(6);
+    let output = cfg
+        .cache_dir
+        .join(format!("preview_{camera_name}_{tag}.mp4"));
     let mut cmd = Command::new(&cfg.ffmpeg_path);
-    cmd.args([
-        "-hide_banner",
-        "-loglevel",
-        "error",
-        "-f",
-        "concat",
-        "-safe",
-        "0",
-        "-i",
-    ])
-    .arg(&playlist_path);
+    cmd.args(["-hide_banner", "-loglevel", "warning", "-y"]);
+    let mut playlist = None;
 
-    if as_mp4 {
+    if start_ts < current_hour_start() {
+        let db = state.db()?;
+        let preview = db
+            .query(|conn| {
+                conn.query_row(
+                    "SELECT path, start_time FROM previews
+                     WHERE camera = ?1 AND end_time >= ?2 AND start_time <= ?3
+                     ORDER BY start_time ASC LIMIT 1",
+                    params![camera_name, start_ts, end_ts],
+                    |r| Ok((r.get::<_, String>(0)?, r.get::<_, f64>(1)?)),
+                )
+                .map(Some)
+                .or_else(|e| match e {
+                    rusqlite::Error::QueryReturnedNoRows => Ok(None),
+                    e => Err(e),
+                })
+            })
+            .ok()
+            .flatten();
+        let Some((path, preview_start)) = preview else {
+            return Err(not_found());
+        };
+        let diff = (start_ts - preview_start).max(0.0);
         cmd.args([
-            "-c:v",
-            "libx264",
-            "-preset",
-            "ultrafast",
-            "-movflags",
-            "frag_keyframe+empty_moov",
-            "-f",
-            "mp4",
-            "pipe:1",
+            "-ss",
+            &format!("00:{}:{}", (diff / 60.0) as i64, (diff % 60.0) as i64),
+            "-t",
+            &py_float(end_ts - start_ts),
+            "-i",
+            &path,
+            "-r",
+            "8",
+            "-vf",
+            "setpts=0.12*PTS",
         ]);
     } else {
-        cmd.args(["-vf", "fps=2,scale=320:-1", "-f", "gif", "pipe:1"]);
+        let preview_dir = cfg.cache_dir.join("preview_frames");
+        let file_start = format!("preview_{camera_name}");
+        let start_file = format!("{file_start}-{}.webp", py_float(start_ts));
+        let end_file = format!("{file_start}-{}.webp", py_float(end_ts));
+        let files = super::preview::cached_preview_listing(&preview_dir);
+        let mut list = String::new();
+        let mut last = None;
+        for file in files.iter().filter(|f| f.starts_with(&file_start)) {
+            if *file < start_file {
+                continue;
+            }
+            if *file > end_file {
+                break;
+            }
+            let line = format!(
+                "file '{}'\n",
+                preview_dir
+                    .join(file)
+                    .to_string_lossy()
+                    .replace('\'', "'\\''")
+            );
+            list.push_str(&line);
+            list.push_str("duration 0.12\n");
+            last = Some(line);
+        }
+        let Some(last) = last else {
+            return Err(not_found());
+        };
+        list.push_str(&last);
+        let path = cfg
+            .cache_dir
+            .join(format!("preview_pl_{camera_name}_{tag}.txt"));
+        if std::fs::write(&path, list).is_err() {
+            return Err(json_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Failed to generate preview",
+            ));
+        }
+        cmd.args(["-f", "concat", "-safe", "0", "-i"]).arg(&path);
+        playlist = Some(path);
     }
 
-    let out = cmd.output();
-    let _ = std::fs::remove_file(&playlist_path);
-
-    match out {
-        Ok(o) if o.status.success() && !o.stdout.is_empty() => Ok(o.stdout),
-        _ => Err(json_error(
+    if as_mp4 {
+        cmd.args(["-c:v", "libx264", "-movflags", "+faststart"])
+            .arg(&output);
+    } else {
+        cmd.args(["-loop", "0", "-c:v", "gif", "-f", "gif", "-"]);
+    }
+    let out = cmd.stdin(Stdio::null()).output();
+    if let Some(path) = playlist {
+        let _ = std::fs::remove_file(path);
+    }
+    let bytes = match out {
+        Ok(o) if o.status.success() => {
+            if as_mp4 {
+                std::fs::read(&output).unwrap_or_default()
+            } else {
+                o.stdout
+            }
+        }
+        Ok(o) => {
+            crate::error!(
+                "Failed to generate preview: {}",
+                String::from_utf8_lossy(&o.stderr).trim()
+            );
+            Vec::new()
+        }
+        Err(e) => {
+            crate::error!("Failed to run ffmpeg for preview: {e}");
+            Vec::new()
+        }
+    };
+    let _ = std::fs::remove_file(&output);
+    if bytes.is_empty() {
+        return Err(json_error(
             StatusCode::INTERNAL_SERVER_ERROR,
             "Failed to generate preview",
-        )),
+        ));
     }
+    Ok(bytes)
 }
 
 async fn preview_gif(
@@ -1833,7 +1898,7 @@ async fn review_preview(
     }
     let as_mp4 = q.format.eq_ignore_ascii_case("mp4");
     let st = state.clone();
-    let end_ts = end.unwrap_or_else(now_ts) + 8.0;
+    let end_ts = end.map_or_else(now_ts, |e| e + 8.0);
     match tokio::task::spawn_blocking(move || {
         generate_preview_media(&st, &cam, start - 8.0, end_ts, as_mp4)
     })
