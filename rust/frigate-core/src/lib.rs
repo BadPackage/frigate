@@ -15,6 +15,7 @@ pub mod guard;
 pub mod ipc;
 pub mod mqtt;
 pub mod onvif;
+pub mod ownership;
 pub mod runtime_state;
 pub mod safe_sentinel;
 pub mod supervision;

@@ -1157,11 +1157,20 @@ impl RecordingMaintainer {
         heatmap: Option<String>,
     ) -> Option<RecordingRowInput> {
         let dest = format_utc_recording_path(record_dir, camera, stream_type, filename_ts);
-        if let Some(parent) = dest.parent()
-            && let Err(e) = fs::create_dir_all(parent)
-        {
-            crate::warning!("Failed creating recording dir {}: {e}", parent.display());
-            return None;
+        if let Some(parent) = dest.parent() {
+            if let Err(e) = fs::create_dir_all(parent) {
+                crate::warning!("Failed creating recording dir {}: {e}", parent.display());
+                return None;
+            }
+            // Align newly created date/hour/camera directory levels with the runtime user.
+            let mut cur = Some(parent);
+            while let Some(dir) = cur {
+                if dir == record_dir {
+                    break;
+                }
+                crate::ownership::chown_to_runtime(dir);
+                cur = dir.parent();
+            }
         }
         if dest.exists() {
             self.drop_segment(cache_path);
@@ -1184,6 +1193,7 @@ impl RecordingMaintainer {
                 crate::warning!("Failed renaming segment to {}: {e}", dest.display());
                 return None;
             }
+            crate::ownership::chown_to_runtime(&dest);
         } else {
             let status = Command::new("ffmpeg")
                 .args([
@@ -1201,7 +1211,9 @@ impl RecordingMaintainer {
                 ])
                 .output();
             match status {
-                Ok(out) if out.status.success() => {}
+                Ok(out) if out.status.success() => {
+                    crate::ownership::chown_to_runtime(&dest);
+                }
                 _ => {
                     let _ = fs::remove_file(&dest);
                     return None;

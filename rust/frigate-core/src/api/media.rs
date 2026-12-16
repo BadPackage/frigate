@@ -1132,11 +1132,9 @@ fn read_latest_camera_image(
         return Some((img, false));
     }
 
-    // 3. Fallback to camera-error.jpg
-    let err_path = cfg.install_dir.join("frigate/images/camera-error.jpg");
-    if let Ok(bytes) = std::fs::read(&err_path)
-        && let Ok(img) = image::load_from_memory(&bytes)
-    {
+    // 3. Fallback to bundled camera-error.jpg
+    const FALLBACK_CAMERA_ERROR_JPG: &[u8] = include_bytes!("../../assets/camera-error.jpg");
+    if let Ok(img) = image::load_from_memory(FALLBACK_CAMERA_ERROR_JPG) {
         return Some((img, true));
     }
     None

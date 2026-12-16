@@ -56,32 +56,47 @@ pub fn write_sentinel(path: &Path, content: &str) -> Result<(), String> {
     let cpath = std::ffi::CString::new(path.to_string_lossy().as_bytes())
         .map_err(|_| "path contains NUL".to_string())?;
 
-    let fd = unsafe {
-        libc::open(
-            cpath.as_ptr(),
-            libc::O_WRONLY | libc::O_CREAT | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC,
-            0o644,
-        )
-    };
+    let flags =
+        libc::O_WRONLY | libc::O_CREAT | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC;
+    let mut fd = unsafe { libc::open(cpath.as_ptr(), flags, 0o644) };
+    let mut needs_replace = false;
     if fd < 0 {
         let err = std::io::Error::last_os_error();
-        return Err(format!("open {}: {err}", path.display()));
+        if matches!(err.raw_os_error(), Some(libc::ELOOP) | Some(libc::ENXIO)) {
+            needs_replace = true;
+        } else {
+            return Err(format!("open {}: {err}", path.display()));
+        }
+    } else {
+        let mut st: libc::stat = unsafe { std::mem::zeroed() };
+        if unsafe { libc::fstat(fd, &mut st) } != 0 || (st.st_mode & libc::S_IFMT) != libc::S_IFREG
+        {
+            unsafe { libc::close(fd) };
+            needs_replace = true;
+        }
     }
+
+    if needs_replace {
+        if unsafe { libc::unlink(cpath.as_ptr()) } != 0 {
+            let err = std::io::Error::last_os_error();
+            return Err(format!("unlink {}: {err}", path.display()));
+        }
+        fd = unsafe { libc::open(cpath.as_ptr(), flags | libc::O_EXCL, 0o644) };
+        if fd < 0 {
+            let err = std::io::Error::last_os_error();
+            return Err(format!("open (excl) {}: {err}", path.display()));
+        }
+    }
+
     let mut file = unsafe { File::from_raw_fd(fd) };
-    let meta = file.metadata().map_err(|e| format!("fstat: {e}"))?;
-    if !meta.is_file() {
-        return Err(format!("{} is not a regular file", path.display()));
-    }
     let my_uid = unsafe { libc::geteuid() };
     if my_uid == 0 {
-        if meta.uid() != 0 {
-            let rc = unsafe { libc::fchown(fd, 0, 0) };
-            if rc != 0 {
-                return Err(format!(
-                    "fchown failed: {}",
-                    std::io::Error::last_os_error()
-                ));
-            }
+        let rc = unsafe { libc::fchown(fd, 0, 0) };
+        if rc != 0 {
+            return Err(format!(
+                "fchown failed: {}",
+                std::io::Error::last_os_error()
+            ));
         }
         unsafe { libc::fchmod(fd, 0o644) };
     }
@@ -108,8 +123,12 @@ mod tests {
 
         let link = dir.join("symlink");
         std::os::unix::fs::symlink(&target, &link).unwrap();
+        // read rejects symlink
         assert!(read_sentinel(&link).is_err());
-        assert!(write_sentinel(&link, "bad").is_err());
+        // write unlinks symlink and creates a fresh regular file without modifying target
+        write_sentinel(&link, "replaced\n").unwrap();
+        assert_eq!(read_sentinel(&target).unwrap(), "1000:1000\n");
+        assert_eq!(read_sentinel(&link).unwrap(), "replaced\n");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -81,6 +81,8 @@ impl CoreDb {
         register_regexp_udf(&conn)?;
         let vec_loaded = try_load_sqlite_vec(&conn, sqlite_vec_path);
 
+        crate::ownership::chown_db_files(&db_path);
+
         Ok(Self {
             path: db_path,
             conn: Arc::new(Mutex::new(conn)),

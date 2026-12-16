@@ -39,6 +39,9 @@ pub const GLOBAL_SET_COMMANDS: &[&str] = &["notifications", "profile"];
 pub const BARE_COMMANDS: &[&str] = &["onConnect", "restart"];
 
 pub type PythonForwarder = Arc<dyn Fn(&str, Value) + Send + Sync>;
+pub type PtzCommandHandler = Arc<dyn Fn(String, String) + Send + Sync>;
+pub type ProfileCommandHandler = Arc<dyn Fn(Option<String>) + Send + Sync>;
+pub type ExpirePushTokenHandler = Arc<dyn Fn(String, String) + Send + Sync>;
 
 #[derive(Default)]
 pub struct CachedSnapshots {
@@ -60,6 +63,9 @@ pub struct CoreDispatcher {
     pub runtime_state: RwLock<RuntimeStatePersistence>,
     pub snapshots: RwLock<CachedSnapshots>,
     python_forwarder: RwLock<Option<PythonForwarder>>,
+    ptz_handler: RwLock<Option<PtzCommandHandler>>,
+    profile_handler: RwLock<Option<ProfileCommandHandler>>,
+    expire_push_handler: RwLock<Option<ExpirePushTokenHandler>>,
 }
 
 impl CoreDispatcher {
@@ -79,11 +85,26 @@ impl CoreDispatcher {
             runtime_state: RwLock::new(RuntimeStatePersistence::new(rt_path)),
             snapshots: RwLock::new(snaps),
             python_forwarder: RwLock::new(None),
+            ptz_handler: RwLock::new(None),
+            profile_handler: RwLock::new(None),
+            expire_push_handler: RwLock::new(None),
         })
     }
 
     pub fn set_python_forwarder(&self, cb: PythonForwarder) {
         *self.python_forwarder.write().unwrap() = Some(cb);
+    }
+
+    pub fn set_ptz_handler(&self, cb: PtzCommandHandler) {
+        *self.ptz_handler.write().unwrap() = Some(cb);
+    }
+
+    pub fn set_profile_handler(&self, cb: ProfileCommandHandler) {
+        *self.profile_handler.write().unwrap() = Some(cb);
+    }
+
+    pub fn set_expire_push_handler(&self, cb: ExpirePushTokenHandler) {
+        *self.expire_push_handler.write().unwrap() = Some(cb);
     }
 
     pub fn start_transports(self: &Arc<Self>) {
@@ -102,10 +123,15 @@ impl CoreDispatcher {
                 disp_wp_pub.publish(&topic, payload, retain, false, false);
             }),
             Arc::new(move |user, endpoint| {
-                disp_wp_exp.forward_to_python(
-                    "core_expire_push_token",
-                    json!({"user": user, "endpoint": endpoint}),
-                );
+                let handler = disp_wp_exp.expire_push_handler.read().unwrap().clone();
+                if let Some(cb) = handler {
+                    cb(user, endpoint);
+                } else {
+                    disp_wp_exp.forward_to_python(
+                        "core_expire_push_token",
+                        json!({"user": user, "endpoint": endpoint}),
+                    );
+                }
             }),
         );
         *self.webpush.write().unwrap() = Some(wp);
@@ -425,19 +451,96 @@ impl CoreDispatcher {
             return;
         }
 
-        // Persist tracked camera toggles and forward command to Python Dispatcher
-        // so CameraConfigUpdatePublisher, OnvifController, ProfileManager, and restart stay in sync.
+        // Handle `<camera>/ptz` via native ONVIF handler when configured
+        if parts.len() == 2
+            && parts[1] == "ptz"
+            && let Some(cmd) = payload.as_str()
+            && let Some(cb) = self.ptz_handler.read().unwrap().clone()
+        {
+            cb(parts[0].to_string(), cmd.to_string());
+            return;
+        }
+
+        // Handle `profile/set` via native ProfileManager handler when configured
+        if topic == "profile/set"
+            && let Some(cb) = self.profile_handler.read().unwrap().clone()
+        {
+            let name = payload
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("none"))
+                .map(String::from);
+            cb(name);
+            return;
+        }
+
+        // Handle `notifications/set` directly in standalone mode
+        if topic == "notifications/set"
+            && self.python_forwarder.read().unwrap().is_none()
+            && let Some(val_str) = payload.as_str()
+        {
+            let on = val_str.eq_ignore_ascii_case("ON");
+            self.config.write().unwrap().notifications.enabled = on;
+            let state = if on { "ON" } else { "OFF" };
+            self.publish(
+                "notifications/state",
+                Value::String(state.to_string()),
+                true,
+                false,
+                false,
+            );
+            return;
+        }
+
+        // Handle `restart` in standalone mode (SIGTERM so s6 cleanly restarts the service)
+        if topic == "restart" && self.python_forwarder.read().unwrap().is_none() {
+            crate::info!("Received restart command; sending SIGTERM to self");
+            #[cfg(unix)]
+            unsafe {
+                libc::kill(libc::getpid(), libc::SIGTERM);
+            }
+            return;
+        }
+
+        // Persist tracked camera toggles and apply them to live CoreConfig
         if parts.len() == 3
             && parts[2] == "set"
             && CAMERA_SET_COMMANDS.contains(&parts[1])
             && let Some(val_str) = payload.as_str()
         {
+            let cam_name = parts[0];
+            let cmd = parts[1];
             let on = val_str.eq_ignore_ascii_case("ON");
-            if crate::runtime_state::is_tracked_topic(parts[1]) {
-                self.runtime_state
-                    .read()
-                    .unwrap()
-                    .set(parts[0], parts[1], on);
+            if crate::runtime_state::is_tracked_topic(cmd) {
+                self.runtime_state.read().unwrap().set(cam_name, cmd, on);
+            }
+            if self.python_forwarder.read().unwrap().is_none() {
+                if let Some(cam) = self.config.write().unwrap().cameras.get_mut(cam_name) {
+                    match cmd {
+                        "detect" => cam.detect_enabled = on,
+                        "enabled" => cam.enabled = on,
+                        "snapshots" => cam.snapshots_enabled = on,
+                        "recordings" => cam.record.enabled = on,
+                        "audio" => cam.audio.enabled = on,
+                        "audio_transcription" => cam.audio_transcription.enabled = on,
+                        "notifications" => cam.notifications.enabled = on,
+                        "ptz_autotracker" => cam.ptz_autotracker.enabled = on,
+                        "review_alerts" => cam.review_alerts.enabled = on,
+                        "review_detections" => cam.review_detections.enabled = on,
+                        "object_descriptions" => cam.object_descriptions.enabled = on,
+                        "review_descriptions" => cam.review_descriptions.enabled = on,
+                        _ => {}
+                    }
+                }
+                let state = if on { "ON" } else { "OFF" };
+                self.publish(
+                    &format!("{cam_name}/{cmd}/state"),
+                    Value::String(state.to_string()),
+                    true,
+                    false,
+                    false,
+                );
+                return;
             }
         }
 
