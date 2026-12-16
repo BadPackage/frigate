@@ -16,3 +16,12 @@ pub use migrations::{CURRENT_CONFIG_VERSION, migrate_config_file, migrate_yaml_v
 pub use profiles::ProfileManager;
 pub use schema::generate_config_schema;
 pub use types::{CameraConfig, FrigateConfig, ListenAddress, parse_listen_address};
+
+/// Shared configuration root for the container supervisor and control plane.
+pub fn config_dir_from_env() -> std::path::PathBuf {
+    std::env::var("CONFIG_DIR")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from("/config"))
+}

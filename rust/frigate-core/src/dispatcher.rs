@@ -507,7 +507,7 @@ impl CoreDispatcher {
             return;
         }
 
-        // Handle `restart` (SIGTERM so s6 cleanly restarts the service)
+        // Handle `restart` (SIGTERM requests a clean container restart)
         if topic == "restart" {
             crate::info!("Received restart command; sending SIGTERM to self");
             #[cfg(unix)]

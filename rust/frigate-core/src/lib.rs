@@ -14,6 +14,7 @@ pub mod dispatcher;
 pub mod enrichment_rpc;
 pub mod genai;
 pub mod guard;
+pub mod hardware;
 pub mod ipc;
 pub mod mqtt;
 pub mod onvif;

@@ -37,28 +37,35 @@ RUN --mount=type=tmpfs,target=/tmp --mount=type=tmpfs,target=/var/cache/apt \
     --mount=type=cache,target=/root/.ccache \
     /deps/build_sqlite_vec.sh
 
-FROM rust:1-trixie AS rust
+# Both bindgen and the runtime use the same verified FFmpeg distribution.
+FROM wget AS ffmpeg
 ARG TARGETARCH
-ARG DEBIAN_FRONTEND
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends libclang-dev \
-    && rm -rf /var/lib/apt/lists/*
 RUN --mount=type=bind,source=docker/main/fetch_ffmpeg.sh,target=/deps/fetch_ffmpeg.sh \
     source /deps/fetch_ffmpeg.sh \
     && fetch_ffmpeg /tmp/ffmpeg.tar.xz \
-    && mkdir -p /opt/ffmpeg \
+    && mkdir -p /opt/ffmpeg /runtime/bin /runtime/lib \
     && tar -xf /tmp/ffmpeg.tar.xz -C /opt/ffmpeg --strip-components 1 \
         "${ffmpeg_name}/include" "${ffmpeg_name}/lib" \
-    && rm /tmp/ffmpeg.tar.xz \
-    && echo "/usr/lib/ffmpeg/${ffmpeg_version}/lib" > /opt/ffmpeg/runtime-lib-dir
+        "${ffmpeg_name}/bin/ffmpeg" "${ffmpeg_name}/bin/ffprobe" \
+    && cp -a /opt/ffmpeg/bin/{ffmpeg,ffprobe} /runtime/bin/ \
+    && cp -a /opt/ffmpeg/lib/lib*.so.* /runtime/lib/ \
+    && rm /tmp/ffmpeg.tar.xz
+
+FROM rust:1-trixie AS rust
+ARG DEBIAN_FRONTEND
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libclang-dev libacl1 \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=ffmpeg /opt/ffmpeg/ /opt/ffmpeg/
 WORKDIR /build
 COPY rust/ ./
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/build/target \
     FFMPEG_DIR=/opt/ffmpeg \
-    FRIGATE_STREAM_FFMPEG_RPATH="$(cat /opt/ffmpeg/runtime-lib-dir)" \
+    FRIGATE_STREAM_FFMPEG_RPATH=/usr/lib/ffmpeg/9.1/lib \
     cargo build --release --locked \
+    && install -D -m 755 target/release/frigate-init /rootfs/usr/local/bin/frigate-init \
     && install -D -m 755 target/release/frigate-core /rootfs/usr/local/bin/frigate-core \
     && install -D -m 755 target/release/frigate-detector /rootfs/usr/local/bin/frigate-detector \
     && install -D -m 755 target/release/frigate-stream /rootfs/usr/local/bin/frigate-stream
@@ -147,84 +154,25 @@ COPY audio-labelmap.txt .
 RUN chmod -R a+rX /rootfs
 
 
-FROM wget AS s6-overlay
+FROM slim-base AS common
 ARG TARGETARCH
-RUN --mount=type=bind,source=docker/main/install_s6_overlay.sh,target=/deps/install_s6_overlay.sh \
-    /deps/install_s6_overlay.sh
-
-# Collect deps in a single layer
-FROM scratch AS deps-rootfs
+ARG DEBIAN_FRONTEND
+COPY --from=ffmpeg /runtime/ /usr/lib/ffmpeg/9.1/
+RUN groupadd -o --gid 1000 frigate \
+    && useradd -o --uid 1000 --gid frigate --no-create-home --shell /usr/sbin/nologin frigate
 COPY --from=sqlite-vec /usr/local/lib/ /usr/local/lib/
-COPY --from=s6-overlay /rootfs/ /
 COPY --from=models /rootfs/ /
 COPY --from=audio-model /rootfs/ /
 COPY --from=classification-models /rootfs/ /
 COPY --from=rust /rootfs/ /
-COPY docker/main/rootfs/ /
 
-
-# Frigate runtime dependencies (FFmpeg, s6-overlay, Rust binaries, ONNX models)
-FROM slim-base AS deps
-LABEL org.opencontainers.image.source="https://github.com/BadPackage/frigate" \
-      org.opencontainers.image.url="https://github.com/BadPackage/frigate" \
-      org.opencontainers.image.authors="BadPackage" \
-      org.opencontainers.image.title="frigate" \
-      org.opencontainers.image.description="BadPackage fork of Frigate NVR running a pure-Rust runtime"
-
-ARG TARGETARCH
-ARG BASE_IMAGE
-
-ARG DEBIAN_FRONTEND
-# http://stackoverflow.com/questions/48162574/ddg#49462622
-ARG APT_KEY_DONT_WARN_ON_DANGEROUS_USAGE=DontWarn
-
-# https://github.com/NVIDIA/nvidia-docker/wiki/Installation-(Native-GPU-Support)
-ENV NVIDIA_VISIBLE_DEVICES=all
-ENV NVIDIA_DRIVER_CAPABILITIES="compute,video,utility"
-
-# Disable ONNX Runtime's usage telemetry to Microsoft
-ENV ORT_DISABLE_TELEMETRY=1
-
+FROM common AS cuda-deps
 RUN --mount=type=bind,source=docker/main/install_deps.sh,target=/deps/install_deps.sh \
-    --mount=type=bind,source=docker/main/fetch_ffmpeg.sh,target=/deps/fetch_ffmpeg.sh \
-    /deps/install_deps.sh
+    bash /deps/install_deps.sh cuda
 
-# Runtime users. frigate may be remapped at start via PUID/PGID (init-usermod)
-# or replaced entirely with docker's --user. The stream server runs as a
-# child of frigate, as the same user.
-# -o tolerates variant base images that already contain uid/gid 1000.
-RUN groupadd -o --gid 1000 frigate \
-    && useradd -o --uid 1000 --gid frigate --no-create-home --shell /usr/sbin/nologin frigate \
-    && for grp in video render plugdev audio; do \
-         if getent group "$grp" >/dev/null; then \
-           usermod -aG "$grp" frigate; \
-         fi; \
-       done
-
-ENV DEFAULT_FFMPEG_VERSION="9.1"
-ENV INCLUDED_FFMPEG_VERSIONS="${DEFAULT_FFMPEG_VERSION}"
-
-COPY --from=deps-rootfs / /
-
-RUN ldconfig
-
-EXPOSE 5000
-EXPOSE 8554
-EXPOSE 8555/tcp 8555/udp
-
-# Log to stdout, keep 0 archives and rotate on 10MB. Every service timestamps its own lines
-ENV S6_LOGGING_SCRIPT="1 n0 s10000000"
-# Do not fail on long-running download scripts
-ENV S6_CMD_WAIT_FOR_SERVICES_MAXTIME=0
-# Allow running with a read-only root filesystem: s6 copies its scan dir into
-# /run and executes service scripts from there, so /run must allow exec
-ENV S6_READ_ONLY_ROOT=1
-
-ENTRYPOINT ["/init"]
-CMD []
-
-HEALTHCHECK --start-period=300s --start-interval=5s --interval=15s --timeout=5s --retries=3 \
-    CMD test -f /dev/shm/.frigate-is-stopping && exit 0; curl --fail --silent --show-error http://127.0.0.1:5000/api/version || exit 1
+FROM common AS deps
+RUN --mount=type=bind,source=docker/main/install_deps.sh,target=/deps/install_deps.sh \
+    bash /deps/install_deps.sh standard
 
 FROM deps AS deps-ort-amd64
 COPY --from=onnxruntime-lib /rootfs/ /
@@ -232,23 +180,23 @@ ENV ORT_DYLIB_PATH=/usr/local/lib/onnxruntime-openvino/libonnxruntime.so
 
 FROM deps AS deps-ort-arm64
 COPY --from=onnxruntime-lib /rootfs/ /
-RUN echo "/usr/local/lib/onnxruntime" > /etc/ld.so.conf.d/onnxruntime.conf \
-    && ldconfig
 ENV ORT_DYLIB_PATH=/usr/local/lib/onnxruntime/libonnxruntime.so
 
+FROM deps-ort-${TARGETARCH} AS standard-deps
+RUN dirname "$ORT_DYLIB_PATH" > /etc/ld.so.conf.d/onnxruntime.conf
+
+FROM standard-deps AS standard-runtime
+RUN --mount=type=bind,source=docker/main/assemble_runtime.sh,target=/assemble \
+    bash /assemble
+
 # Frigate deps with Node.js and NPM for devcontainer
-FROM deps-ort-${TARGETARCH} AS devcontainer
+FROM standard-deps AS devcontainer
+COPY docker/main/rootfs/labelmap/ /labelmap/
 
-# /config here is the developer's bind-mounted checkout, not a data volume, so
-# the prepare ownership sweep must not run: it would chown the source tree to
-# the runtime uid and lock out any container user that isn't 1000.
 ENV FRIGATE_RUN_AS_ROOT=true
-
-# Do not start the actual Frigate service on devcontainer as it will be started by VS Code
-# But start a fake service for simulating the logs
-COPY docker/main/fake_frigate_run /etc/s6-overlay/s6-rc.d/frigate/run
-
-RUN mkdir -p /opt/frigate
+ENV DEFAULT_FFMPEG_VERSION=9.1 INCLUDED_FFMPEG_VERSIONS=9.1
+RUN apt-get update && apt-get install -y curl gnupg jq \
+    && echo /usr/lib/ffmpeg/9.1/lib > /etc/ld.so.conf.d/ffmpeg.conf && ldconfig
 
 RUN curl -SLO https://deb.nodesource.com/nsolid_setup_deb.sh && \
     chmod 500 nsolid_setup_deb.sh && \
@@ -265,7 +213,8 @@ RUN apt-get update \
 
 HEALTHCHECK NONE
 
-CMD ["sleep", "infinity"]
+# VS Code launches the control plane. Keep HTTP and the control socket running.
+CMD ["/usr/local/bin/frigate-init", "dev"]
 
 
 # Frigate web build
@@ -286,8 +235,31 @@ WORKDIR /opt/frigate/
 COPY --from=web-build /work/dist/ web/
 
 # Frigate final container
-FROM deps-ort-${TARGETARCH} AS frigate
+FROM scratch AS runtime
+COPY docker/main/rootfs/labelmap/ /labelmap/
+LABEL org.opencontainers.image.source="https://github.com/BadPackage/frigate" \
+      org.opencontainers.image.url="https://github.com/BadPackage/frigate" \
+      org.opencontainers.image.authors="BadPackage" \
+      org.opencontainers.image.title="frigate" \
+      org.opencontainers.image.description="Frigate NVR with a native Rust runtime"
+ENV PATH=/usr/local/bin:/usr/bin:/bin HOME=/root \
+    DEFAULT_FFMPEG_VERSION=9.1 INCLUDED_FFMPEG_VERSIONS=9.1 \
+    NVIDIA_VISIBLE_DEVICES=all NVIDIA_DRIVER_CAPABILITIES=compute,video,utility \
+    ORT_DISABLE_TELEMETRY=1
+WORKDIR /opt/frigate
+EXPOSE 5000 8554 8555/tcp 8555/udp
+ENTRYPOINT ["/usr/local/bin/frigate-init"]
+HEALTHCHECK --start-period=300s --start-interval=5s --interval=15s --timeout=5s --retries=3 \
+    CMD ["/usr/local/bin/frigate-init", "healthcheck"]
 
-WORKDIR /opt/frigate/
+# ORT resolves providers beside the loaded library, including when loaded via a symlink.
+FROM runtime AS standard-amd64
+ENV ORT_DYLIB_PATH=/usr/local/lib/onnxruntime-openvino/libonnxruntime.so
+
+FROM runtime AS standard-arm64
+ENV ORT_DYLIB_PATH=/usr/local/lib/onnxruntime/libonnxruntime.so
+
+FROM standard-${TARGETARCH} AS frigate
+COPY --from=standard-runtime /runtime/ /
 COPY --from=rootfs / /
 ENV FRIGATE_IMAGE_VARIANT=standard

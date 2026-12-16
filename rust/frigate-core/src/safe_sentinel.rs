@@ -1,5 +1,5 @@
 //! Safely reads or writes root-owned sentinel files during container startup
-//! (`prepare/run`), defending against symlink and FIFO attacks via
+//! in `frigate-init`, defending against symlink and FIFO attacks via
 //! `O_NOFOLLOW | O_NONBLOCK`, `S_ISREG`, `st_uid == 0`, and `fchown(0, 0)`.
 
 use std::fs::File;

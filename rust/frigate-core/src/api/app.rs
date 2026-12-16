@@ -1,6 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use axum::body::{Body, Bytes};
 use axum::extract::{Path as AxumPath, Query, State};
@@ -785,12 +784,8 @@ async fn vainfo(headers: HeaderMap) -> Response {
     if let Err(resp) = require_authenticated(&headers) {
         return resp;
     }
-    let res = tokio::task::spawn_blocking(|| match Command::new("vainfo").output() {
-        Ok(out) => json!({
-            "return_code": out.status.code().unwrap_or(-1),
-            "stderr": String::from_utf8_lossy(&out.stderr).to_string(),
-            "stdout": String::from_utf8_lossy(&out.stdout).to_string(),
-        }),
+    let res = tokio::task::spawn_blocking(|| match crate::hardware::va_info() {
+        Ok(stdout) => json!({"return_code":0, "stderr":"", "stdout":stdout}),
         Err(e) => json!({
             "return_code": -1,
             "stderr": e.to_string(),
@@ -809,25 +804,12 @@ async fn nvinfo(headers: HeaderMap) -> Response {
     }
     let res = tokio::task::spawn_blocking(|| {
         let mut out = Map::new();
-        if let Ok(output) = Command::new("nvidia-smi")
-            .args([
-                "--query-gpu=index,name,driver_version,memory.total,memory.used,memory.free",
-                "--format=csv,noheader,nounits",
-            ])
-            .output()
-            && output.status.success()
-        {
-            for line in String::from_utf8_lossy(&output.stdout).lines() {
-                let parts: Vec<&str> = line.split(',').map(str::trim).collect();
-                if parts.len() >= 3 {
-                    out.insert(
-                        parts[0].to_string(),
-                        json!({
-                            "name": parts[1],
-                            "driver": parts[2],
-                        }),
-                    );
-                }
+        if let Ok(devices) = crate::hardware::nvidia() {
+            for (index, device) in devices.into_iter().enumerate() {
+                out.insert(
+                    index.to_string(),
+                    json!({"name":device.name,"driver":device.driver}),
+                );
             }
         }
         Value::Object(out)
@@ -869,8 +851,11 @@ async fn get_logs(
     };
 
     if q.download.as_deref().is_some_and(|s| !s.is_empty()) {
-        return match tokio::fs::read_to_string(&log_path).await {
-            Ok(content) => Json(logs::service_lines(&content, filter_stream)).into_response(),
+        return match tokio::fs::read(&log_path).await {
+            Ok(bytes) => {
+                let content = String::from_utf8_lossy(&bytes);
+                Json(logs::service_lines(&content, filter_stream)).into_response()
+            }
             Err(_) => json_error(StatusCode::INTERNAL_SERVER_ERROR, "Could not find log file"),
         };
     }
@@ -915,9 +900,10 @@ async fn get_logs(
         return resp;
     }
 
-    let Ok(content) = tokio::fs::read_to_string(&log_path).await else {
+    let Ok(bytes) = tokio::fs::read(&log_path).await else {
         return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Could not find log file");
     };
+    let content = String::from_utf8_lossy(&bytes);
     let text = logs::service_lines(&content, filter_stream);
     let (total, lines) = logs::process_logs(&text, frigate_service, q.start, q.end);
     Json(json!({
@@ -928,20 +914,8 @@ async fn get_logs(
 }
 
 fn restart_process() -> bool {
-    if Path::new("/run/s6/services/frigate").exists() {
-        Command::new("s6-svc")
-            .args(["-r", "/run/s6/services/frigate"])
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false)
-    } else {
-        #[cfg(unix)]
-        unsafe {
-            libc::kill(libc::getpid(), libc::SIGTERM) == 0
-        }
-        #[cfg(not(unix))]
-        false
-    }
+    // PID 1 drains the HTTP server when core exits.
+    unsafe { libc::kill(libc::getpid(), libc::SIGTERM) == 0 }
 }
 
 async fn restart(State(state): State<ApiState>, headers: HeaderMap) -> Response {

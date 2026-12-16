@@ -22,6 +22,16 @@ fn resolve_runtime_ids() -> Option<(u32, u32)> {
     if std::env::var("FRIGATE_RUN_AS_ROOT").as_deref() == Ok("true") {
         return None;
     }
+    // PID 1 uses numeric IDs directly, including on read-only root filesystems.
+    if std::env::var_os("FRIGATE_IMAGE_VARIANT").is_some() {
+        let id = |name| {
+            std::env::var(name)
+                .ok()
+                .filter(|s| !s.is_empty())
+                .map_or(Some(1000), |s| s.parse::<u32>().ok())
+        };
+        return Some((id("PUID")?, id("PGID")?));
+    }
     let cname = CString::new(RUNTIME_USER).ok()?;
     let pw = unsafe { libc::getpwnam(cname.as_ptr()) };
     if pw.is_null() {

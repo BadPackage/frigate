@@ -29,8 +29,14 @@ target wget {
 
 target deps {
   dockerfile = "docker/main/Dockerfile"
-  target = "deps"
+  target = "cuda-deps"
   inherits = ["_build_args"]
+}
+
+target runtime {
+  dockerfile = "docker/main/Dockerfile"
+  target = "runtime"
+  platforms = ["linux/amd64"]
 }
 
 target rootfs {
@@ -52,6 +58,7 @@ target "cuda" {
     uv = "target:uv",
     wget = "target:wget",
     deps = "target:deps",
+    runtime = "target:runtime",
     rootfs = "target:rootfs"
   }
   target = "frigate-cuda"

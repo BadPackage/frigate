@@ -50,7 +50,7 @@ RUN apt-get update && \
     apt-get install -qq -y --no-install-recommends libnuma1 libstdc++-14-dev && \
     rm -rf /var/lib/apt/lists/*
 
-COPY --from=rocm-libs /rocm-rootfs/ /
+
 RUN ln -s /opt/rocm-sdk/_rocm_sdk_core /opt/rocm \
     && printf '%s\n%s\n' \
         "/usr/local/lib/onnxruntime" \
@@ -58,14 +58,25 @@ RUN ln -s /opt/rocm-sdk/_rocm_sdk_core /opt/rocm \
         > /etc/ld.so.conf.d/rocm.conf \
     && ldconfig
 
-WORKDIR /opt/frigate
+RUN --mount=type=bind,source=docker/main/assemble_runtime.sh,target=/assemble \
+    bash /assemble && mkdir -p /runtime/opt && cp -a /opt/rocm /runtime/opt/
+
+# HIPRTC discovers the C++ standard headers through the GCC installation.
+RUN cp -a /usr/include /runtime/usr/ \
+    && cp -a /usr/lib/gcc /runtime/usr/lib/ \
+    && test -f /runtime/usr/include/c++/14/vector
+
+FROM runtime AS rocm-runtime
+COPY --from=deps-prelim /runtime/ /
+COPY --from=rocm-libs /rocm-rootfs/ /
+ENV LD_LIBRARY_PATH=/usr/local/lib/onnxruntime:/opt/rocm-sdk/migraphx_libs
 COPY --from=rootfs / /
 ENV FRIGATE_IMAGE_VARIANT=rocm
 ENV ORT_DYLIB_PATH=/usr/local/lib/onnxruntime/libonnxruntime.so
 ENV MIGRAPHX_DYLIB_PATH=/usr/local/lib/onnxruntime/libmigraphx-ep.so
 
 #######################################################################
-FROM deps-prelim AS rocm-prelim-hsa-override0
+FROM rocm-runtime AS rocm-prelim-hsa-override0
 ENV MIGRAPHX_DISABLE_MIOPEN_FUSION=1
 ENV MIGRAPHX_DISABLE_SCHEDULE_PASS=1
 ENV MIGRAPHX_DISABLE_REDUCE_FUSION=1
