@@ -1,5 +1,3 @@
-//! Review segment endpoints (`frigate/api/review.py`, 11 routes).
-
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use axum::extract::{Path as AxumPath, Query, State};
@@ -451,7 +449,6 @@ async fn get_review_summary(
     let mut days: BTreeMap<String, DayCounts> = BTreeMap::new();
 
     for (start_time, severity, data, reviewed) in rows {
-        // Last 24h honors labels + zones
         if start_time >= last_24h_cutoff {
             let lbl_ok = label_filter
                 .as_ref()
@@ -474,7 +471,6 @@ async fn get_review_summary(
             }
         }
 
-        // Daily summary filters by objects label (if set)
         let day_lbl_ok = label_filter.as_ref().is_none_or(|lf| {
             data.get("objects")
                 .and_then(|v| v.as_array())

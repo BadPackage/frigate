@@ -366,7 +366,6 @@ fn run_coordinator(
     loop {
         let mut did_work = false;
 
-        // 1. Drain camera worker messages
         while let Ok(msg) = rx.try_recv() {
             did_work = true;
             match msg {
@@ -425,7 +424,6 @@ fn run_coordinator(
             }
         }
 
-        // 2. Drain inbound ZMQ proxy_sub (`event/finalized` and `event_metadata/*`)
         while let Some((topic, payload)) = ipc.poll_sub() {
             did_work = true;
             if topic == "event/finalized" {
@@ -462,7 +460,6 @@ fn dispatch_outputs(
     outputs: CameraStateOutputs,
     ptz_actions: Vec<PtzAction>,
 ) {
-    // 1. ZMQ proxy_pub: event/update
     for evt in &outputs.event_updates {
         ipc.publish_proxy(
             "event/update",
@@ -477,7 +474,6 @@ fn dispatch_outputs(
         );
     }
 
-    // 2. ZMQ proxy_pub: detection/video
     if let Some((frame_name, frame_time, motion_boxes, regions)) = video_frame {
         ipc.publish_proxy(
             "detection/video",
@@ -492,7 +488,6 @@ fn dispatch_outputs(
         );
     }
 
-    // 3. Batched Dispatcher publishes (MQTT + WS)
     let mut batch: Vec<Value> = Vec::new();
 
     for ev in &outputs.mqtt_events {
@@ -529,7 +524,6 @@ fn dispatch_outputs(
         }));
     }
 
-    // 4. CameraActivityManager diffing (per-camera & per-zone object counts)
     let activity_changed = last_activity.get(camera) != Some(&outputs.camera_activity);
     if activity_changed {
         last_activity.insert(camera.to_string(), outputs.camera_activity);
@@ -558,7 +552,6 @@ fn dispatch_outputs(
         ipc.send_comms("update_camera_activity_snapshot", &snapshot);
     }
 
-    // 5. PTZ autotrack actions to Python Onvif executor
     if !ptz_actions.is_empty() {
         ipc.send_comms(
             "ptz_autotrack_actions",
@@ -832,8 +825,7 @@ fn handle_event_metadata(
     }
 }
 
-/// Runtime PTZ update sent from Python `PtzAutoTracker` when ONVIF setup,
-/// calibration, or movement weight regression updates.
+/// PTZ status after ONVIF setup, calibration, or a movement weight update.
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 pub struct PtzRuntimeUpdate {
     pub name: String,

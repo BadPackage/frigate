@@ -1,5 +1,3 @@
-//! SQLite + sqlite-vec database access for embeddings, events, triggers, and recordings.
-
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;

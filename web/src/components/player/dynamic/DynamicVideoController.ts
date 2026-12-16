@@ -15,7 +15,6 @@ type PlayerMode = "playback" | "scrubbing";
 const SEEK_PLAY_FALLBACK_MS = 1000;
 
 export class DynamicVideoController {
-  // main state
   public camera = "";
   private playerController: HTMLVideoElement;
   private previewController: PreviewController;
@@ -23,7 +22,6 @@ export class DynamicVideoController {
   private setFocusedItem: (timeline: TrackingDetailsSequence) => void;
   private playerMode: PlayerMode = "playback";
 
-  // playback
   private recordings: Recording[] = [];
   private timeRange: TimeRange = { after: 0, before: 0 };
   private inpointOffset: number = 0;

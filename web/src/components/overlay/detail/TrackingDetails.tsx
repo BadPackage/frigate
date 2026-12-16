@@ -203,10 +203,8 @@ export function TrackingDetails({
         return timestamp - actualVideoStart;
       }
 
-      // If timestamp is before actual video start, return 0
       if (timestamp < actualVideoStart) return 0;
 
-      // Check if timestamp is before the first recording or after the last
       if (
         timestamp < recordings[0].start_time ||
         timestamp > recordings[recordings.length - 1].end_time
@@ -600,7 +598,6 @@ export function TrackingDetails({
     };
   }, [event]);
 
-  // Determine camera aspect ratio category
   const cameraAspect = useMemo(() => {
     if (!aspectRatio) {
       return "normal";
@@ -614,7 +611,6 @@ export function TrackingDetails({
   }, [aspectRatio]);
 
   const handleSeekToTime = useCallback((timestamp: number, _play?: boolean) => {
-    // Set the target timestamp to seek to
     setSeekToTimestamp(timestamp);
   }, []);
 
@@ -646,7 +642,6 @@ export function TrackingDetails({
     setImgLoaded(false);
     setHasError(false);
 
-    // we know that these deps are correct
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [displayedRecordTime]);
 

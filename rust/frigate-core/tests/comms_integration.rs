@@ -1,10 +1,3 @@
-//! End-to-end integration tests for `frigate-core`:
-//! - ZMQ `CoreIpcServer` REQ/REP (`ping`, `configure`, `publish`, `publish_batch`,
-//!   `update_snapshot`, `runtime_state_*`, `webpush_suspend`/`unsuspend`)
-//! - Live `WsHub` WebSocket server (Origin 403 rejection, fail-closed per-camera
-//!   filtering, inbound command forwarding to Python)
-//! - Exact initial retained MQTT topic set matching Python's `MqttClient`
-
 use std::collections::BTreeMap;
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
@@ -111,7 +104,6 @@ async fn live_ws_server_enforces_origin_and_camera_scoping_and_forwards_commands
         let _ = axum::serve(listener, router).await;
     });
 
-    // 1. Disallowed Origin must be rejected with 403 Forbidden
     let bad_req = format!(
         "GET /ws HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nOrigin: https://evil.example\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n",
         addr.port()
@@ -126,7 +118,6 @@ async fn live_ws_server_enforces_origin_and_camera_scoping_and_forwards_commands
         assert!(resp.starts_with("HTTP/1.1 403"), "expected 403, got {resp}");
     }
 
-    // 2. Inbound command routing updates live CoreConfig directly in Rust
     dispatcher.receive_inbound("front/detect/set", json!("OFF"));
     tokio::time::sleep(Duration::from_millis(20)).await;
     {

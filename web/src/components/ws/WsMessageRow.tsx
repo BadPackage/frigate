@@ -103,7 +103,6 @@ function getPayloadSummary(
     const data = typeof payload === "string" ? JSON.parse(payload) : payload;
 
     if (typeof data === "object" && data !== null) {
-      // Topic-specific summary handlers
       if (topic === "tracked_object_update") {
         return getTrackedObjectUpdateSummary(data);
       }
@@ -117,7 +116,6 @@ function getPayloadSummary(
         }
         parts.push(`label: ${after.label || "?"}`);
 
-        // Add sub_label for events topic if present
         if (topic === "events" && after.sub_label) {
           parts.push(`sub_label: ${after.sub_label}`);
         }
@@ -222,7 +220,6 @@ function escapeHtml(s: string): string {
 }
 
 function highlightJson(value: unknown): string {
-  // Try to auto-parse JSON strings
   if (typeof value === "string") {
     try {
       const parsed = JSON.parse(value);
@@ -340,7 +337,6 @@ const WsMessageRow = memo(function WsMessageRow({
     setExpanded((prev) => !prev);
   }, []);
 
-  // Determine which color function to use based on topic
   const getTypeBadgeColor = (type: string | null) => {
     if (!type) return "";
     if (message.topic === "tracked_object_update") {

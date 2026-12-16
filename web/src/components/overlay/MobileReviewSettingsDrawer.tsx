@@ -145,8 +145,6 @@ export default function MobileReviewSettingsDrawer({
     Math.floor(currentTime),
   );
 
-  // exports
-
   const [name, setName] = useState("");
   const [selectedCaseId, setSelectedCaseId] = useState<string | undefined>(
     undefined,
@@ -350,8 +348,6 @@ export default function MobileReviewSettingsDrawer({
     setDebugReplayRange,
     t,
   ]);
-
-  // filters
 
   const [currentFilter, setCurrentFilter] = useState<GeneralFilter>({
     labels: filter?.labels,

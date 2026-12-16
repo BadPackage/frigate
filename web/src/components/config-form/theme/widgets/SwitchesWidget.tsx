@@ -76,7 +76,6 @@ export function SwitchesWidget(props: WidgetProps) {
   const { value, disabled, readonly, onChange, formContext, id, registry } =
     props;
 
-  // Get configuration from widget options
   const i18nKey = useMemo(
     () => (props.options?.i18nKey as string | undefined) || "entities",
     [props.options],

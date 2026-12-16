@@ -137,7 +137,6 @@ function PreviewVideoPlayer({
   const { data: config } = useSWR<FrigateConfig>("config");
 
   const cameraName = useCameraFriendlyName(camera);
-  // controlling playback
 
   const previewRef = useRef<HTMLVideoElement | null>(null);
   const controller = useMemo(() => {
@@ -169,8 +168,6 @@ function PreviewVideoPlayer({
 
     controller.scrubbing = isScrubbing;
   }, [controller, isScrubbing]);
-
-  // initial state
 
   const [firstLoad, setFirstLoad] = useState(true);
 
@@ -340,11 +337,9 @@ function PreviewVideoPlayer({
 }
 
 class PreviewVideoController extends PreviewController {
-  // main state
   private previewRef: MutableRefObject<HTMLVideoElement | null>;
   private timeRange: TimeRange | undefined = undefined;
 
-  // preview
   private preview: Preview | undefined = undefined;
   private timeToSeek: number | undefined = undefined;
   public scrubbing = false;
@@ -454,7 +449,6 @@ function PreviewFramesPlayer({
   const { t } = useTranslation(["components/player"]);
 
   const cameraName = useCameraFriendlyName(camera);
-  // frames data
 
   const { data: previewFrames } = useSWR<string[]>(
     `preview/${camera}/start/${Math.floor(timeRange.after)}/end/${Math.ceil(
@@ -473,8 +467,6 @@ function PreviewFramesPlayer({
     );
   }, [previewFrames]);
 
-  // controlling frames
-
   const imgRef = useRef<HTMLImageElement | null>(null);
   const controller = useMemo(() => {
     if (!frameTimes || !imgRef.current) {
@@ -489,8 +481,6 @@ function PreviewFramesPlayer({
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [imgRef, frameTimes, imgRef.current]);
-
-  // initial state
 
   const [firstLoad, setFirstLoad] = useState(true);
 

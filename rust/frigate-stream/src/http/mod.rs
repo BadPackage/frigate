@@ -353,7 +353,6 @@ impl Server {
             );
         }
 
-        // internal locations of the nginx config
         if path.starts_with("/auth") || path.starts_with("/cache/") {
             return Routed::new(body::status(StatusCode::NOT_FOUND));
         }

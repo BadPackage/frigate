@@ -395,7 +395,6 @@ test.describe("Chat — stop @medium", () => {
     await input.fill("slow response please");
     await input.press("Enter");
 
-    // Wait for the first chunk to render
     await expect(frigateApp.page.getByText(/First chunk\./)).toBeVisible({
       timeout: 10_000,
     });

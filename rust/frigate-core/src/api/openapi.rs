@@ -1,7 +1,3 @@
-//! Canonical route table and OpenAPI auth spec verifier/generator for
-//! `docs/static/frigate-api.yaml` (replaces `generate_api_auth_spec.py`
-//! once Python is removed in Step 1.5).
-
 use std::collections::{BTreeMap, HashMap};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,9 +38,8 @@ pub struct RouteSpec {
 
 use AuthLevel::{Admin, AllCameras, Any, Camera, Public};
 
-/// Complete 193-operation route table matching `docs/static/frigate-api.yaml`.
+/// Canonical route and authorization table for `docs/static/frigate-api.yaml`.
 pub const ROUTE_SPECS: &[RouteSpec] = &[
-    // auth (10)
     RouteSpec {
         method: "GET",
         path: "/auth/first_time_login",
@@ -95,7 +90,6 @@ pub const ROUTE_SPECS: &[RouteSpec] = &[
         path: "/users/{username}/role",
         auth: Admin,
     },
-    // camera (18)
     RouteSpec {
         method: "GET",
         path: "/go2rtc/streams",
@@ -186,7 +180,6 @@ pub const ROUTE_SPECS: &[RouteSpec] = &[
         path: "/camera/{camera_name}/set/{feature}",
         auth: Admin,
     },
-    // chat (6)
     RouteSpec {
         method: "GET",
         path: "/chat/tools",
@@ -217,7 +210,6 @@ pub const ROUTE_SPECS: &[RouteSpec] = &[
         path: "/vlm/monitor",
         auth: Admin,
     },
-    // classification (25)
     RouteSpec {
         method: "GET",
         path: "/faces",
@@ -343,7 +335,6 @@ pub const ROUTE_SPECS: &[RouteSpec] = &[
         path: "/classification/{name}",
         auth: Admin,
     },
-    // review (11)
     RouteSpec {
         method: "GET",
         path: "/review",
@@ -399,7 +390,6 @@ pub const ROUTE_SPECS: &[RouteSpec] = &[
         path: "/review/summarize/start/{start_ts}/end/{end_ts}",
         auth: AllCameras,
     },
-    // app (31)
     RouteSpec {
         method: "GET",
         path: "/",
@@ -555,7 +545,6 @@ pub const ROUTE_SPECS: &[RouteSpec] = &[
         path: "/timeline/hourly",
         auth: Any,
     },
-    // preview (3)
     RouteSpec {
         method: "GET",
         path: "/preview/{camera_name}/start/{start_ts}/end/{end_ts}",
@@ -571,7 +560,6 @@ pub const ROUTE_SPECS: &[RouteSpec] = &[
         path: "/preview/{camera_name}/start/{start_ts}/end/{end_ts}/frames",
         auth: Camera,
     },
-    // notifications (2)
     RouteSpec {
         method: "GET",
         path: "/notifications/pubkey",
@@ -582,7 +570,6 @@ pub const ROUTE_SPECS: &[RouteSpec] = &[
         path: "/notifications/register",
         auth: Any,
     },
-    // exports & cases (16)
     RouteSpec {
         method: "GET",
         path: "/exports",
@@ -663,7 +650,6 @@ pub const ROUTE_SPECS: &[RouteSpec] = &[
         path: "/exports/reassign",
         auth: Admin,
     },
-    // hardware (2)
     RouteSpec {
         method: "GET",
         path: "/hardware/probe",
@@ -674,7 +660,6 @@ pub const ROUTE_SPECS: &[RouteSpec] = &[
         path: "/hardware/hwaccel",
         auth: Admin,
     },
-    // notices (7)
     RouteSpec {
         method: "GET",
         path: "/notices",
@@ -710,7 +695,6 @@ pub const ROUTE_SPECS: &[RouteSpec] = &[
         path: "/notices/unhide",
         auth: Admin,
     },
-    // events & triggers (20)
     RouteSpec {
         method: "GET",
         path: "/events",
@@ -811,7 +795,6 @@ pub const ROUTE_SPECS: &[RouteSpec] = &[
         path: "/triggers/status/{camera_name}",
         auth: Admin,
     },
-    // media & vod (28)
     RouteSpec {
         method: "GET",
         path: "/{camera_name}",
@@ -952,7 +935,6 @@ pub const ROUTE_SPECS: &[RouteSpec] = &[
         path: "/{camera_name}/{label}/snapshot.jpg",
         auth: Camera,
     },
-    // motion search (3)
     RouteSpec {
         method: "POST",
         path: "/{camera_name}/search/motion",
@@ -968,7 +950,6 @@ pub const ROUTE_SPECS: &[RouteSpec] = &[
         path: "/{camera_name}/search/motion/{job_id}/cancel",
         auth: Camera,
     },
-    // recordings (7)
     RouteSpec {
         method: "GET",
         path: "/recordings/storage",
@@ -1004,7 +985,6 @@ pub const ROUTE_SPECS: &[RouteSpec] = &[
         path: "/recordings/start/{start}/end/{end}",
         auth: Admin,
     },
-    // debug replay (4)
     RouteSpec {
         method: "POST",
         path: "/debug_replay/start",

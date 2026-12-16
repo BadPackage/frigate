@@ -1,7 +1,3 @@
-//! Process supervision (`InferenceSupervisor`, `StreamSupervisor`) and
-//! watchdogs (`FrigateWatchdog` + `CameraWatchdog`), plus conversion from
-//! `frigate_config::FrigateConfig` into `CoreConfig` for standalone boot.
-
 pub mod inference;
 pub mod stream;
 
@@ -50,7 +46,6 @@ impl SupervisionManager {
         bookkeeping: Arc<BookkeepingManager>,
         notices: Arc<NoticeRegistry>,
     ) -> Arc<Self> {
-        // Pre-create per-camera /dev/shm frame slots
         precreate_camera_shm(full_cfg);
 
         let detector_bin = std::env::var("FRIGATE_DETECTOR")
@@ -91,7 +86,6 @@ impl SupervisionManager {
         let stop = StopSignal::new();
         let mut guards = Vec::new();
 
-        // 1. FrigateWatchdog (10s detector stall/liveness polling)
         {
             let inf = inference.clone();
             let not = notices.clone();
@@ -102,7 +96,6 @@ impl SupervisionManager {
             ));
         }
 
-        // 2. CameraWatchdog (1s stream/detect staleness polling)
         {
             let cfg_c = core_cfg.clone();
             let disp_c = dispatcher.clone();
@@ -122,9 +115,7 @@ impl SupervisionManager {
         })
     }
 
-    /// Two-stage clean shutdown matching `frigate/app.py`:
-    /// 1. Stop watchdogs, 2. Stop stream session (draining final SEGMENT reports),
-    /// 3. Stop detector process cleanly.
+    /// Stop watchdogs before draining the stream's final segment reports and stopping detection.
     pub fn stop_watchdogs(&self) {
         self.stop.stop();
         if let Ok(mut g) = self.guards.lock() {
@@ -416,8 +407,7 @@ fn run_camera_watchdog(
     }
 }
 
-/// Convert a parsed `frigate_config::FrigateConfig` into `frigate-core`'s runtime `CoreConfig`
-/// for standalone (zero-Python) boot!
+/// Build the runtime configuration from the parsed YAML settings.
 pub fn core_config_from_frigate(cfg: &FrigateConfig, config_dir: &Path) -> CoreConfig {
     let mut cameras = BTreeMap::new();
     for (name, cam) in &cfg.cameras {

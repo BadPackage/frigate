@@ -113,8 +113,6 @@ export default function LivePlayer({
   const isCompact =
     overlayDimensions.width > 0 && overlayDimensions.width < 280;
 
-  // stats
-
   const [stats, setStats] = useState<PlayerStatsType>({
     streamType: "-",
     bandwidth: 0, // in kBps
@@ -132,8 +130,6 @@ export default function LivePlayer({
     [cameraConfig.live.streams, streamName],
   );
 
-  // camera activity
-
   const {
     enabled: cameraEnabled,
     activeMotion,
@@ -148,8 +144,6 @@ export default function LivePlayer({
       (windowVisible && (activeMotion || activeTracking)),
     [activeMotion, activeTracking, showStillWithoutActivity, windowVisible],
   );
-
-  // camera live state
 
   const [liveReady, setLiveReady] = useState(false);
   const [liveAspect, setLiveAspect] = useState<number | undefined>();
@@ -216,8 +210,6 @@ export default function LivePlayer({
     // live mode won't change
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoLive, cameraActive, liveReady]);
-
-  // camera still state
 
   const stillReloadInterval = useMemo(() => {
     if (!windowVisible || offline || !showStillWithoutActivity) {
@@ -309,8 +301,6 @@ export default function LivePlayer({
     return () => clearTimeout(timer);
   }, [autoLive, offline, preferredLiveMode, streamName, windowVisible]);
 
-  // enabled states
-
   const [isReEnabling, setIsReEnabling] = useState(false);
   const prevCameraEnabledRef = useRef(cameraEnabled ?? true);
 
@@ -319,12 +309,10 @@ export default function LivePlayer({
       return;
     }
     if (!prevCameraEnabledRef.current && cameraEnabled) {
-      // Camera enabled
       setLiveReady(false);
       setIsReEnabling(true);
       setKey((prevKey) => prevKey + 1);
     } else if (prevCameraEnabledRef.current && !cameraEnabled) {
-      // Camera disabled
       setLiveReady(false);
       setKey((prevKey) => prevKey + 1);
     }

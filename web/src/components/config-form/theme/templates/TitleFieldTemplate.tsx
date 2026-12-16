@@ -1,4 +1,3 @@
-// Title Field Template
 import type { TitleFieldProps } from "@rjsf/utils";
 
 export function TitleFieldTemplate(props: TitleFieldProps) {

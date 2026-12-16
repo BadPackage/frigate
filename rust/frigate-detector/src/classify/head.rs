@@ -36,7 +36,6 @@ impl Head {
         Ok(())
     }
 
-    /// Hidden activations after the ReLU.
     pub(super) fn hidden(&self, features: &[f32], out: &mut [f32]) {
         for (j, value) in out.iter_mut().enumerate() {
             let row = &self.w1[j * self.inputs..(j + 1) * self.inputs];
@@ -45,7 +44,6 @@ impl Head {
         }
     }
 
-    /// Class logits from the hidden activations.
     pub(super) fn logits(&self, hidden: &[f32], out: &mut [f32]) {
         for (k, value) in out.iter_mut().enumerate() {
             let row = &self.w2[k * self.hidden..(k + 1) * self.hidden];

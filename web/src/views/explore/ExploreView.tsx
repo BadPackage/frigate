@@ -36,13 +36,10 @@ export default function ExploreView({
   onSelectSearch,
 }: ExploreViewProps) {
   const { t } = useTranslation(["views/explore"]);
-  // title
 
   useEffect(() => {
     document.title = t("documentTitle");
   }, [t]);
-
-  // data
 
   const {
     data: events,

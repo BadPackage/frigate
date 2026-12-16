@@ -1,5 +1,3 @@
-//! Native Rust Chat & VLM monitor endpoints (`frigate/api/chat.py`, 6 routes).
-
 use std::collections::{HashMap, HashSet};
 
 use axum::body::Body;
@@ -290,7 +288,6 @@ async fn chat_completion(
                 break;
             }
 
-            // Check write-tool approval gate
             let pending_write: Vec<Value> = res
                 .tool_calls
                 .iter()

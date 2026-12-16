@@ -1,6 +1,3 @@
-//! Media, VOD mapping, thumbnail, snapshot, clip, preview, and MJPEG routes
-//! (`frigate/api/media.py`, 28 route registrations).
-
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -45,7 +42,6 @@ pub fn router() -> Router<ApiState> {
             "/vod/{p1}/{p2}/{hour}/{camera_name}/{tz_name}",
             get(vod_hour_tz),
         )
-        // Event & review media routes
         .route("/events/{p1}/snapshot.jpg", get(event_snapshot))
         .route(
             "/events/{p1}/snapshot-clean.webp",
@@ -59,10 +55,8 @@ pub fn router() -> Router<ApiState> {
         .route("/events/{p1}/preview.gif", get(event_preview_gif))
         .route("/review/{review_id}/clip.mp4", get(review_clip))
         .route("/review/{review_id}/preview", get(review_preview))
-        // Preview cache thumbnail routes
         .route("/preview/{p1}/thumbnail.jpg", get(preview_thumbnail))
         .route("/preview/{p1}/thumbnail.webp", get(preview_thumbnail))
-        // Camera-scoped media routes
         .route("/{camera_name}/ptz/info", get(camera_ptz_info))
         .route("/{camera_name}/latest.jpg", get(latest_frame_jpg))
         .route("/{camera_name}/latest.jpeg", get(latest_frame_jpeg))
@@ -105,10 +99,6 @@ pub fn router() -> Router<ApiState> {
         )
         .route("/{camera_name}", get(mjpeg_feed))
 }
-
-// ---------------------------------------------------------------------------
-// Image encoding helpers
-// ---------------------------------------------------------------------------
 
 fn encode_image(
     img: &DynamicImage,
@@ -166,10 +156,6 @@ fn sanitize_filename(name: &str) -> Option<String> {
     }
     Some(name.to_string())
 }
-
-// ---------------------------------------------------------------------------
-// VOD Mapping JSON (consumed by `frigate-stream serve` built-in HLS VOD)
-// ---------------------------------------------------------------------------
 
 #[derive(Deserialize, Default)]
 struct VodQuery {
@@ -460,10 +446,6 @@ async fn vod_event(
     }
     resp
 }
-
-// ---------------------------------------------------------------------------
-// Event snapshots & thumbnails
-// ---------------------------------------------------------------------------
 
 #[derive(Deserialize, Default)]
 struct SnapshotQuery {
@@ -805,10 +787,6 @@ fn event_thumbnail_inner(
     image_response(encoded, mime, &cache_ctrl)
 }
 
-// ---------------------------------------------------------------------------
-// Recording clips & ffmpeg helpers
-// ---------------------------------------------------------------------------
-
 struct TempFileGuard(PathBuf);
 
 impl Drop for TempFileGuard {
@@ -1088,10 +1066,6 @@ async fn review_clip(
     stream_clip_ffmpeg(&state, &cam, start - pad, end_ts).await
 }
 
-// ---------------------------------------------------------------------------
-// Latest frame, recording snapshot, grid, MJPEG, previews, label shortcuts
-// ---------------------------------------------------------------------------
-
 #[derive(Deserialize, Default)]
 struct LatestFrameQuery {
     #[serde(default = "default_q70")]
@@ -1156,7 +1130,6 @@ fn read_latest_camera_image(
     cfg: &crate::config::CoreConfig,
     camera_name: &str,
 ) -> Option<(DynamicImage, bool)> {
-    // 1. Try live SHM frame written by frigate-stream session (`/{camera_name}_latest` or `/{camera_name}`)
     if let Some(cam) = cfg.cameras.get(camera_name)
         && let (Some(w), Some(h)) = (cam.detect.width, cam.detect.height)
     {
@@ -1169,7 +1142,6 @@ fn read_latest_camera_image(
         }
     }
 
-    // 2. Fallback to most recent preview frame
     if let Some(p) = latest_preview_frame_path(&cfg.cache_dir, camera_name)
         && let Ok(bytes) = std::fs::read(&p)
         && let Ok(img) = image::load_from_memory(&bytes)
@@ -1177,7 +1149,6 @@ fn read_latest_camera_image(
         return Some((img, false));
     }
 
-    // 3. Fallback to bundled camera-error.jpg
     const FALLBACK_CAMERA_ERROR_JPG: &[u8] = include_bytes!("../../assets/camera-error.jpg");
     if let Ok(img) = image::load_from_memory(FALLBACK_CAMERA_ERROR_JPG) {
         return Some((img, true));

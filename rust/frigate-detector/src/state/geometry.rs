@@ -17,9 +17,7 @@ pub fn sanitize_float(val: f64) -> f64 {
     if val.is_finite() { val } else { 0.0 }
 }
 
-/// Exact port of OpenCV's `cv2.pointPolygonTest(contour, pt, measureDist=False) >= 0`.
-///
-/// Returns `true` if `pt` is inside or on any edge/vertex of `contour`.
+/// Points on edges and vertices count as inside the polygon.
 pub fn point_in_polygon(contour: &[[i64; 2]], pt: [i64; 2]) -> bool {
     let n = contour.len();
     if n == 0 {
@@ -38,7 +36,6 @@ pub fn point_in_polygon(contour: &[[i64; 2]], pt: [i64; 2]) -> bool {
         let mut y2 = v[1] as f64;
         v0 = v;
 
-        // Check if point lies on a horizontal edge or vertex
         if (y1 == y && y2 == y && x >= x1.min(x2) && x <= x1.max(x2))
             || (x1 == x && y1 == y)
             || (x2 == x && y2 == y)
@@ -73,7 +70,7 @@ pub fn point_in_polygon(contour: &[[i64; 2]], pt: [i64; 2]) -> bool {
     (counter & 1) != 0
 }
 
-/// Exact port of `frigate.util.velocity.order_points_clockwise`.
+/// Start at the topmost point, breaking ties by the smallest x coordinate.
 pub fn order_points_clockwise(points: &[[i64; 2]]) -> Vec<[i64; 2]> {
     if points.is_empty() {
         return Vec::new();
@@ -101,7 +98,7 @@ pub fn order_points_clockwise(points: &[[i64; 2]]) -> Vec<[i64; 2]> {
     out
 }
 
-/// Exact port of `frigate.util.velocity.calculate_real_world_speed`.
+/// Return speed in zone distance units per second and direction in degrees.
 pub fn calculate_real_world_speed(
     zone_contour: &[[i64; 2]],
     distances: &[f64],
@@ -163,7 +160,7 @@ pub fn calculate_real_world_speed(
     (speed_magnitude, angle)
 }
 
-/// Exact port of `frigate.review.severity.get_review_severity`.
+/// Stationary objects remain eligible while loitering is pending.
 #[allow(clippy::too_many_arguments)]
 pub fn get_review_severity(
     review: &ReviewConfig,
@@ -218,12 +215,12 @@ pub fn get_review_severity(
     None
 }
 
-/// Exact port of `frigate.util.image.on_edge`.
+/// The last pixel on each axis counts as the frame edge.
 pub fn on_edge(bbox: BoxI, frame_height: i64, frame_width: i64) -> bool {
     bbox[0] == 0 || bbox[1] == 0 || bbox[2] == frame_width - 1 || bbox[3] == frame_height - 1
 }
 
-/// Exact port of `frigate.util.image.has_better_attr`.
+/// Compare the highest score for the requested label in each set.
 pub fn has_better_attr(
     current_attrs: &[Attribute],
     new_attrs: &[Attribute],
@@ -242,7 +239,7 @@ pub fn has_better_attr(
     max_new > max_cur
 }
 
-/// Exact port of `frigate.util.image.is_better_thumbnail`.
+/// Attribute priority takes precedence over clipping, confidence, and area.
 #[allow(clippy::too_many_arguments)]
 pub fn is_better_thumbnail(
     label_attributes: &[String],

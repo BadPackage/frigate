@@ -356,7 +356,6 @@ impl ClassifyEngine {
             .map_err(|e| format!("can't create {}: {e}", params.model_dir.display()))?;
         head.save(&params.model_dir.join(HEAD_FILE))?;
 
-        // The new head replaces a model trained before as TFLite
         let legacy = params.model_dir.join(LEGACY_FILE);
         if legacy.exists() {
             let _ = std::fs::remove_file(legacy);

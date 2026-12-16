@@ -42,7 +42,6 @@ const SECTIONS_WITHOUT_OVERRIDE_BADGE = new Set([
   "genai",
   "classification",
   "audio_transcription",
-  // System
   "go2rtc_streams",
   "database",
   "mqtt",

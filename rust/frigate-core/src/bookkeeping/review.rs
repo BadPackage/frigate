@@ -45,7 +45,7 @@ impl Severity {
     }
 }
 
-/// Exact port of `frigate/review/severity.py:get_review_severity`.
+/// Stationary objects remain eligible while loitering is pending.
 pub fn get_review_severity(
     frame_time: f64,
     cam: &CameraCoreConfig,
@@ -87,7 +87,6 @@ pub fn get_review_severity(
         .map(|a| a.iter().filter_map(Value::as_str).collect())
         .unwrap_or_default();
 
-    // Check alert tier first
     if cam.review.alerts.enabled {
         let label_ok = cam
             .review
@@ -104,7 +103,6 @@ pub fn get_review_severity(
         }
     }
 
-    // Check detection tier
     if cam.review.detections.enabled {
         let label_ok = cam
             .review
@@ -128,7 +126,7 @@ pub fn get_review_severity(
     None
 }
 
-/// Exact port of `frigate/util/image.py:calculate_16_9_crop`.
+/// Return the crop as `(left, top, right, bottom)` with exclusive upper bounds.
 pub fn calculate_16_9_crop(
     frame_w: u32,
     frame_h: u32,
@@ -697,7 +695,6 @@ impl ReviewSegmentMaintainer {
             return;
         }
 
-        // Check if active segment's severity tier was disabled
         if let Some(seg) = self.active_segments.get(camera) {
             let disabled = (seg.severity == Severity::Alert && !cam_cfg.review.alerts.enabled)
                 || (seg.severity == Severity::Detection && !cam_cfg.review.detections.enabled);
@@ -955,7 +952,6 @@ impl ReviewSegmentMaintainer {
             return;
         }
 
-        // No active segment: check if a new one should start
         if !(cam_cfg.review.alerts.enabled || cam_cfg.review.detections.enabled) || !has_active {
             return;
         }

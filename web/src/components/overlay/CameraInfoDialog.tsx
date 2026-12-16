@@ -64,7 +64,6 @@ export default function CameraInfoDialog({
           },
         );
       });
-    // we know that these deps are correct
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

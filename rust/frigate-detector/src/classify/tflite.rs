@@ -40,7 +40,6 @@ impl<'a> Buf<'a> {
         Ok(Table(self.u32(0)? as usize))
     }
 
-    /// Where field `index` of `table` is stored, if it is present.
     fn field(&self, table: Table, index: usize) -> Result<Option<usize>, String> {
         let soffset = i32::from_le_bytes(self.bytes(table.0)?) as i64;
         let vtable = usize::try_from(table.0 as i64 - soffset)

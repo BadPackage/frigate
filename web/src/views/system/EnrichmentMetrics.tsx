@@ -25,7 +25,6 @@ export default function EnrichmentMetrics({
   setLastUpdated,
   isActive,
 }: EnrichmentMetricsProps) {
-  // stats
   const { t } = useTranslation(["views/system"]);
 
   const { data: initialStats, mutate: refreshStats } = useSWR<FrigateStats[]>(
@@ -85,14 +84,10 @@ export default function EnrichmentMetrics({
     return EmbeddingThreshold;
   }, []);
 
-  // timestamps
-
   const updateTimes = useMemo(
     () => statsHistory.map((stats) => stats.service.last_updated),
     [statsHistory],
   );
-
-  // features stats
 
   const groupedEnrichmentMetrics = useMemo(() => {
     if (!statsHistory) {
@@ -179,7 +174,6 @@ export default function EnrichmentMetrics({
       }
 
       let categoryName: string;
-      // Get translated category name
       if (categoryKey.endsWith("_classification")) {
         const name = categoryKey.replace("_classification", "");
         categoryName = t("enrichments.embeddings.classification", { name });

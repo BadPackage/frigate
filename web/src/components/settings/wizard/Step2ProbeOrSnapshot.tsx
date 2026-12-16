@@ -198,7 +198,6 @@ export default function Step2ProbeOrSnapshot({
 
       if (response.data && response.data.success) {
         setProbeResult(response.data);
-        // Extract candidate URLs and pass to wizardData
         const candidateUris = (response.data.rtsp_candidates || [])
           .filter((c: { source: string }) => c.source === "GetStreamUri")
           .map((c: { uri: string }) => c.uri);
@@ -454,7 +453,6 @@ export default function Step2ProbeOrSnapshot({
     onNext();
   }, [onNext]);
 
-  // Auto-start probe or test when step loads
   const [hasStarted, setHasStarted] = useState(false);
 
   useEffect(() => {
@@ -472,7 +470,6 @@ export default function Step2ProbeOrSnapshot({
   return (
     <div className="space-y-6">
       {probeMode ? (
-        // Probe mode: show probe results directly
         <>
           {probeResult && (
             <div className="space-y-4">
@@ -507,7 +504,6 @@ export default function Step2ProbeOrSnapshot({
           />
         </>
       ) : (
-        // Manual mode: show snapshot and stream details
         <>
           {testResult?.success && (
             <div className="p-4">
@@ -652,7 +648,6 @@ function ProbeFooterButtons({
 }: ProbeFooterProps) {
   const { t } = useTranslation(["views/settings"]);
 
-  // Loading footer
   if (isProbing) {
     return (
       <div className="space-y-4">
@@ -678,7 +673,6 @@ function ProbeFooterButtons({
     );
   }
 
-  // Error footer
   if (probeError) {
     return (
       <div className="space-y-4">
@@ -739,7 +733,6 @@ function ProbeFooterButtons({
     );
   }
 
-  // Default probe footer
   return (
     <div className="flex flex-col-reverse gap-2 pt-3 sm:flex-row sm:justify-end">
       <Button type="button" onClick={onBack} className="sm:flex-1">

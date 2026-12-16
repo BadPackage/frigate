@@ -1,7 +1,5 @@
-//! `sqlite-vec` embedding and semantic `trigger` table write operations.
-//!
-//! Routes all embedding/trigger SQLite writes through `frigate-core` so that
-//! `frigate-detector` never acquires a SQLite write lock once Step 1.3 lands.
+//! Only `frigate-core` writes embeddings and semantic triggers. The detector
+//! opens SQLite read-only and submits changes over IPC.
 
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};

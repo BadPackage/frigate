@@ -1,5 +1,4 @@
-//! Fail-closed per-camera WebSocket outbound classifier and inbound command
-//! authorization (exact port of `frigate/comms/ws.py` and `scope_stats_for_non_admin`).
+//! Unknown outbound topics are dropped for every client, including admins.
 
 use std::collections::HashSet;
 
@@ -126,7 +125,7 @@ pub fn ws_has_camera_access(remote_role: Option<&str>, camera: &str, cfg: &CoreC
     ws_allowed_cameras(remote_role, cfg).contains(camera)
 }
 
-/// Inbound WebSocket command authorization (port of `_check_ws_authorization`).
+/// Authorize an inbound WebSocket command for the caller's role.
 pub fn check_ws_authorization(remote_role: Option<&str>, topic: &str, cfg: &CoreConfig) -> bool {
     if WS_BLOCKED_TOPICS.contains(&topic) {
         return false;
@@ -144,7 +143,6 @@ pub fn check_ws_authorization(remote_role: Option<&str>, topic: &str, cfg: &Core
         return true;
     }
 
-    // Camera-scoped PTZ command: `<camera>/ptz`
     let parts: Vec<&str> = topic.split('/').collect();
     if parts.len() == 2 && parts[1] == "ptz" {
         let camera = parts[0];
@@ -309,7 +307,6 @@ fn scope_job_entry_to_allowed(entry: &Value, allowed: &HashSet<String>) -> Optio
         return Some(entry.clone());
     };
 
-    // Top-level camera / source_camera
     for key in ["camera", "source_camera"] {
         if let Some(cam) = obj.get(key).and_then(Value::as_str) {
             return if allowed.contains(cam) {
@@ -360,7 +357,7 @@ fn scope_job_entry_to_allowed(entry: &Value, allowed: &HashSet<String>) -> Optio
     Some(entry.clone())
 }
 
-/// Exact port of `frigate.util.builtin.scope_stats_for_non_admin`.
+/// Restrict cameras and remove bandwidth usage and process command lines.
 pub fn scope_stats_for_non_admin(
     stats: &Map<String, Value>,
     allowed: &HashSet<String>,
@@ -554,7 +551,6 @@ mod tests {
         let global = classify_outbound("model_state", &json!("{}"), &cfg);
         assert!(materialize_for_client(&global, None, &cfg).is_some());
 
-        // Notices admin-only
         let notices = classify_outbound("notices", &json!("[]"), &cfg);
         assert!(materialize_for_client(&notices, Some("admin"), &cfg).is_some());
         assert!(materialize_for_client(&notices, Some("viewer"), &cfg).is_none());
@@ -567,14 +563,12 @@ mod tests {
         assert!(materialize_for_client(&zone, Some("front_only"), &cfg).is_none());
         assert!(materialize_for_client(&zone, None, &cfg).is_none());
 
-        // Camera topic scoped
         let cam = classify_outbound("front/motion", &json!("ON"), &cfg);
         assert!(materialize_for_client(&cam, Some("front_only"), &cfg).is_some());
         assert!(materialize_for_client(&cam, None, &cfg).is_none());
         let cam_back = classify_outbound("back/motion", &json!("ON"), &cfg);
         assert!(materialize_for_client(&cam_back, Some("front_only"), &cfg).is_none());
 
-        // Payload camera (events)
         let ev_payload = json!(json!({"after": {"camera": "back"}}).to_string());
         let ev = classify_outbound("events", &ev_payload, &cfg);
         assert!(materialize_for_client(&ev, Some("viewer"), &cfg).is_some());
@@ -589,7 +583,6 @@ mod tests {
     fn outbound_reshaping_for_activity_jobs_and_stats() {
         let cfg = test_cfg();
 
-        // camera_activity filters keys for restricted role
         let act_str = json!({"front": {"motion": true}, "back": {"motion": false}}).to_string();
         let act = classify_outbound("camera_activity", &Value::String(act_str), &cfg);
         let msg = materialize_for_client(&act, Some("front_only"), &cfg).unwrap();

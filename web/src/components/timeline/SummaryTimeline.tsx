@@ -258,7 +258,6 @@ export function SummaryTimeline({
         setVisibleSectionStyles();
       };
 
-      // Set initial styles
       setVisibleSectionStyles();
 
       observer.current = new ResizeObserver(() => {

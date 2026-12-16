@@ -93,7 +93,6 @@ export class ApiMocker {
     const cases = overrides?.cases ?? (loadMockJson("cases.json") as unknown[]);
     const reviewSummary = loadMockJson("review-summary.json");
 
-    // Config endpoint
     await this.page.route("**/api/config", (route) => {
       if (route.request().method() === "GET") {
         return route.fulfill({ json: config });
@@ -107,7 +106,6 @@ export class ApiMocker {
       route.fulfill({ json: profile }),
     );
 
-    // Stats endpoint
     await this.page.route("**/api/stats", (route) =>
       route.fulfill({ json: stats }),
     );
@@ -133,7 +131,6 @@ export class ApiMocker {
       route.fulfill({ json: [] }),
     );
 
-    // Recordings summary
     await this.page.route("**/api/recordings/summary**", (route) =>
       route.fulfill({ json: {} }),
     );
@@ -158,27 +155,22 @@ export class ApiMocker {
       route.fulfill({ json: [] }),
     );
 
-    // Events / search
     await this.page.route("**/api/events**", (route) =>
       route.fulfill({ json: events }),
     );
 
-    // Exports
     await this.page.route("**/api/export**", (route) =>
       route.fulfill({ json: exports }),
     );
 
-    // Cases
     await this.page.route("**/api/cases", (route) =>
       route.fulfill({ json: cases }),
     );
 
-    // Faces
     await this.page.route("**/api/faces", (route) =>
       route.fulfill({ json: overrides?.faces ?? {} }),
     );
 
-    // Logs
     await this.page.route("**/api/logs/**", (route) =>
       route.fulfill({
         contentType: "text/plain",
@@ -186,7 +178,6 @@ export class ApiMocker {
       }),
     );
 
-    // Config raw
     await this.page.route("**/api/config/raw", (route) =>
       route.fulfill({
         contentType: "text/plain",
@@ -196,24 +187,20 @@ export class ApiMocker {
       }),
     );
 
-    // Config schema
     await this.page.route("**/api/config/schema.json", (route) =>
       route.fulfill({
         json: overrides?.configSchema ?? { type: "object", properties: {} },
       }),
     );
 
-    // Config set (mutation)
     await this.page.route("**/api/config/set", (route) =>
       route.fulfill({ json: { success: true, require_restart: false } }),
     );
 
-    // Detection hardware discovery
     await this.page.route("**/api/hardware/probe**", (route) =>
       route.fulfill({ json: overrides?.hardware ?? DETECTION_HARDWARE }),
     );
 
-    // Hwaccel preset recommendation
     await this.page.route("**/api/hardware/hwaccel**", (route) =>
       route.fulfill({
         json: {
@@ -234,7 +221,6 @@ export class ApiMocker {
       return route.fulfill({ json: entries });
     });
 
-    // Notices
     await this.page.route("**/api/notices", (route) =>
       route.fulfill({ json: overrides?.notices ?? [] }),
     );
@@ -252,29 +238,24 @@ export class ApiMocker {
         : route.fulfill({ json: { message: "ok" } }),
     );
 
-    // Restreams
     await this.page.route("**/api/restream/streams**", (route) =>
       route.fulfill({ json: {} }),
     );
 
-    // Profiles
     await this.page.route("**/api/profiles**", (route) =>
       route.fulfill({
         json: { profiles: [], active_profile: null, last_activated: {} },
       }),
     );
 
-    // Motion search
     await this.page.route("**/api/motion_search**", (route) =>
       route.fulfill({ json: { job_id: "test-job" } }),
     );
 
-    // Region grid
     await this.page.route("**/api/*/region_grid", (route) =>
       route.fulfill({ json: {} }),
     );
 
-    // Debug replay
     await this.page.route("**/api/debug_replay/**", (route) =>
       route.fulfill({ json: {} }),
     );
@@ -307,7 +288,6 @@ export class MediaMocker {
   }
 
   async install() {
-    // Camera snapshots
     await this.page.route("**/api/*/latest.jpg**", (route) =>
       route.fulfill({
         contentType: "image/png",
@@ -315,7 +295,6 @@ export class MediaMocker {
       }),
     );
 
-    // Clips and thumbnails
     await this.page.route("**/clips/**", (route) =>
       route.fulfill({
         contentType: "image/png",
@@ -332,7 +311,6 @@ export class MediaMocker {
       }),
     );
 
-    // Event snapshots
     await this.page.route("**/api/events/*/snapshot.jpg**", (route) =>
       route.fulfill({
         contentType: "image/png",
@@ -340,7 +318,6 @@ export class MediaMocker {
       }),
     );
 
-    // VOD / recordings
     await this.page.route("**/vod/**", (route) =>
       route.fulfill({
         contentType: "application/vnd.apple.mpegurl",
@@ -348,7 +325,6 @@ export class MediaMocker {
       }),
     );
 
-    // Live streams
     await this.page.route("**/live/**", (route) =>
       route.fulfill({
         contentType: "application/vnd.apple.mpegurl",

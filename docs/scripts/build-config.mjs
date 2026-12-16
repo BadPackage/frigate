@@ -16,7 +16,6 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CONFIG_DIR = path.resolve(__dirname, "../src/components/DockerComposeGenerator/config");
 const YAML_PATH = path.join(CONFIG_DIR, "config.yaml");
 
-// Read & parse YAML
 const raw = fs.readFileSync(YAML_PATH, "utf8");
 const config = yaml.load(raw);
 

@@ -1,7 +1,4 @@
-//! Axum HTTP API server for `frigate-core` (Step 1.4).
-//!
-//! Hosts all 193 HTTP API endpoints behind CSRF and `require_admin_by_default`
-//! middleware, bound on `FRIGATE_CORE_API_BIND` (default `127.0.0.1:5003`).
+//! The API listens on `FRIGATE_CORE_API_BIND` (default `127.0.0.1:5003`).
 
 pub mod app;
 pub mod auth;
@@ -30,7 +27,7 @@ use tokio::sync::watch;
 
 pub use state::ApiState;
 
-/// Build the complete Axum router with all 16 sub-routers and global middleware.
+/// Build the API router with CSRF and default-admin middleware.
 pub fn build_router(state: ApiState) -> Router {
     Router::new()
         .merge(auth::router())

@@ -10,7 +10,6 @@ apt-get update
 apt-get -yqq build-dep sqlite3 gettext git
 
 mkdir /tmp/sqlite_vec
-# Grab the sqlite_vec source code.
 wget -nv https://github.com/asg017/sqlite-vec/archive/refs/tags/v${SQLITE_VEC_VERSION}.tar.gz
 tar -zxf v${SQLITE_VEC_VERSION}.tar.gz -C /tmp/sqlite_vec
 
@@ -23,9 +22,7 @@ mv sqlite-amalgamation-3450300/* vendor/
 rmdir sqlite-amalgamation-3450300
 rm sqlite-amalgamation.zip
 
-# build loadable module
 make loadable
 
-# install it
 cp dist/vec0.* /usr/local/lib
 

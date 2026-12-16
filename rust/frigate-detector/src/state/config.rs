@@ -278,7 +278,7 @@ pub struct TimestampStyleConfig {
     pub position: String,
     #[serde(default = "default_timestamp_format")]
     pub format: String,
-    /// BGR color tuple matching OpenCV / Python `TimestampStyleConfig`.
+    /// BGR channel order.
     #[serde(default = "default_timestamp_color")]
     pub color: [u8; 3],
     #[serde(default)]

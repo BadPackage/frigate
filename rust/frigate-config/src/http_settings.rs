@@ -1,13 +1,5 @@
-//! Drop-in Rust replacement for
-//! `docker/main/rootfs/usr/local/frigate-stream/get_http_settings.py`.
-//!
-//! Reads Frigate's config file and `FRIGATE_BASE_PATH` and outputs the JSON
-//! settings consumed by `http/run` and `frigate-stream serve`.
-//!
-//! Full config validation runs inside `frigate-core`. Any unrelated config or
-//! YAML error here falls back to safe defaults so the HTTP server still starts
-//! and serves the safe-mode UI, while preserving any valid configured listen
-//! address so a fallback never widens the unauthenticated internal listener.
+//! HTTP startup must tolerate invalid YAML so the safe-mode UI stays reachable.
+//! Preserve valid bind addresses to avoid widening the unauthenticated listener.
 
 use std::path::Path;
 

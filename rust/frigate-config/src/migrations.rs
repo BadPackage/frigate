@@ -1,7 +1,4 @@
-//! Complete 11-step Frigate config migration chain (port of `frigate/util/config.py`):
-//! `0.14`, `0.15-0`, `0.15-1`, `0.16-0`, `0.17-0`, `0.18-0`, `0.19-0`,
-//! plus `migrate_models`, `migrate_onnx_detectors`, `remove_analytics`, and
-//! `rename_go2rtc_section`.
+//! Frigate configuration migrations from 0.14 through 0.19.
 
 use std::path::Path;
 

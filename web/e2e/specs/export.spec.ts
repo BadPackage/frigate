@@ -78,7 +78,6 @@ test.describe("Export Page - Delete race @high", () => {
       .first();
     await expect(menu).toBeVisible({ timeout: 3_000 });
 
-    // Delete Export
     await menu
       .getByRole("menuitem", { name: /delete export/i })
       .first()
@@ -920,7 +919,6 @@ test.describe("Multi-Review Export @high", () => {
 
     await dialog.getByRole("button", { name: /export 2 reviews/i }).click();
 
-    // Wait for the POST to fire
     await expect.poll(() => capturedPayload, { timeout: 5_000 }).not.toBeNull();
 
     const payload = capturedPayload as {

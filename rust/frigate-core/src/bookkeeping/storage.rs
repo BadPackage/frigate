@@ -142,7 +142,6 @@ impl StorageMaintainer {
                 total = MAX_CALCULATED_BANDWIDTH;
             }
 
-            // Check if any active stream has fewer than 50 non-zero samples
             let mut active_streams = Vec::new();
             if cam_cfg.record.enabled {
                 active_streams.push("main");
@@ -330,7 +329,6 @@ impl StorageMaintainer {
         }
 
         let conn = self.db.lock();
-        // Update Event.has_clip = 0 for overlapping events
         let mut event_ids: Vec<String> = Vec::new();
         for (cam, (min_start, max_end)) in cam_ranges {
             if let Ok(mut stmt) = conn.prepare(

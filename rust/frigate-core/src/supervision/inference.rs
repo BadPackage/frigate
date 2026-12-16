@@ -1,11 +1,6 @@
-//! Supervision of the `frigate-detector` child process (port of
-//! `frigate/object_detection/base.py:InferenceServer` + `frigate/video/detect.py`).
-//!
-//! Speaks line-delimited JSON over `stdin` (`ServerConfig` first line, then
-//! `Command` lines such as `camera`, `remove_camera`, and `region_grid`), reads
-//! `<LEVEL> <message>` log lines from `stdout`/`stderr`, monitors
-//! `/dev/shm/frigate_detector_<idx>` for stalled inference, and restarts with
-//! crash-loop protection (max 5 restarts in 60s).
+//! The supervisor sends a `ServerConfig` followed by newline-delimited commands
+//! to the detector's stdin. It checks `/dev/shm/frigate_detector_<idx>` for
+//! stalled inference and limits restarts to five in 60 seconds.
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::fs::OpenOptions;
@@ -35,7 +30,7 @@ const DEFAULT_YOLOX_PATH: &str = "/yolox_nano.onnx";
 const DEFAULT_YOLOX_LABELMAP: &str = "/labelmap/coco-80.txt";
 const REGION_GRID_SIZE: usize = 8;
 
-/// Resolved model parameters matching Python's `ModelConfig` + `DEFAULT_MODEL`.
+/// Model parameters after applying detector defaults.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResolvedModel {
     pub scene: String,
@@ -512,7 +507,6 @@ impl InferenceSupervisor {
             let stdout = child.stdout.take();
             let stderr = child.stderr.take();
 
-            // Write initial ServerConfig + replay all active camera commands
             if let Some(ref mut sin) = stdin {
                 if let Ok(cfg) = self.server_config.lock()
                     && let Ok(line) = serde_json::to_string(&*cfg)
@@ -666,10 +660,6 @@ fn log_detector_line(line: &str) {
         _ => info!("[detector] {line}"),
     }
 }
-
-// ---------------------------------------------------------------------------
-// Polygon parsing & RLE mask rasterization for frigate-detector
-// ---------------------------------------------------------------------------
 
 /// Parse a Frigate coordinate spec (comma-separated string or array of numbers)
 /// into pixel-space `[x, y]` polygon vertices.

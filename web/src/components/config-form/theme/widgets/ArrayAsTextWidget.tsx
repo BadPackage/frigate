@@ -66,7 +66,6 @@ export function ArrayAsTextWidget(props: WidgetProps) {
 
   const handleBlur = useCallback(
     (e: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-      // Clean up: strip empty entries and sync
       const cleaned = textToArray(e.target.value, multiline);
       onChange(cleaned);
       setText(arrayToText(cleaned, multiline));

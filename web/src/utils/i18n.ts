@@ -94,10 +94,8 @@ i18n
       const parts = key.split(".");
 
       if (parts[0] === "time" && parts[1]?.includes("formattedTimestamp")) {
-        // Extract the format type from the last part (12hour, 24hour)
         const formatType = parts[parts.length - 1];
 
-        // Return actual date-fns format strings as fallbacks
         const formatDefaults: Record<string, string> = {
           "12hour": "h:mm aaa",
           "24hour": "HH:mm",
@@ -108,7 +106,6 @@ i18n
         }
       }
 
-      // Handle special cases for objects and audio
       if (parts[0] === "object" || parts[0] === "audio") {
         return (
           parts[1]
@@ -121,7 +118,6 @@ i18n
         );
       }
 
-      // For nested keys, try to make them more readable
       if (parts.length > 1) {
         const lastPart = parts[parts.length - 1];
         return lastPart
@@ -133,7 +129,6 @@ i18n
           .join(" ");
       }
 
-      // For single keys, just smart-capitalize and format
       return key
         .split("_")
         .map(

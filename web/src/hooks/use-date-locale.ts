@@ -2,7 +2,6 @@ import { useState, useEffect } from "react";
 import { enUS, Locale } from "date-fns/locale";
 import { useTranslation } from "react-i18next";
 
-// Map of locale codes to dynamic import functions
 const localeMap: Record<string, () => Promise<Locale>> = {
   "zh-CN": () => import("date-fns/locale/zh-CN").then((module) => module.zhCN),
   es: () => import("date-fns/locale/es").then((module) => module.es),

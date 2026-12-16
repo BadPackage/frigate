@@ -235,7 +235,6 @@ pub fn run_migrations(conn: &mut Connection, db_path: &Path) -> Result<usize, St
         return Ok(0);
     }
 
-    // Back up existing on-disk database before applying upgrades
     if !applied.is_empty() && db_path != Path::new(":memory:") && db_path.exists() {
         let path_str = db_path.to_string_lossy();
         if path_str.contains("frigate.db") {
@@ -1223,7 +1222,6 @@ mod tests {
         let ran = run_migrations(&mut conn, Path::new(":memory:")).unwrap();
         assert_eq!(ran, 43);
 
-        // Second run must be a no-op
         let ran2 = run_migrations(&mut conn, Path::new(":memory:")).unwrap();
         assert_eq!(ran2, 0);
 
@@ -1257,7 +1255,6 @@ mod tests {
         .collect();
         assert_eq!(tables, expected_tables);
 
-        // Verify all 25 indexes exist
         let indexes: BTreeSet<String> = conn
             .prepare("SELECT name FROM sqlite_master WHERE type='index' AND sql IS NOT NULL")
             .unwrap()
@@ -1270,7 +1267,6 @@ mod tests {
         assert!(indexes.contains("event_camera_start_time"));
         assert!(indexes.contains("userreviewstatus_user_segment"));
 
-        // Verify event columns match post-043 state (no retain_indefinitely, no plus_id)
         let event_cols: Vec<String> = conn
             .prepare("PRAGMA table_info(event)")
             .unwrap()
@@ -1283,7 +1279,6 @@ mod tests {
         assert!(event_cols.contains(&"data".to_string()));
         assert_eq!(event_cols.len(), 21);
 
-        // Verify migratehistory has all 43 names
         let hist_count: i64 = conn
             .query_row("SELECT COUNT(*) FROM migratehistory", [], |r| r.get(0))
             .unwrap();
@@ -1317,7 +1312,6 @@ mod tests {
             tx.commit().unwrap();
         }
 
-        // Insert legacy rows (including reviewed reviewsegment + user)
         conn.execute(
             r#"INSERT INTO "user" (username, password_hash) VALUES ('alice', 'hash1')"#,
             [],
@@ -1339,7 +1333,6 @@ mod tests {
         let ran = run_migrations(&mut conn, Path::new(":memory:")).unwrap();
         assert_eq!(ran, 18); // 026..043
 
-        // Check migration 030 backfilled userreviewstatus for alice + anonymous
         let status_users: Vec<String> = conn
             .prepare("SELECT user_id FROM userreviewstatus WHERE review_segment_id = 'rev-1' ORDER BY user_id")
             .unwrap()
@@ -1349,7 +1342,6 @@ mod tests {
             .unwrap();
         assert_eq!(status_users, vec!["alice", "anonymous"]);
 
-        // Check event row survived migrations 028, 041, 043
         let label: String = conn
             .query_row("SELECT label FROM event WHERE id = 'ev-1'", [], |r| {
                 r.get(0)
@@ -1357,7 +1349,6 @@ mod tests {
             .unwrap();
         assert_eq!(label, "person");
 
-        // Check user got notification_tokens='[]' and role='admin'
         let (tokens, role): (String, String) = conn
             .query_row(
                 r#"SELECT notification_tokens, role FROM "user" WHERE username = 'alice'"#,

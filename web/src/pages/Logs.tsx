@@ -81,8 +81,6 @@ function Logs() {
   // bottom for a moment, so position alone would keep following
   const scrolledUpRef = useRef(false);
 
-  // lines
-
   const isFollowing = useCallback(() => {
     const list = listRef.current;
     if (!list || scrolledUpRef.current) return false;
@@ -151,13 +149,9 @@ function Logs() {
     }
   }, [tabsRef, logService]);
 
-  // log settings
-
   const [logSettings, setLogSettings] = useState<LogSettingsType>({
     disableStreaming: false,
   });
-
-  // filter
 
   const filterLines = useCallback(
     (lines: string[]) => {
@@ -170,8 +164,6 @@ function Logs() {
     },
     [filterSeverity, logService],
   );
-
-  // fetchers
 
   const fetchLogRange = useCallback(
     async (start: number, end: number) => {
@@ -232,7 +224,6 @@ function Logs() {
   const abortControllerRef = useRef<AbortController | null>(null);
 
   const fetchLogsStream = useCallback(() => {
-    // Cancel any existing stream
     abortControllerRef.current?.abort();
     const abortController = new AbortController();
     abortControllerRef.current = abortController;
@@ -245,7 +236,6 @@ function Logs() {
       return reader.read().then(({ done, value }) => {
         if (done) return;
 
-        // Decode the chunk and add it to our buffer
         buffer += decoder.decode(value, { stream: true });
 
         // Split on newlines, keeping any partial line in the buffer
@@ -254,7 +244,6 @@ function Logs() {
         // Keep the last partial line
         buffer = lines.pop() || "";
 
-        // Filter and append complete lines
         if (lines.length > 0) {
           const filteredLines = filterSeverity?.length
             ? lines.filter((line) => {
@@ -264,7 +253,6 @@ function Logs() {
             : lines;
           appendLines(filteredLines);
         }
-        // Process next chunk
         return processStreamChunk(reader);
       });
     };
@@ -310,7 +298,6 @@ function Logs() {
     resetLines([]);
     lastFetchedIndexRef.current = -1;
     fetchInitialLogs().then(() => {
-      // Start streaming after initial load
       if (!logSettings.disableStreaming) {
         fetchLogsStream();
       }
@@ -319,11 +306,8 @@ function Logs() {
     return () => {
       abortControllerRef.current?.abort();
     };
-    // we know that these deps are correct
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [logService, filterSeverity]);
-
-  // handlers
 
   const loadOlderLines = useCallback(async () => {
     const end = lastFetchedIndexRef.current;
@@ -392,8 +376,6 @@ function Logs() {
       })
       .catch(() => {});
   }, [logService]);
-
-  // keyboard listener
 
   useKeyboardListener(
     ["PageDown", "PageUp", "ArrowDown", "ArrowUp"],
@@ -468,7 +450,6 @@ function Logs() {
 
       if (copyData.length === 0) return; // No valid data to copy
 
-      // Calculate maximum widths for each column
       const maxWidths = {
         severity: Math.max(...copyData.map((d) => d.severity.length)),
         dateStamp: Math.max(...copyData.map((d) => d.dateStamp.length)),
@@ -477,7 +458,6 @@ function Logs() {
 
       const pad = (str: string, length: number) => str.padEnd(length, " ");
 
-      // Create the formatted copy text
       const copyText = copyData
         .map(
           (d) =>

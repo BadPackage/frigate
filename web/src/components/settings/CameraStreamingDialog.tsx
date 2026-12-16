@@ -80,8 +80,6 @@ export function CameraStreamingDialog({
   const [forceLowBandwidth, setForceLowBandwidth] = useState(false);
   const [compatibilityMode, setCompatibilityMode] = useState(false);
 
-  // metadata
-
   const isRestreamed = useMemo(
     () => isRestreamedStream(config, streamName),
     [config, streamName],
@@ -120,14 +118,11 @@ export function CameraStreamingDialog({
     [playerMode, isWebRTCAvailable],
   );
 
-  // handlers
-
   useEffect(() => {
     if (!config) {
       return;
     }
 
-    // Get available streams from the config and first stream entry as fallback
     const availableStreams = config?.cameras[camera]?.live?.streams || {};
     const firstStreamEntry = Object.entries(availableStreams)[0]?.[1] || "";
 
@@ -190,7 +185,6 @@ export function CameraStreamingDialog({
       return;
     }
 
-    // Get available streams from the config and first stream entry as fallback
     const availableStreams = config?.cameras[camera]?.live?.streams || {};
     const firstStreamEntry = Object.entries(availableStreams)[0]?.[1] || "";
 

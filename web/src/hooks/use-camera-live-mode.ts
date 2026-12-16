@@ -102,7 +102,6 @@ export default function useCameraLiveMode(
     return [usable, confirmed];
   }, [cameras, activeStreams, globallyAvailable, globalReason, streamMetadata]);
 
-  // Compute live mode states
   const [preferredLiveModes, setPreferredLiveModes] = useState<{
     [key: string]: LivePlayerMode;
   }>({});
@@ -145,7 +144,6 @@ export default function useCameraLiveMode(
         preferredModes?.[camera.name],
       );
 
-      // Check each stream for audio support
       if (isRestreamed) {
         Object.values(camera.live.streams).forEach((streamName) => {
           const metadata = streamMetadata[streamName];

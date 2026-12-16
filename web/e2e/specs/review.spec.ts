@@ -86,7 +86,6 @@ test.describe("Review — filters (desktop) @critical", () => {
   test("closing the Cameras popover with Escape leaves body interactive", async ({
     frigateApp,
   }) => {
-    // Migrated from radix-overlay-regressions.spec.ts.
     await frigateApp.goto("/review");
     const review = new ReviewPage(frigateApp.page, true);
     await review.camerasFilterTrigger.click();
@@ -180,7 +179,6 @@ test.describe("Review — filters (desktop) @critical", () => {
     });
     await expect(showReviewedSwitch).toBeVisible({ timeout: 5_000 });
 
-    // Record initial checked state and click to toggle
     const initialChecked =
       await showReviewedSwitch.getAttribute("aria-checked");
     await showReviewedSwitch.click();

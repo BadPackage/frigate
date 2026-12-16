@@ -1,4 +1,3 @@
-// Array Field Template - renders array fields with add/remove controls
 import type { ArrayFieldTemplateProps } from "@rjsf/utils";
 import { Button } from "@/components/ui/button";
 import { LuPlus } from "react-icons/lu";

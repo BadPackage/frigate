@@ -177,7 +177,6 @@ test.describe("Replay — active session @medium", () => {
       timeout: 3_000,
     });
 
-    // The object row renders the label.
     await expect(frigateApp.page.getByText(/person/i).first()).toBeVisible({
       timeout: 5_000,
     });

@@ -163,7 +163,6 @@ export default function RestreamsSettingsView({
     [serverStreams, onPendingDataChange],
   );
 
-  // Track unsaved changes
   const hasChanges = useMemo(
     () => !isEqual(liveStreams, serverStreams),
     [liveStreams, serverStreams],
@@ -196,7 +195,6 @@ export default function RestreamsSettingsView({
     if (!hasChanges) return [];
     const items: SaveAllPreviewItem[] = [];
 
-    // Added or changed streams
     for (const [name, urls] of Object.entries(liveStreams)) {
       if (name in serverStreams && isEqual(urls, serverStreams[name])) continue;
       const masked = urls.map((url) => maskCredentials(url));
@@ -229,7 +227,6 @@ export default function RestreamsSettingsView({
     });
   }, [hasChanges, hasValidationErrors, onSectionStatusChange]);
 
-  // Save handler
   const saveToConfig = useCallback(async () => {
     setIsLoading(true);
     onSectionSavingChange?.(true);
@@ -250,7 +247,6 @@ export default function RestreamsSettingsView({
         config_data: { restream: { streams: streamsPayload } },
       });
 
-      // Update running stream server
       const restreamUpdates: Promise<unknown>[] = [];
       for (const [streamName, urls] of Object.entries(liveStreams)) {
         if (urls[0]) {
@@ -297,13 +293,11 @@ export default function RestreamsSettingsView({
     onSectionSavingChange,
   ]);
 
-  // Reset handler
   const onReset = useCallback(() => {
     onPendingDataChange?.(SECTION_KEY, undefined, null);
     setCredentialVisibility({});
   }, [onPendingDataChange]);
 
-  // Stream CRUD operations
   const addStream = useCallback(
     (name: string) => {
       commitStreams({ ...liveStreams, [name]: [""] });
@@ -430,7 +424,6 @@ export default function RestreamsSettingsView({
         </Button>
       </div>
 
-      {/* Sticky save/undo buttons */}
       <div className="sticky bottom-0 z-50 w-full border-t border-secondary bg-background pt-0">
         <div
           className={cn(
@@ -483,7 +476,6 @@ export default function RestreamsSettingsView({
         </div>
       </div>
 
-      {/* Delete confirmation dialog */}
       <AlertDialog
         open={deleteDialog !== null}
         onOpenChange={(open) => {
@@ -515,7 +507,6 @@ export default function RestreamsSettingsView({
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* Rename dialog */}
       <RenameStreamDialog
         open={renameDialog !== null}
         streamName={renameDialog ?? ""}
@@ -536,8 +527,6 @@ export default function RestreamsSettingsView({
     </div>
   );
 }
-
-// --- RenameStreamDialog ---
 
 type RenameStreamDialogProps = {
   open: boolean;
@@ -1021,7 +1010,6 @@ function StreamUrlEntry({
           </Tooltip>
         </div>
 
-        {/* ffmpeg options */}
         {parsed.isFfmpeg && (
           <div
             className={cn(

@@ -1,6 +1,3 @@
-//! Core application, stats, Prometheus metrics, config, logs, labels,
-//! timeline, media sync, and GenAI proxy routes (`frigate/api/app.py`, 31 routes).
-
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -286,8 +283,6 @@ async fn metrics(State(state): State<ApiState>, headers: HeaderMap) -> Response 
         .into_response()
 }
 
-/// Redact sensitive secrets in `/config` and scope non-admin responses,
-/// matching `frigate/api/app.py:config()`.
 fn redact_config_for_response(mut val: Value, is_admin: bool) -> Value {
     let Some(root) = val.as_object_mut() else {
         return val;
@@ -410,7 +405,6 @@ async fn get_config(State(state): State<ApiState>, headers: HeaderMap) -> Respon
         return Json(redact_config_for_response(view, is_admin)).into_response();
     }
 
-    // Minimal synthesized fallback when Python hasn't pushed full_config_json
     let cameras: Map<String, Value> = cfg
         .cameras
         .iter()
@@ -1374,7 +1368,6 @@ async fn get_categorized_object_names(
     let allowed = get_allowed_cameras_for_filter(&headers, &cfg);
     let mut out = Map::new();
 
-    // Faces (person)
     let want_person = q.object_type.as_deref().is_none_or(|t| t == "person");
     if want_person && cfg.face_recognition_enabled && cfg.face_dir.exists() {
         let mut faces = Vec::new();
@@ -1429,7 +1422,6 @@ async fn get_categorized_object_names(
         }
     }
 
-    // Custom classification models
     for (model_key, model_cfg) in &cfg.custom_classifications {
         if !model_cfg.enabled {
             continue;

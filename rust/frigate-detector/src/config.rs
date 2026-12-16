@@ -1,5 +1,4 @@
-//! What the Python supervisor tells the detector, as the first line of JSON
-//! on stdin. The camera commands follow it (see `host`).
+//! The first line on stdin configures the detector. Camera commands follow.
 
 use std::collections::HashSet;
 use std::path::PathBuf;

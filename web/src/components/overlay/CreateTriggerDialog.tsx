@@ -196,7 +196,7 @@ export default function CreateTriggerDialog({
           threshold: trigger.threshold,
           actions: trigger.actions,
         },
-        { keepDirty: false, keepTouched: false }, // Reset validation state
+        { keepDirty: false, keepTouched: false },
       );
       // Trigger validation to ensure isValid updates
       // form.trigger();

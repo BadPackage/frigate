@@ -335,7 +335,7 @@ fn format_iso_utc(ts: f64) -> String {
     )
 }
 
-/// Compute 16x16 sparse motion heatmap matching `frigate/record/maintainer.py`.
+/// Compute a sparse 16x16 motion heatmap.
 pub fn compute_motion_heatmap(boxes: &[[f64; 4]], width: u32, height: u32) -> Option<String> {
     if boxes.is_empty() || width == 0 || height == 0 {
         return None;
@@ -603,7 +603,6 @@ impl RecordingMaintainer {
             }
         }
 
-        // Publish recordings/latest for present and missing enabled streams
         for ((cam, st), list) in &mut grouped {
             list.sort_by(|a, b| a.0.total_cmp(&b.0));
             if let Some((latest_ts, latest_path, _)) = list.last() {
@@ -641,7 +640,6 @@ impl RecordingMaintainer {
             }
         }
 
-        // Trim frame buffers older than min_start_per_camera
         for (cam, min_ts) in &min_start_per_camera {
             if let Some(q) = self.object_info.get_mut(cam) {
                 while q.front().is_some_and(|f| f.frame_time < *min_ts) {
@@ -655,7 +653,6 @@ impl RecordingMaintainer {
             }
         }
 
-        // Expire stale frame info for cameras without cached segments
         let stale_cutoff = now_unix_f64() - STALE_RECORDINGS_INFO_TTL;
         for (cam, q) in &mut self.object_info {
             if !min_start_per_camera.contains_key(cam) {
@@ -698,7 +695,6 @@ impl RecordingMaintainer {
                 .map(|f| f.frame_time)
                 .unwrap_or(0.0);
 
-            // Cache overflow pruning
             let processed_count = segments
                 .iter()
                 .filter(|(ts, _, _)| *ts < most_recent_frame_time)
@@ -759,11 +755,9 @@ impl RecordingMaintainer {
                     continue;
                 }
 
-                // Compute stats over [start_time, end_time]
                 let (motion_count, active_objects, region_count, avg_dbfs, heatmap) =
                     self.compute_segment_stats(&cam, cam_cfg, meta.start_time, meta.end_time);
 
-                // Evaluate retention
                 let keep = self.evaluate_retention(
                     cam_cfg,
                     &st,
@@ -1167,7 +1161,6 @@ impl RecordingMaintainer {
                 crate::warning!("Failed creating recording dir {}: {e}", parent.display());
                 return None;
             }
-            // Align newly created date/hour/camera directory levels with the runtime user.
             let mut cur = Some(parent);
             while let Some(dir) = cur {
                 if dir == record_dir {
@@ -1438,7 +1431,7 @@ mod tests {
             .unwrap();
         assert_eq!(rows.len(), 2);
         assert!((rows[0].0 - 1_776_438_000.2).abs() < 1e-6);
-        assert!((rows[1].0 - 1_776_438_010.2).abs() < 1e-6); // Chained seamlessly!
+        assert!((rows[1].0 - 1_776_438_010.2).abs() < 1e-6);
         assert_eq!(rows[0].2, 1);
         assert!(rows[0].3.is_some());
 

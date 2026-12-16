@@ -28,7 +28,6 @@ export function MultiSchemaFieldTemplate<
     UiSchema["ui:options"] | undefined;
   const suppressMultiSchema = uiOptions?.suppressMultiSchema === true;
 
-  // Check if this is a simple nullable field that should be handled specially
   if (isNullableUnionSchema(schema) || suppressMultiSchema) {
     // For simple nullable fields, just render the field directly without the dropdown selector
     // This handles the case where empty input = null

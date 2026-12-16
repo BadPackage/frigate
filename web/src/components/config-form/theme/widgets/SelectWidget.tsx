@@ -1,4 +1,3 @@
-// Select Widget - maps to shadcn/ui Select
 import type { WidgetProps } from "@rjsf/utils";
 import { useTranslation } from "react-i18next";
 import {
@@ -47,7 +46,6 @@ export function SelectWidget(props: WidgetProps) {
     <Select
       value={value?.toString() ?? ""}
       onValueChange={(val) => {
-        // Convert back to original type if needed
         const enumVal = enumOptions.find(
           (opt: { value: unknown }) => opt.value?.toString() === val,
         );

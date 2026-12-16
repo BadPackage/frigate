@@ -81,8 +81,6 @@ function useDraggableElement({
       timelineRef,
     });
 
-  // track user interaction and adjust scrolling behavior
-
   const { userInteracting } = useUserInteraction({
     elementRef: timelineRef,
   });
@@ -153,7 +151,6 @@ function useDraggableElement({
         setClientYPosition(clientY);
       }
     },
-    // we know that these deps are correct
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [setIsDragging, draggableElementRef],
   );
@@ -314,7 +311,6 @@ function useDraggableElement({
           elementEarliest,
           Math.max(
             elementLatest,
-            // current Y position
             clientYPosition -
               timelineTopAbsolute +
               parentScrollTop -
@@ -414,7 +410,6 @@ function useDraggableElement({
     startScroll();
 
     return stopScroll;
-    // we know that these deps are correct
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     clientYPosition,
@@ -467,7 +462,6 @@ function useDraggableElement({
         }
       }
     }
-    // we know that these deps are correct
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     draggableElementTime,
@@ -535,7 +529,6 @@ function useDraggableElement({
         }
       }
     }
-    // we know that these deps are correct
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [timelineCollapsed, segments]);
 

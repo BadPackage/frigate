@@ -40,10 +40,8 @@ export class WsMocker {
     }
 
     if (data.topic === "onConnect") {
-      // Send initial camera_activity state
       this.sendCameraActivity();
 
-      // Send initial stats
       this.send(
         "stats",
         JSON.stringify(

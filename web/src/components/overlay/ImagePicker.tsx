@@ -89,7 +89,6 @@ export default function ImagePicker({
       value={searchTerm}
       onChange={(e) => {
         setSearchTerm(e.target.value);
-        // Clear selected image when user starts typing
         if (setSelectedImageId) {
           setSelectedImageId("");
         }
@@ -172,7 +171,6 @@ export default function ImagePicker({
                       className="size-16 rounded-sm object-cover"
                       onLoad={() => handleImageLoad(selectedImageId || "")}
                       onError={(e) => {
-                        // If trigger thumbnail fails to load, fall back to event thumbnail
                         if (!selectedImage) {
                           const target = e.target as HTMLImageElement;
                           if (

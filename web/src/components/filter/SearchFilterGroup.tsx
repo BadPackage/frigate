@@ -169,8 +169,6 @@ export default function SearchFilterGroup({
     );
   }, [config]);
 
-  // handle updating filters
-
   const onUpdateSelectedRange = useCallback(
     (range?: DateRange) => {
       onUpdateFilter({
@@ -301,8 +299,6 @@ function GeneralFilterButton({
       count: selectedLabels.length,
     });
   }, [selectedLabels, allAudioListenLabels, t]);
-
-  // ui
 
   useEffect(() => {
     setCurrentLabels(selectedLabels);
@@ -489,8 +485,6 @@ function SortTypeButton({
   const [currentSortType, setCurrentSortType] = useState<
     SearchSortType | undefined
   >(selectedSortType as SearchSortType);
-
-  // ui
 
   useEffect(() => {
     setCurrentSortType(selectedSortType);

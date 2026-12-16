@@ -335,7 +335,6 @@ const CAMERA_SELECT_BUTTON_PAGES = [
   "regionGrid",
 ];
 
-// keys for camera sections
 const CAMERA_SECTION_MAPPING: Record<string, SettingsType> = {
   detect: "cameraDetect",
   ffmpeg: "cameraFfmpeg",
@@ -378,7 +377,6 @@ const PROFILE_DROPDOWN_PAGES = new Set(
     .map(([pageKey]) => pageKey),
 );
 
-// keys for global sections
 const GLOBAL_SECTION_MAPPING: Record<string, SettingsType> = {
   detect: "globalDetect",
   ffmpeg: "globalFfmpeg",
@@ -476,7 +474,6 @@ export default function Settings() {
   >({});
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(
     () =>
-      // all collapsed by default
       new Set(
         settingsGroups.filter((g) => g.items.length > 1).map((g) => g.label),
       ),
@@ -513,8 +510,6 @@ export default function Settings() {
 
   const [searchParams] = useSearchParams();
 
-  // auth and roles
-
   const isAdmin = useIsAdmin();
 
   // for unmasked restream sources
@@ -534,7 +529,6 @@ export default function Settings() {
     Record<string, ConfigSectionData>
   >({});
 
-  // Profile editing state
   const [editingProfile, setEditingProfile] = useState<
     Record<string, string | null>
   >({});
@@ -598,7 +592,6 @@ export default function Settings() {
     () => searchParams.get("camera") ?? "",
   );
 
-  // Get all camera overrides for the selected camera
   const cameraOverrides = useAllCameraOverrides(config, selectedCamera);
 
   const { payload: allCameraStates } = useInitialCameraState(
@@ -624,7 +617,6 @@ export default function Settings() {
 
   const [filterZoneMask, setFilterZoneMask] = useState<PolygonType[]>();
 
-  // Save All state
   const [isSavingAll, setIsSavingAll] = useState(false);
   const [isAnySectionSaving, setIsAnySectionSaving] = useState(false);
   const [restartDialogOpen, setRestartDialogOpen] = useState(false);
@@ -688,7 +680,6 @@ export default function Settings() {
         saved[name] = Array.isArray(urls) ? urls : [urls];
       }
 
-      // Added or changed streams
       for (const [name, urls] of Object.entries(live)) {
         if (name in saved && isEqual(urls, saved[name])) continue;
         const masked = urls.map((url) => maskCredentials(url));
@@ -817,7 +808,6 @@ export default function Settings() {
           config_data: { restream: { streams: streamsPayload } },
         });
 
-        // Update the running stream server to match
         const restreamUpdates: Promise<unknown>[] = [];
         for (const [streamName, urls] of Object.entries(liveStreams)) {
           if (urls[0]) {
@@ -909,7 +899,6 @@ export default function Settings() {
       });
     }
 
-    // Clear hasChanges in sidebar for all successfully saved sections
     if (savedKeys.length > 0) {
       setSectionStatusByKey((prev) => {
         const updated = { ...prev };
@@ -927,7 +916,6 @@ export default function Settings() {
       });
     }
 
-    // Aggregate toast
     const totalCount = successCount + failCount;
     if (failCount === 0) {
       if (anyNeedsRestart) {
@@ -1018,7 +1006,6 @@ export default function Settings() {
   useEffect(() => {
     if (cameras.length > 0) {
       if (!selectedCamera) {
-        // Set to first enabled camera initially if no selection
         const firstEnabledCamera =
           cameras.find((cam) => cameraEnabledStates[cam.name]) || cameras[0];
         setSelectedCamera(firstEnabledCamera.name);
@@ -1079,7 +1066,6 @@ export default function Settings() {
     }
   }, [t, contentMobileOpen]);
 
-  // Profile state handlers
   const handleSelectProfile = useCallback(
     (camera: string, _section: string, profile: string | null) => {
       setEditingProfile((prev) => {
@@ -1111,7 +1097,6 @@ export default function Settings() {
           },
         });
         await mutate("config");
-        // Switch back to base config
         handleSelectProfile(camera, section, null);
         toast.success(
           t("profiles.deleteSectionSuccess", {
@@ -1285,7 +1270,6 @@ export default function Settings() {
 
   const handleSectionStatusChange = useCallback(
     (sectionKey: string, level: "global" | "camera", status: SectionStatus) => {
-      // Map section keys to menu keys based on level
       let menuKey: string;
       if (level === "camera") {
         menuKey = CAMERA_SECTION_MAPPING[sectionKey] || sectionKey;
@@ -1338,7 +1322,6 @@ export default function Settings() {
     ? (editingProfile[selectedCamera] ?? null)
     : null;
 
-  // Profile color for the active editing profile
   const activeProfileColor = useMemo(
     () =>
       activeEditingProfile
@@ -1347,7 +1330,6 @@ export default function Settings() {
     [activeEditingProfile, allProfileNames],
   );
 
-  // Initialize override status for all camera sections
   useEffect(() => {
     if (!selectedCamera || !cameraOverrides) return;
 
@@ -1358,7 +1340,6 @@ export default function Settings() {
       >
     > = {};
 
-    // Build a set of menu keys that have pending changes for this camera
     const pendingMenuKeys = new Set<string>();
     const cameraPrefix = `${selectedCamera}::`;
     for (const key of Object.keys(pendingDataBySection)) {
@@ -1368,17 +1349,14 @@ export default function Settings() {
       }
     }
 
-    // Get profile data if a profile is being edited
     const profileData = activeEditingProfile
       ? config?.cameras?.[selectedCamera]?.profiles?.[activeEditingProfile]
       : undefined;
 
-    // Set override status for all camera sections using the shared mapping
     Object.entries(CAMERA_SECTION_MAPPING).forEach(
       ([sectionKey, settingsKey]) => {
         const globalOverridden = cameraOverrides.includes(sectionKey);
 
-        // Check if the active profile overrides this section
         const profileOverrides = profileData
           ? !!profileData[sectionKey as keyof typeof profileData]
           : false;
@@ -1396,7 +1374,6 @@ export default function Settings() {
     );
 
     setSectionStatusByKey((prev) => {
-      // Merge and update both hasChanges and isOverridden for camera sections
       const merged = { ...prev };
       Object.entries(overrideMap).forEach(([key, status]) => {
         const existingStatus = merged[key as SettingsType];

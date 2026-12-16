@@ -44,8 +44,6 @@ export default function Events() {
   const timezone = useTimezone(config);
   const allowedCameras = useAllowedCameras();
 
-  // recordings viewer
-
   const [severity, setSeverity] = useOverlayState<ReviewSeverity>(
     "severity",
     "alert",
@@ -184,8 +182,6 @@ export default function Events() {
     }
   }, [recording, severity, t]);
 
-  // review filter
-
   const [reviewFilter, setReviewFilter, reviewSearchParams] =
     useApiFilter<ReviewFilter>();
 
@@ -249,8 +245,6 @@ export default function Events() {
     (newFilter: ReviewFilter) => {
       setReviewFilter(newFilter);
 
-      // update recording start time if filter
-      // was changed on recording page
       if (recording != undefined && newFilter.after != undefined) {
         setRecording({ ...recording, startTime: newFilter.after }, true);
       }
@@ -302,8 +296,6 @@ export default function Events() {
 
     return true;
   });
-
-  // review paging
 
   const [beforeTs, setBeforeTs] = useState(Math.ceil(Date.now() / 1000));
   const last24Hours = useMemo(() => {
@@ -400,7 +392,6 @@ export default function Events() {
     };
   }, [reviews]);
 
-  // update review items in place when a review segment ends
   const reviewUpdate = useFrigateReviews();
   const [endedReviews, setEndedReviews] = useState(
     new Map<string, ReviewSegment>(),
@@ -459,8 +450,6 @@ export default function Events() {
     return currentItems.map((seg) => endedReviews.get(seg.id) ?? seg);
   }, [currentItems, endedReviews]);
 
-  // review summary
-
   const { data: reviewSummary, mutate: updateSummary } = useSWR<ReviewSummary>(
     timezone
       ? [
@@ -485,8 +474,6 @@ export default function Events() {
     updateSummary();
   }, [updateSummary]);
 
-  // recordings summary
-
   const { data: recordingsSummary } = useSWR<RecordingsSummary>(
     timezone
       ? [
@@ -499,7 +486,6 @@ export default function Events() {
       : null,
   );
 
-  // preview videos
   const previewTimes = useMemo(() => {
     const startDate = new Date(selectedTimeRange.after * 1000);
     startDate.setUTCMinutes(0, 0, 0);
@@ -520,8 +506,6 @@ export default function Events() {
       refreshOnHourRollover: true,
     },
   );
-
-  // review status
 
   const markItemsAsReviewed = useCallback(
     async (
@@ -645,8 +629,6 @@ export default function Events() {
     },
     [updateSegments, updateSummary],
   );
-
-  // selected items
 
   const selectedReviewData = useMemo(() => {
     if (!recording) {

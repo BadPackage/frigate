@@ -48,8 +48,6 @@ export function AnimatedEventCard({
     };
   }, [event]);
 
-  // preview
-
   const previews = useCameraPreviews(initialTimeRange, {
     camera: event.camera,
     fetchPreviews: !currentHour,
@@ -85,8 +83,6 @@ export function AnimatedEventCard({
     );
   }, [event, getEventType, t]);
 
-  // visibility
-
   const [windowVisible, setWindowVisible] = useState(true);
   const visibilityListener = useCallback(() => {
     setWindowVisible(document.visibilityState == "visible");
@@ -101,8 +97,6 @@ export function AnimatedEventCard({
   }, [visibilityListener]);
 
   const [isLoaded, setIsLoaded] = useState(false);
-
-  // interaction
 
   const navigate = useNavigate();
   const onOpenReview = useCallback(() => {
@@ -122,8 +116,6 @@ export function AnimatedEventCard({
     });
     axios.post(`reviews/viewed`, { ids: [event.id] });
   }, [navigate, selectedGroup, event]);
-
-  // image behavior
 
   const [alertVideos, _, alertVideosLoaded] = useUserPersistence(
     "alertVideos",

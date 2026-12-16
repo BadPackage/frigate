@@ -1,7 +1,3 @@
-//! End-to-end HTTP integration tests for `frigate-core`'s 193-route Axum API
-//! (Step 1.4): auth/JWT/PBKDF2, CSRF, default-admin RBAC, media URI traversal,
-//! rate limiting, events, review, recordings, VOD, cases, notices, and stats.
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -61,7 +57,6 @@ async fn spawn_test_api(mut cfg: CoreConfig) -> (String, ApiState, TempDir) {
     let state = ApiState::new(shared_cfg, dispatcher, bookkeeping);
     state.on_db_ready();
 
-    // Building the router validates zero Axum/matchit route conflicts across all 193 routes!
     let router = build_router(state.clone());
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let addr = listener.local_addr().unwrap();
@@ -96,7 +91,6 @@ async fn auth_jwt_pbkdf2_csrf_rbac_and_media_uri_end_to_end() {
 
     let (base, state, _tmp) = spawn_test_api(cfg).await;
 
-    // Seed known admin password and a restricted user
     let db = state.bookkeeping.db().unwrap();
     let admin_hash = hash_password("SuperSecretAdmin123", None, 1000);
     let restricted_hash = hash_password("RestrictedUserPass123", None, 1000);
@@ -119,7 +113,6 @@ async fn auth_jwt_pbkdf2_csrf_rbac_and_media_uri_end_to_end() {
     tokio::task::spawn_blocking(move || {
         let agent = http_agent();
 
-        // 1. Public endpoints work without auth
         let r = agent.get(&format!("{base_clone}/")).call().unwrap();
         assert_eq!(r.status().as_u16(), 200);
         let r = agent.get(&format!("{base_clone}/version")).call().unwrap();
@@ -132,7 +125,6 @@ async fn auth_jwt_pbkdf2_csrf_rbac_and_media_uri_end_to_end() {
         let ftl: Value = serde_json::from_str(&r.body_mut().read_to_string().unwrap()).unwrap();
         assert_eq!(ftl["admin_first_time_login"], json!(true));
 
-        // 2. Wrong password -> 401 and creates failed_login notice
         let r = agent
             .post(&format!("{base_clone}/login"))
             .content_type("application/json")
@@ -140,7 +132,6 @@ async fn auth_jwt_pbkdf2_csrf_rbac_and_media_uri_end_to_end() {
             .unwrap();
         assert_eq!(r.status().as_u16(), 401);
 
-        // 3. Valid admin login -> 200 + frigate_token cookie
         let r = agent
             .post(&format!("{base_clone}/login"))
             .content_type("application/json")
@@ -158,7 +149,6 @@ async fn auth_jwt_pbkdf2_csrf_rbac_and_media_uri_end_to_end() {
         assert!(set_cookie.contains("HttpOnly"));
         let admin_cookie = set_cookie.split(';').next().unwrap().to_string();
 
-        // 4. GET /auth with valid admin cookie -> 202 + remote-user/remote-role
         let r = agent
             .get(&format!("{base_clone}/auth"))
             .header("cookie", &admin_cookie)
@@ -168,7 +158,6 @@ async fn auth_jwt_pbkdf2_csrf_rbac_and_media_uri_end_to_end() {
         assert_eq!(r.headers().get("remote-user").unwrap(), "admin");
         assert_eq!(r.headers().get("remote-role").unwrap(), "admin");
 
-        // 5. Internal port bypass -> 202 anonymous/admin
         let r = agent
             .get(&format!("{base_clone}/auth"))
             .header("x-server-port", "5000")
@@ -178,7 +167,6 @@ async fn auth_jwt_pbkdf2_csrf_rbac_and_media_uri_end_to_end() {
         assert_eq!(r.headers().get("remote-user").unwrap(), "anonymous");
         assert_eq!(r.headers().get("remote-role").unwrap(), "admin");
 
-        // 6. Login as restricted user alice -> allowed on front, denied on back & traversal
         let r = agent
             .post(&format!("{base_clone}/login"))
             .content_type("application/json")
@@ -223,7 +211,6 @@ async fn auth_jwt_pbkdf2_csrf_rbac_and_media_uri_end_to_end() {
             .unwrap();
         assert_eq!(r.status().as_u16(), 403);
 
-        // 7. CSRF middleware: POST with Origin and no X-CSRF-TOKEN -> 401
         let r = agent
             .post(&format!("{base_clone}/cases"))
             .header("remote-user", "admin")
@@ -234,7 +221,6 @@ async fn auth_jwt_pbkdf2_csrf_rbac_and_media_uri_end_to_end() {
             .unwrap();
         assert_eq!(r.status().as_u16(), 401);
 
-        // 8. Global require_admin_by_default blocks non-admin on /users
         let r = agent
             .get(&format!("{base_clone}/users"))
             .header("remote-user", "alice")
@@ -243,7 +229,6 @@ async fn auth_jwt_pbkdf2_csrf_rbac_and_media_uri_end_to_end() {
             .unwrap();
         assert_eq!(r.status().as_u16(), 403);
 
-        // 9. Admin can list, create, update role, and delete users
         let mut r = agent
             .get(&format!("{base_clone}/users"))
             .header("remote-user", "admin")
@@ -324,7 +309,6 @@ cameras:
     .unwrap();
     let db = state.bookkeeping.db().unwrap();
 
-    // Create a fake recording file on disk for VOD test
     let rec_file = tmp.path().join("recordings").join("seg1.mp4");
     std::fs::write(&rec_file, b"fake-mp4-data").unwrap();
 
@@ -357,7 +341,6 @@ cameras:
     tokio::task::spawn_blocking(move || {
         let agent = http_agent();
 
-        // 1. Config redaction for admin vs non-admin
         let mut r = agent
             .get(&format!("{base_clone}/config"))
             .header("remote-user", "admin")
@@ -386,7 +369,6 @@ cameras:
             json!("")
         );
 
-        // 2. Events list filtered by role (alice only sees front, admin sees both)
         let mut r = agent
             .get(&format!("{base_clone}/events"))
             .header("remote-user", "alice")
@@ -398,7 +380,6 @@ cameras:
         assert_eq!(evs.as_array().unwrap().len(), 1);
         assert_eq!(evs[0]["id"], json!("ev-1"));
 
-        // 3. Sub-label mutation + event fetch
         let r = agent
             .post(&format!("{base_clone}/events/ev-1/sub_label"))
             .header("remote-user", "admin")
@@ -418,7 +399,6 @@ cameras:
         let ev1: Value = serde_json::from_str(&r.body_mut().read_to_string().unwrap()).unwrap();
         assert_eq!(ev1["sub_label"], json!("Freddy"));
 
-        // 4. Review list & mark reviewed
         let r = agent
             .post(&format!("{base_clone}/reviews/viewed"))
             .header("remote-user", "alice")
@@ -441,7 +421,6 @@ cameras:
         assert_eq!(revs.as_array().unwrap().len(), 1);
         assert_eq!(revs[0]["has_been_reviewed"], json!(true));
 
-        // 5. VOD mapping JSON
         let mut r = agent
             .get(&format!(
                 "{base_clone}/vod/front/start/1700000090/end/1700000100"
@@ -455,7 +434,6 @@ cameras:
         assert_eq!(vod["durations"][0], json!(10000));
         assert_eq!(vod["sequences"][0]["clips"].as_array().unwrap().len(), 1);
 
-        // 6. Export cases CRUD
         let mut r = agent
             .post(&format!("{base_clone}/cases"))
             .header("remote-user", "admin")
@@ -484,7 +462,6 @@ cameras:
             .unwrap();
         assert_eq!(r.status().as_u16(), 200);
 
-        // 7. Prometheus metrics & hardware probe
         let mut r = agent
             .get(&format!("{base_clone}/metrics"))
             .header("remote-user", "admin")
@@ -542,7 +519,6 @@ async fn regression_dot_model_delete_skip_save_and_push_token_reload() {
     cfg.auth.roles = HashMap::from([("admin".to_string(), Vec::new())]);
     let (base, state, tmp) = spawn_test_api(cfg).await;
 
-    // Seed config.yml on disk and swap into state
     let config_yml = tmp.path().join("config.yml");
     std::fs::write(
         &config_yml,

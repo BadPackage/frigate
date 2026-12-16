@@ -173,8 +173,6 @@ export default function ReviewFilterGroup({
     return features;
   }, [filters]);
 
-  // handle updating filters
-
   const onUpdateSelectedDay = useCallback(
     (day?: Date) => {
       onUpdateFilter({
@@ -336,8 +334,6 @@ function GeneralFilterButton({
     showAll: showAll,
     ...filter,
   });
-
-  // Update local state when props change
 
   useEffect(() => {
     setCurrentFilter({

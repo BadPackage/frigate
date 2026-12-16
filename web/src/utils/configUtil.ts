@@ -748,13 +748,11 @@ export function prepareSectionSavePayload(opts: {
       ? [...new Set([...resolvedHidden, ...sectionConfig.restartRequired])]
       : resolvedHidden;
 
-  // Sanitize raw form data
   const rawData = sanitizeSectionData(
     rawFormData as ConfigSectionData,
     hiddenFieldsForSanitize,
   );
 
-  // Compute schema defaults
   const schemaDefaults = modifiedSchema
     ? applySchemaDefaults(modifiedSchema, {})
     : {};
@@ -765,7 +763,6 @@ export function prepareSectionSavePayload(opts: {
     schemaDefaults,
   );
 
-  // Build overrides
   const orderedMaps = sectionConfig.orderedMaps ?? [];
   const overrides = applyOrderedMaps(
     buildOverrides(pendingData, rawData, effectiveDefaults),
@@ -787,7 +784,6 @@ export function prepareSectionSavePayload(opts: {
     return null;
   }
 
-  // Compute basePath
   const basePath =
     level === "camera" && cameraName
       ? `cameras.${cameraName}.${sectionPath}`

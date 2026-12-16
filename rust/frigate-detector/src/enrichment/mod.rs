@@ -1,9 +1,5 @@
-//! Generic ONNX enrichment RPC server over a Unix domain socket.
-//!
-//! Shares the process's single ONNX Runtime [`Environment`] and per-GPU CUDA
-//! primary context with object detection, so Python enrichment workers can
-//! load and execute ONNX models without spawning a second CUDA context or
-//! loading `onnxruntime` in Python.
+//! Enrichment RPC and object detection share one ONNX Runtime [`Environment`]
+//! and one CUDA primary context per GPU.
 //!
 //! Wire framing (identical for requests and responses):
 //! `[header_len: u32 LE][header_json: header_len UTF-8 bytes][payload_bytes...]`

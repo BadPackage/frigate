@@ -46,7 +46,6 @@ export function useWsMessageBuffer(
     const currentFilter = filterRef.current;
     if (!currentFilter) return true;
 
-    // Check camera filter
     const cf = currentFilter.cameraFilter;
     if (cf !== undefined) {
       if (Array.isArray(cf)) {
@@ -56,7 +55,6 @@ export function useWsMessageBuffer(
           return false;
         }
       } else if (cf !== "all") {
-        // Single string camera filter
         const msgCamera = extractCameraName(msg);
         if (msgCamera !== cf) {
           return false;

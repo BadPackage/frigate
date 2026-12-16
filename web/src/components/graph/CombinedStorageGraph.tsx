@@ -192,8 +192,6 @@ export function CombinedStorageGraph({
     ApexCharts.exec(graphId, "updateOptions", options, true, true);
   }, [graphId, options]);
 
-  // convenience
-
   const getItemTitle = useCallback(
     (name: string) => {
       if (name == "Unused") {

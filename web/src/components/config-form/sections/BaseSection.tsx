@@ -265,7 +265,6 @@ export function ConfigSection({
     [effectiveLevel, cameraName, effectiveSectionPath],
   );
 
-  // Use pending data from parent if available, otherwise use local state
   const [localPendingData, setLocalPendingData] =
     useState<ConfigSectionData | null>(null);
   const [pendingOverrides, setPendingOverrides] = useState<
@@ -323,11 +322,9 @@ export function ConfigSection({
   // Default: show title for camera level (since it might be collapsible), hide for global
   const shouldShowTitle = showTitle ?? effectiveLevel === "camera";
 
-  // Fetch config
   const { data: config, mutate: refreshConfig } =
     useSWR<FrigateConfig>("config");
 
-  // Get section schema using cached hook
   const sectionSchema = useSectionSchema(sectionPath, effectiveLevel);
 
   // Apply special case handling for sections with problematic schema defaults.
@@ -356,7 +353,6 @@ export function ConfigSection({
     [sectionPath, level, sectionSchema, config, effectiveLevel, cameraName],
   );
 
-  // Get override status (camera vs global)
   const { isOverridden, globalValue, cameraValue } = useConfigOverride({
     config,
     cameraName: effectiveLevel === "camera" ? cameraName : undefined,
@@ -364,7 +360,6 @@ export function ConfigSection({
     compareFields: sectionConfig.overrideFields,
   });
 
-  // Check if the active profile overrides the base config for this section
   const profileOverridesSection = useMemo(() => {
     if (!profileName || !cameraName || !config) return false;
     const profileData = config.cameras?.[cameraName]?.profiles?.[profileName];
@@ -542,7 +537,6 @@ export function ConfigSection({
       setPendingOverrides(undefined);
       setDirtyOverrides(undefined);
 
-      // Reset local pending data when switching sections/cameras
       if (onPendingDataChange === undefined) {
         setPendingData(null);
       }
@@ -566,7 +560,6 @@ export function ConfigSection({
     }
   }, [formKey]);
 
-  // Track if there are unsaved changes
   const hasChanges = useMemo(() => {
     const pendingChanged = pendingData
       ? !isEqual(formData, pendingData) ||
@@ -592,7 +585,6 @@ export function ConfigSection({
     onStatusChange,
   ]);
 
-  // Handle form data change
   const handleChange = useCallback(
     (data: unknown) => {
       if (isResettingRef.current) {
@@ -663,7 +655,6 @@ export function ConfigSection({
     [currentFormData, orderedMaps],
   );
 
-  // Build context for conditional messages
   const messageContext = useMemo<MessageConditionContext | undefined>(() => {
     if (!config || !currentFormData) return undefined;
     return {
@@ -729,7 +720,6 @@ export function ConfigSection({
     setFormKey((prev) => prev + 1);
   }, [setPendingData, setPendingOverrides, setDirtyOverrides]);
 
-  // Handle save button click
   const handleSave = useCallback(async () => {
     if (!pendingData) return;
 
@@ -831,7 +821,6 @@ export function ConfigSection({
       setPendingData(null);
       onSave?.();
     } catch (error) {
-      // Parse Pydantic validation errors from API response
       if (axios.isAxiosError(error) && error.response?.data) {
         const responseData = error.response.data;
         if (responseData.detail && Array.isArray(responseData.detail)) {
@@ -980,7 +969,6 @@ export function ConfigSection({
       sectionConfig?.renderers ?? sectionRenderers?.[sectionPath];
     if (!baseRenderers) return undefined;
 
-    // Create wrapper that injects runtime props
     return Object.fromEntries(
       Object.entries(baseRenderers).map(([key, RendererComponent]) => [
         key,
@@ -995,7 +983,6 @@ export function ConfigSection({
                 // Component signaled changes but we don't have pending data yet
                 // This can happen when the component manages its own state
               } else if (!hasChanges && currentPending) {
-                // Component signaled no changes, clear pending
                 setPendingData(null);
               }
             }}
@@ -1037,7 +1024,6 @@ export function ConfigSection({
     return null;
   }
 
-  // Get section title from config namespace
   const defaultTitle =
     sectionPath.charAt(0).toUpperCase() +
     sectionPath.slice(1).replace(/_/g, " ");

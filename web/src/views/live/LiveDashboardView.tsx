@@ -78,8 +78,6 @@ export default function LiveDashboardView({
 
   const { data: config } = useSWR<FrigateConfig>("config");
 
-  // layout
-
   const [mobileLayout, setMobileLayout] = useUserPersistence<"grid" | "list">(
     "live-layout",
     isDesktop ? "grid" : "list",
@@ -88,8 +86,6 @@ export default function LiveDashboardView({
   const [isEditMode, setIsEditMode] = useState<boolean>(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const birdseyeContainerRef = useRef<HTMLDivElement>(null);
-
-  // recent events
 
   const eventUpdate = useFrigateReviews();
   const allowedCameras = useAllowedCameras();
@@ -136,7 +132,6 @@ export default function LiveDashboardView({
       return;
     }
 
-    // if event is ended and was saved, update events list
     if (eventUpdate.after.severity == "alert") {
       if (
         eventUpdate.type == "end" ||
@@ -168,8 +163,6 @@ export default function LiveDashboardView({
     const cutoff = date.getTime() / 1000;
     return allEvents.filter((event) => event.start_time > cutoff);
   }, [allEvents]);
-
-  // camera live views
 
   const [{ height: containerHeight }] = useResizeObserver(containerRef);
 
@@ -311,8 +304,6 @@ export default function LiveDashboardView({
     },
     [setPreferredLiveModes, webRTCUsableStates],
   );
-
-  // audio states
 
   const [audioStates, setAudioStates] = useState<AudioState>({});
   const [volumeStates, setVolumeStates] = useState<VolumeState>({});

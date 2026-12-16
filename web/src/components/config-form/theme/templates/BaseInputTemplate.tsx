@@ -1,4 +1,3 @@
-// Base Input Template - default input wrapper
 import type { WidgetProps } from "@rjsf/utils";
 import { Input } from "@/components/ui/input";
 import { getSizedFieldClassName } from "../utils";

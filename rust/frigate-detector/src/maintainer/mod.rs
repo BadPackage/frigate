@@ -1,8 +1,5 @@
-//! Rust replacement for Python's `EmbeddingMaintainer` (`frigate.embeddings_manager`).
-//!
-//! Runs as a dedicated thread inside `frigate-detector`, sharing the single ORT
-//! `Environment` and in-process `SemanticEngine`, `FaceEngine`, `ClassifyEngine`,
-//! `WhisperBackend`, and `LprEngine` instances.
+//! The embeddings thread shares the detector's ONNX Runtime environment and
+//! in-process inference engines.
 
 pub mod config;
 pub mod ipc;
@@ -248,7 +245,6 @@ fn run_maintainer(
     while !stop.load(Ordering::Acquire) {
         let mut did_work = false;
 
-        // 1. Drain live config updates from stdin
         while let Ok(upd) = updates_rx.try_recv() {
             did_work = true;
             match upd {
@@ -286,7 +282,6 @@ fn run_maintainer(
             }
         }
 
-        // 2. Serve synchronous EmbeddingsResponder requests
         while ipc.poll_embeddings_request(|topic, data| {
             handle_embeddings_request(
                 topic,
@@ -303,7 +298,6 @@ fn run_maintainer(
             did_work = true;
         }
 
-        // 3. Drain ZMQ proxy events
         while let Some((topic, payload)) = ipc.poll_proxy() {
             did_work = true;
             match topic.as_str() {
@@ -349,7 +343,6 @@ fn run_maintainer(
             }
         }
 
-        // 4. Periodic dedicated LPR expiration & metrics flush
         if last_expire.elapsed() >= Duration::from_secs(1) {
             lpr.expire_dedicated(&config.cameras, &ipc);
             last_expire = Instant::now();

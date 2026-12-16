@@ -245,7 +245,6 @@ test.describe("Face Library — rename flow (desktop) @high", () => {
     const pencilBtn = aliceRow.locator("button").nth(0);
     await pencilBtn.click();
 
-    // TextEntryDialog — fill the input and confirm.
     const dialog = frigateApp.page.getByRole("dialog");
     await expect(dialog).toBeVisible({ timeout: 5_000 });
     await dialog.locator("input").first().fill("alice_renamed");
@@ -303,7 +302,6 @@ test.describe("FaceSelectionDialog @high", () => {
   test("reclassify dropdown selects a name and closes cleanly", async ({
     frigateApp,
   }) => {
-    // Migrated from radix-overlay-regressions.spec.ts.
     const dialog = await openGroupedFaceDialog(frigateApp);
     const triggers = dialog.locator('[aria-haspopup="menu"]');
     await expect(triggers).toHaveCount(2);
@@ -333,7 +331,6 @@ test.describe("FaceSelectionDialog @high", () => {
   test("second dropdown open accepts typeahead keyboard input", async ({
     frigateApp,
   }) => {
-    // Migrated from radix-overlay-regressions.spec.ts.
     const dialog = await openGroupedFaceDialog(frigateApp);
     const triggers = dialog.locator('[aria-haspopup="menu"]');
     await expect(triggers).toHaveCount(2);
@@ -471,7 +468,6 @@ test.describe("FaceSelectionDialog @high", () => {
 
     await frigateApp.goto("/faces");
 
-    // Open the grouped detail Dialog.
     const groupedImage = frigateApp.page
       .locator('img[src*="clips/faces/train/"]')
       .first();
@@ -553,7 +549,6 @@ test.describe("Face Library — mobile @high @mobile", () => {
   test("mobile library selector dropdown closes cleanly on Escape", async ({
     frigateApp,
   }) => {
-    // Migrated from radix-overlay-regressions.spec.ts.
     await installGroupedFaces(frigateApp);
     await frigateApp.goto("/faces");
 

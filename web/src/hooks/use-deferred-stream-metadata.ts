@@ -30,7 +30,6 @@ export default function useDeferredStreamMetadata(streamNames: string[]) {
 
   const swrKey = useMemo(() => {
     if (!fetchEnabled || streamNames.length === 0) return null;
-    // Use spread to avoid mutating the original array
     return `deferred-streams:${[...streamNames].sort().join(",")}`;
   }, [fetchEnabled, streamNames]);
 

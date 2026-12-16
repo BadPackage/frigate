@@ -52,14 +52,12 @@ export default function ImageEntry({
     };
   }, []);
 
-  // Auto focus the dropzone
   useEffect(() => {
     if (dropzoneRef.current && !preview) {
       dropzoneRef.current.focus();
     }
   }, [preview]);
 
-  // Clean up preview URL on unmount or preview change
   useEffect(() => {
     return () => {
       if (preview) {
@@ -108,7 +106,6 @@ export default function ImageEntry({
 
       form.setValue("file", selected, { shouldValidate: true });
 
-      // Create preview
       const objectUrl = URL.createObjectURL(selected);
       setPreview(objectUrl);
     },

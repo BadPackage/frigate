@@ -1,18 +1,9 @@
-//! Live transcription of the cameras' audio, in place of Frigate's Python
-//! audio transcription process.
+//! Live transcription requires both audio detection and the camera's
+//! transcription flag. The bounded queue drops the oldest 0.975 s chunk on
+//! overflow and signals the gap without blocking detection.
 //!
-//! A camera transcribes while it runs with audio detection on and its live
-//! transcription flag set, as Python's `AudioTranscriber.listening()` had it.
-//! The audio thread hands the 0.975 s chunks detection uses to the camera's
-//! transcription thread through a bounded queue and never waits on it: when
-//! the queue is full the oldest chunk is dropped and the transcriber is told
-//! about the gap. The text goes to the main process on
-//! `<camera>/audio/transcription`, which the dispatcher sends to MQTT and the
-//! web UI.
-//!
-//! The backend (models, sessions or an HTTP client) is loaded on a
-//! transcription thread the first time a camera needs it and shared by every
-//! camera; each camera has its own transcriber.
+//! Cameras share a lazily loaded backend but keep separate transcribers.
+//! The dispatcher forwards `<camera>/audio/transcription` to MQTT and the UI.
 
 pub mod download;
 pub mod fbank;
@@ -61,7 +52,7 @@ pub struct GenAiConfig {
     pub provider: String,
     #[serde(default)]
     pub base_url: Option<String>,
-    /// Already resolved from env vars by Python. Never log it.
+    /// Resolved secret. Never log it.
     #[serde(default)]
     pub api_key: Option<String>,
     pub model: String,

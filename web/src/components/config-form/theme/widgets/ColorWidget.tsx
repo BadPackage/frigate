@@ -1,4 +1,3 @@
-// Color Widget - For RGB color objects
 import type { WidgetProps } from "@rjsf/utils";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -13,7 +12,6 @@ interface RGBColor {
 export function ColorWidget(props: WidgetProps) {
   const { id, value, disabled, readonly, onChange } = props;
 
-  // Convert object to hex for color picker
   const hexValue = useMemo(() => {
     if (!value || typeof value !== "object") {
       return "#ffffff";

@@ -182,7 +182,6 @@ test.describe("System — RestartDialog @medium", () => {
   );
 
   test("cancelling restart leaves body interactive", async ({ frigateApp }) => {
-    // Migrated from radix-overlay-regressions.spec.ts.
     await frigateApp.goto("/");
 
     const sidebarTriggers = frigateApp.page

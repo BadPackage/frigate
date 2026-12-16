@@ -27,7 +27,6 @@ type NameAndIdFieldsProps<T extends FieldValues = FieldValues> = {
   placeholderId?: string;
   idVisible?: boolean;
   idDisabled?: boolean;
-  // Derive the id from the name as the user types
   autoFillId?: boolean;
 };
 

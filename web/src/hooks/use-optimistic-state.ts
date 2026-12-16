@@ -10,7 +10,6 @@ const useOptimisticState = <T>(
   const [optimisticValue, setOptimisticValue] = useState<T>(currentState);
 
   const handleValueChange = useCallback((newValue: T) => {
-    // Update the optimistic value immediately
     setOptimisticValue(newValue);
   }, []);
 

@@ -1,7 +1,3 @@
-//! Per-camera object state machine, frame cache, snapshot/thumbnail rendering,
-//! and MQTT motion state (port of `frigate/camera/state.py` and per-camera
-//! callbacks from `frigate/track/object_processing.py`).
-
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -133,7 +129,6 @@ impl CameraState {
 
     pub fn update_config(&mut self, config: CameraStateConfig) {
         self.config = config;
-        // Refresh thumbnail_attributes on existing objects if attributes_map changed
         for obj in self.tracked_objects.values_mut() {
             obj.thumbnail_attributes = self
                 .config
@@ -214,7 +209,6 @@ impl CameraState {
         let mut removed_ids: Vec<String> = prev_ids.difference(&curr_ids).cloned().collect();
         removed_ids.sort();
 
-        // 1. New objects
         for id in new_ids {
             let det = det_map.remove(&id).unwrap();
             let mut new_obj = TrackedObjectState::new(self.name.clone(), &self.config, det);
@@ -254,7 +248,6 @@ impl CameraState {
             self.tracked_objects.insert(id, new_obj);
         }
 
-        // 2. Updated objects
         for id in updated_ids {
             let det = det_map.remove(&id).unwrap();
             let flags = {
@@ -354,7 +347,6 @@ impl CameraState {
             }
         }
 
-        // 3. Removed objects
         for id in removed_ids {
             let needs_end = self
                 .tracked_objects
@@ -403,7 +395,6 @@ impl CameraState {
             }
         }
 
-        // 4. Camera activity & best_objects
         let now = now_ts.unwrap_or_else(unix_now);
         let mut activity_objects: Vec<Value> = Vec::new();
         let mut best_candidates: Vec<(String, TrackedObjectState)> = Vec::new();
@@ -488,7 +479,6 @@ impl CameraState {
             "objects": activity_objects,
         });
 
-        // 5. Prune frame_cache
         let mut keep: HashSet<TimeKey> = HashSet::new();
         for obj in self.tracked_objects.values() {
             if let Some(td) = &obj.thumbnail_data {
@@ -502,7 +492,6 @@ impl CameraState {
         }
         self.frame_cache.retain(|k, _| keep.contains(k));
 
-        // 6. Commit current frame state & motion MQTT state
         out.mqtt_motion = self.update_mqtt_motion(frame_time, &motion_boxes);
         out.detection_video_objects = self
             .tracked_objects

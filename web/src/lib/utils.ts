@@ -38,7 +38,6 @@ export function mergeUiSchema(
       value !== null &&
       !Array.isArray(value)
     ) {
-      // Recursively merge nested objects (field configurations)
       result[key] = mergeUiSchema(base[key] as UiSchema, value as UiSchema);
     } else {
       // Replace primitive values and arrays

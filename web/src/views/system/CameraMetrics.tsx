@@ -39,7 +39,6 @@ export default function CameraMetrics({
 }: CameraMetricsProps) {
   const { data: config } = useSWR<FrigateConfig>("config");
   const { t } = useTranslation(["views/system"]);
-  // camera info dialog
 
   const getCameraName = useCallback(
     (cameraId: string) => resolveCameraName(config, cameraId),
@@ -48,8 +47,6 @@ export default function CameraMetrics({
 
   const [showCameraInfoDialog, setShowCameraInfoDialog] = useState(false);
   const [probeCameraName, setProbeCameraName] = useState<string>();
-
-  // stats
 
   const { data: initialStats, mutate: refreshStats } = useSWR<FrigateStats[]>(
     [
@@ -105,14 +102,10 @@ export default function CameraMetrics({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isActive]);
 
-  // timestamps
-
   const updateTimes = useMemo(
     () => statsHistory.map((stats) => stats.service.last_updated),
     [statsHistory],
   );
-
-  // stats data
 
   const overallFpsSeries = useMemo(() => {
     if (!statsHistory) {

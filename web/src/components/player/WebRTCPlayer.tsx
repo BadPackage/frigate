@@ -65,8 +65,6 @@ export default function WebRtcPlayer({
   onHealthSample,
   onMicrophoneError,
 }: WebRtcPlayerProps) {
-  // metadata
-
   const { data: config } = useSWR<FrigateConfig>("config");
 
   // Keyed on the serialized list so an unrelated config update doesn't
@@ -83,7 +81,6 @@ export default function WebRtcPlayer({
     return `${baseUrl.replace(/^http/, "ws")}live/webrtc/api/ws?src=${camera}`;
   }, [camera]);
 
-  // error handler
   const handleError = useCallback(
     (error: LivePlayerError, description: string = "Unknown error") => {
       // eslint-disable-next-line no-console
@@ -94,8 +91,6 @@ export default function WebRtcPlayer({
     },
     [camera, onError],
   );
-
-  // camera states
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   // Separate sendonly-audio connection for two-way talk: the stream server only wires the
@@ -446,8 +441,6 @@ export default function WebRtcPlayer({
 
   const [iOSCompatControls, setiOSCompatControls] = useState(false);
 
-  // control pip
-
   useEffect(() => {
     if (!videoRef.current || !pip) {
       return;
@@ -455,8 +448,6 @@ export default function WebRtcPlayer({
 
     videoRef.current.requestPictureInPicture();
   }, [pip, videoRef]);
-
-  // control volume
 
   useEffect(() => {
     if (!videoRef.current || volume == undefined) {
@@ -475,8 +466,6 @@ export default function WebRtcPlayer({
     }
     onPlaying?.();
   };
-
-  // stats and health samples
 
   const onHealthSampleRef = useRef(onHealthSample);
   useEffect(() => {

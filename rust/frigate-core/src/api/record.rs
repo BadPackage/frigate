@@ -1,6 +1,3 @@
-//! Recording query, coverage, storage, summary, and deletion endpoints
-//! (`frigate/api/record.py`, 7 routes).
-
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use axum::extract::{Path as AxumPath, Query, State};

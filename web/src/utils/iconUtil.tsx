@@ -83,7 +83,6 @@ export function getIconForLabel(
   }
 
   switch (label) {
-    // objects
     case "baby":
       return <FaBaby key={iconKey} className={className} />;
     case "baby_stroller":
@@ -154,7 +153,6 @@ export function getIconForLabel(
       return <FaUmbrella key={iconKey} className={className} />;
     case "waste_bin":
       return <FaRegTrashAlt key={iconKey} className={className} />;
-    // audio
     case "crying":
     case "laughter":
     case "scream":
@@ -163,7 +161,6 @@ export function getIconForLabel(
       return <MdRecordVoiceOver key={iconKey} className={className} />;
     case "fire_alarm":
       return <FaFire key={iconKey} className={className} />;
-    // sub labels
     case "amazon":
       return <FaAmazon key={iconKey} className={className} />;
     case "an_post":

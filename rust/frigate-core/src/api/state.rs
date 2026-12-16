@@ -1,6 +1,3 @@
-//! Shared HTTP API state, embeddings ZMQ client, native Step 1.5 managers
-//! (GenAI, ONVIF, ProfileManager, DebugReplay), and response helpers.
-
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
@@ -361,8 +358,7 @@ impl ApiState {
         }
     }
 
-    /// Swap the live runtime `FrigateConfig` across all collaborators (port of
-    /// `frigate/api/config_util.py:swap_runtime_config`).
+    /// Propagate a new configuration to the running services.
     pub fn swap_frigate_config(&self, new_cfg: FrigateConfig) {
         let config_dir = self.cfg().config_dir;
         let new_core = core_config_from_frigate(&new_cfg, &config_dir);

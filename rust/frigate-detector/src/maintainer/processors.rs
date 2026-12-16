@@ -1,5 +1,3 @@
-//! In-process real-time and post processors orchestrated by the Rust embeddings maintainer.
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -39,10 +37,6 @@ const NO_BIRD_ID: usize = 964;
 const MAX_FACE_ATTEMPTS: usize = 12;
 const MAX_FACE_ATTEMPTS_POST_REC: usize = 6;
 const MAX_OBJECT_CLASSIFICATIONS: usize = 16;
-
-// ---------------------------------------------------------------------------
-// Face Recognition Processor
-// ---------------------------------------------------------------------------
 
 struct PersonFaceState {
     attempts: usize,
@@ -383,10 +377,6 @@ impl FaceProcessor {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Bird Classification Processor
-// ---------------------------------------------------------------------------
-
 pub struct BirdProcessor {
     config: BirdConfig,
     engine: Arc<ClassifyEngine>,
@@ -522,17 +512,12 @@ impl BirdProcessor {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Custom Classification Manager (State + Object)
-// ---------------------------------------------------------------------------
-
 struct CustomModelState {
     config: CustomModelConfig,
     labels: Vec<String>,
     loaded: bool,
     // State classification tracking per camera: (verified_state, pending_state, pending_count, last_run)
     cam_state: HashMap<String, (Option<String>, Option<String>, usize, Instant)>,
-    // Object classification history per object_id: Vec<(label, score)>
     obj_history: HashMap<String, Vec<(String, f64)>>,
 }
 
@@ -911,10 +896,6 @@ impl CustomClassificationManager {
     }
 }
 
-// ---------------------------------------------------------------------------
-// LPR Processor
-// ---------------------------------------------------------------------------
-
 struct PlateTrackState {
     camera: String,
     rep_plate: String,
@@ -995,7 +976,6 @@ impl LprProcessor {
         };
         let yuv_copy = yuv.to_vec();
 
-        // Check for native license_plate attribute first.
         let mut plate_box = if label == "license_plate" {
             Some(obj_box)
         } else {
@@ -1316,10 +1296,6 @@ impl LprProcessor {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Semantic Trigger Processor
-// ---------------------------------------------------------------------------
-
 pub struct SemanticTriggerProcessor {
     db: Arc<EmbeddingsDb>,
     thumb_stats: ZScoreNormalization,
@@ -1438,10 +1414,6 @@ impl SemanticTriggerProcessor {
         }
     }
 }
-
-// ---------------------------------------------------------------------------
-// Audio Transcription Post-Processor
-// ---------------------------------------------------------------------------
 
 pub struct AudioTranscriptionProcessor {
     config: AudioTranscriptionGlobalConfig,
@@ -1656,10 +1628,6 @@ fn patch_wav_sizes(wav: &mut [u8]) {
         wav[pos + 4..pos + 8].copy_from_slice(&data_size.to_le_bytes());
     }
 }
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
 
 fn generate_plate_event_id(now: f64) -> String {
     use std::collections::hash_map::RandomState;

@@ -15,7 +15,6 @@ const useTapUtils = (): TapUtils => {
       const element = event.target as Element;
       const { clientX, clientY } = event.changedTouches[0];
 
-      // Determine if the touch is within the element's bounds
       const rect = element.getBoundingClientRect();
       if (
         clientX >= rect.left &&
@@ -23,7 +22,6 @@ const useTapUtils = (): TapUtils => {
         clientY >= rect.top &&
         clientY <= rect.bottom
       ) {
-        // Call the onClick handler
         onClick();
       }
     },

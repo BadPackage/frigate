@@ -77,7 +77,6 @@ export function useUserPersistence<S>(
   const [loaded, setLoaded] = useState<boolean>(false);
   const migrationAttemptedRef = useRef(false);
 
-  // Compute the user-namespaced key
   const username = auth?.user?.username;
   const isAuthenticated =
     username && username !== "anonymous" && !auth.isLoading;
@@ -133,11 +132,9 @@ export function useUserPersistence<S>(
 
         const migratedKeys = await getMigratedKeys(username);
 
-        // Check if we already have data in the namespaced key
         const existingNamespacedValue = await getData<S>(namespacedKey);
 
         if (typeof existingNamespacedValue !== "undefined") {
-          // Already have namespaced data, use it
           setInternalValue(existingNamespacedValue);
           loadedKeyRef.current = namespacedKey;
           setLoaded(true);
@@ -153,7 +150,6 @@ export function useUserPersistence<S>(
           return;
         }
 
-        // Try to migrate from legacy key
         const legacyValue = await getData<S>(key);
         if (typeof legacyValue !== "undefined") {
           // Migrate: copy to namespaced key, delete legacy key, mark as migrated

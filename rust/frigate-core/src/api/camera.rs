@@ -1,6 +1,3 @@
-//! Camera, restream/go2rtc proxy, ffprobe, keyframe analysis, Reolink detect,
-//! ONVIF probe, and feature toggle endpoints (`frigate/api/camera.py`, 18 routes).
-
 use std::collections::HashSet;
 use std::process::Command;
 

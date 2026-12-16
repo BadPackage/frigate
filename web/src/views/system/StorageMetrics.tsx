@@ -62,8 +62,6 @@ export default function StorageMetrics({
     }
   }, [totalStorage, setLastUpdated]);
 
-  // recordings summary
-
   const { data: recordingsSummary } = useSWR<RecordingsSummary>([
     "recordings/summary",
     {

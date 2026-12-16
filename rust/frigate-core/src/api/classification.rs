@@ -1,6 +1,3 @@
-//! Face recognition, LPR, semantic reindex, audio transcription, and custom
-//! classification dataset/training routes (`frigate/api/classification.py`, 25 routes).
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
@@ -24,7 +21,6 @@ use super::state::{ApiState, json_error, json_ok};
 
 pub fn router() -> Router<ApiState> {
     Router::new()
-        // Face recognition (9 routes)
         .route("/faces", get(get_faces))
         .route("/faces/reprocess", post(reprocess_face))
         .route("/faces/recognize", post(recognize_face))
@@ -34,11 +30,9 @@ pub fn router() -> Router<ApiState> {
         .route("/faces/{name}/reclassify", post(reclassify_face))
         .route("/faces/{name}/delete", post(delete_face_ids))
         .route("/faces/{name}/rename", put(rename_face))
-        // LPR / Reindex / Audio Transcribe (3 routes)
         .route("/lpr/reprocess", put(reprocess_plate))
         .route("/reindex", put(reindex_embeddings))
         .route("/audio/transcribe", put(transcribe_audio))
-        // Custom classification models (13 routes)
         .route(
             "/classification/attributes",
             get(get_classification_attributes),
@@ -100,8 +94,7 @@ fn is_safe_segment(s: &str) -> bool {
         && !s.contains('\0')
 }
 
-/// Extract the first `file` payload from a `multipart/form-data` request body
-/// without pulling in `multer` (unavailable in the offline lockfile).
+/// Only the first multipart field named `file` is used.
 fn extract_multipart_file(headers: &HeaderMap, body: &[u8]) -> Option<Vec<u8>> {
     let ct = headers.get(CONTENT_TYPE)?.to_str().ok()?;
     let boundary = ct.split(';').map(str::trim).find_map(|part| {
@@ -145,10 +138,6 @@ fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     }
     haystack.windows(needle.len()).position(|w| w == needle)
 }
-
-// ---------------------------------------------------------------------------
-// Face Recognition (9 routes)
-// ---------------------------------------------------------------------------
 
 async fn get_faces(State(state): State<ApiState>, headers: HeaderMap) -> Response {
     let cfg = state.cfg();
@@ -453,10 +442,6 @@ async fn rename_face(
     json_ok("Renamed face.")
 }
 
-// ---------------------------------------------------------------------------
-// LPR / Reindex / Audio Transcribe (3 routes)
-// ---------------------------------------------------------------------------
-
 #[derive(Deserialize)]
 struct LprReprocessQuery {
     event_id: String,
@@ -611,10 +596,6 @@ async fn transcribe_audio(
         ),
     }
 }
-
-// ---------------------------------------------------------------------------
-// Custom Classification Models (13 routes)
-// ---------------------------------------------------------------------------
 
 #[derive(Deserialize, Default)]
 struct ClassificationAttrsQuery {

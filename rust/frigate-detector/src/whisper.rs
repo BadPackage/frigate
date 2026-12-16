@@ -1,10 +1,5 @@
-//! Shared Whisper ONNX transcription engine hosted inside `frigate-detector`.
-//!
-//! Both live transcription (from `frigate-stream`) and post-event recording
-//! transcription (from Python) route over the enrichment Unix socket to this
-//! engine, sharing the process's single ONNX Runtime [`Environment`],
-//! `GPU_SESSION_LOCK`, and cached [`Asr`] instances keyed by
-//! `(WhisperModelSize, use_cuda, model_dir)`.
+//! Live and post-event transcription share the enrichment socket, GPU session
+//! lock, and cached [`Asr`] instances keyed by model size, device, and directory.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

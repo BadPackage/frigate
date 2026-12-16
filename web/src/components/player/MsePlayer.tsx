@@ -171,7 +171,6 @@ function MSEPlayer({
       }
       onErrorRef.current?.(error);
     },
-    // we know that these deps are correct
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [camera],
   );
@@ -210,7 +209,6 @@ function MSEPlayer({
       isSupported(`video/mp4; codecs="${codec}"`),
     ).join();
 
-    // we know that these deps are correct
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -230,7 +228,6 @@ function MSEPlayer({
     // Capture current onClose identity so removeEventListener can find it later
     onCloseRef.current = onClose;
     wsRef.current.addEventListener("close", onClose);
-    // we know that these deps are correct
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wsURL]);
 
@@ -240,13 +237,11 @@ function MSEPlayer({
       setBufferTimeout(undefined);
     }
 
-    // Clear any pending MSE timeout
     if (mseTimeoutRef.current !== null) {
       clearTimeout(mseTimeoutRef.current);
       mseTimeoutRef.current = null;
     }
 
-    // Clear any pending reconnect attempts
     if (reconnectTIDRef.current !== null) {
       clearTimeout(reconnectTIDRef.current);
       reconnectTIDRef.current = null;
@@ -325,7 +320,6 @@ function MSEPlayer({
     ondataRef.current = null;
     onmessageRef.current = {};
 
-    // Reset the MSE response flag and startup seek state for this new connection
     mseResponseReceivedRef.current = false;
     initialSeekDoneRef.current = false;
     connectTimeRef.current = Date.now();
@@ -343,7 +337,6 @@ function MSEPlayer({
   }, []);
 
   const reconnect = (timeout?: number) => {
-    // Don't reconnect if intentional disconnect was flagged
     if (intentionalDisconnectRef.current) {
       return;
     }
@@ -361,7 +354,6 @@ function MSEPlayer({
   };
 
   const onClose = useCallback(() => {
-    // Don't reconnect if this was an intentional disconnect
     if (intentionalDisconnectRef.current) {
       // Reset the flag so future connects are allowed
       intentionalDisconnectRef.current = false;
@@ -379,7 +371,6 @@ function MSEPlayer({
       // Don't start timeout if WS isn't connected - this can happen when
       // sourceopen fires from a previous connection after we've already disconnected
       if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
-        // Reject so caller knows this didn't work
         reject(new Error("WebSocket not connected"));
         return;
       }
@@ -390,7 +381,6 @@ function MSEPlayer({
         return;
       }
 
-      // Clear any existing MSE timeout from a previous attempt
       if (mseTimeoutRef.current !== null) {
         clearTimeout(mseTimeoutRef.current);
         mseTimeoutRef.current = null;
@@ -410,7 +400,6 @@ function MSEPlayer({
       const originalHandler = onmessageRef.current["mse"];
       onmessageRef.current["mse"] = (msg) => {
         if (msg.type === "mse") {
-          // Mark that we've received the response
           mseResponseReceivedRef.current = true;
 
           // Clear the timeout (use ref to clear the current one, not closure)
@@ -479,7 +468,6 @@ function MSEPlayer({
 
   const onMse = () => {
     if ("ManagedMediaSource" in window) {
-      // safari
       const MediaSource = window.ManagedMediaSource;
 
       msRef.current?.addEventListener(
@@ -511,7 +499,6 @@ function MSEPlayer({
         videoRef.current.srcObject = msRef.current;
       }
     } else {
-      // non safari
       msRef.current?.addEventListener(
         "sourceopen",
         () => {
@@ -821,11 +808,8 @@ function MSEPlayer({
     return () => {
       onDisconnect();
     };
-    // we know that these deps are correct
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playbackEnabled]);
-
-  // check visibility
 
   useEffect(() => {
     if (!playbackEnabled || !visibilityCheck) {
@@ -861,8 +845,6 @@ function MSEPlayer({
     onDisconnect,
   ]);
 
-  // control pip
-
   useEffect(() => {
     if (!videoRef.current || !pip) {
       return;
@@ -871,8 +853,6 @@ function MSEPlayer({
     videoRef.current.requestPictureInPicture();
   }, [pip, videoRef]);
 
-  // control volume
-
   useEffect(() => {
     if (!videoRef.current || volume == undefined) {
       return;
@@ -880,8 +860,6 @@ function MSEPlayer({
 
     videoRef.current.volume = volume;
   }, [volume, videoRef]);
-
-  // stats and health samples
 
   const onHealthSampleRef = useRef(onHealthSample);
   useEffect(() => {
@@ -1038,7 +1016,6 @@ function MSEPlayer({
         if (wsRef.current) {
           onDisconnect();
           if (errorCount >= 3) {
-            // too many mse errors, try jsmpeg
             handleError("startup", `Max error count ${errorCount} exceeded.`);
           } else {
             reconnect(5000);

@@ -1,7 +1,3 @@
-//! Frigate's object detector: tracks the cameras Frigate gives it, running an
-//! ONNX model with ONNX Runtime on whatever execution provider the image's
-//! ONNX Runtime build offers.
-
 pub mod log;
 
 pub mod classify;

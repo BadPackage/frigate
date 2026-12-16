@@ -1,10 +1,5 @@
-//! Native Rust ONVIF SOAP 1.2 client and PTZ controller (port of
-//! `frigate/ptz/onvif.py` and `GET /onvif/probe`).
-//!
-//! Supports WS-Security `PasswordDigest` (SHA-1) with automatic `PasswordText`
-//! fallback, camera clock offset adjustment via `GetSystemDateAndTime`,
-//! DeviceMgmt/Media/PTZ/Imaging operations, MQTT `{camera}/ptz` commands, and
-//! `GET /{camera_name}/ptz/info` + `GET /onvif/probe`.
+//! ONVIF SOAP 1.2 requests adjust for camera clock skew and fall back from
+//! WS-Security `PasswordDigest` to `PasswordText`.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, RwLock};
@@ -506,7 +501,6 @@ fn init_camera_onvif(cfg: &OnvifConfig) -> Result<CameraOnvifState, String> {
         last_failure: None,
     };
 
-    // GetProfiles
     let profiles_xml = state.send_authed(&media_url, "<trt:GetProfiles/>")?;
     let mut chosen_token: Option<String> = None;
     let mut has_pt = false;
@@ -551,7 +545,6 @@ fn init_camera_onvif(cfg: &OnvifConfig) -> Result<CameraOnvifState, String> {
         state.features.push("pt-r".to_string());
     }
 
-    // GetPresets
     if let Some(ref p_url) = ptz_url {
         let tok_esc = xml_escape(&state.profile_token);
         if let Ok(pxml) = state.send_authed(

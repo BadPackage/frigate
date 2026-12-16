@@ -145,8 +145,6 @@ export default function LiveCameraView({
   const [{ width: windowWidth, height: windowHeight }] =
     useResizeObserver(window);
 
-  // supported features
-
   // an absent saved stream means auto
   const [pinnedStream, setPinnedStream, streamNameLoaded, clearPinnedStream] =
     useUserPersistence<string>(`${camera.name}-stream`);
@@ -283,11 +281,8 @@ export default function LiveCameraView({
   const { twoWayAudio: supports2WayTalk, audioOutput: supportsAudioOutput } =
     useMemo(() => detectCameraAudioFeatures(cameraMetadata), [cameraMetadata]);
 
-  // camera enabled state
   const { payload: enabledState } = useEnabledState(camera.name);
   const cameraEnabled = enabledState === "ON";
-
-  // for audio transcriptions
 
   const { payload: audioTranscriptionState, send: sendTranscription } =
     useAudioTranscriptionState(camera.name);
@@ -305,7 +300,6 @@ export default function LiveCameraView({
 
   useEffect(() => {
     return () => {
-      // disable transcriptions when unmounting
       if (audioTranscriptionState == "ON") sendTranscription("OFF");
     };
   }, [audioTranscriptionState, sendTranscription]);
@@ -416,15 +410,10 @@ export default function LiveCameraView({
     ptzOriginRef.current = null;
   }, [ptzRect, overlaySize, sendPtz]);
 
-  // pip state
-
   useEffect(() => {
     setPip(document.pictureInPictureElement != null);
-    // we know that these deps are correct
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [document.pictureInPictureElement]);
-
-  // playback state
 
   const [audio, setAudio] = useSessionPersistence("liveAudio", false);
 
@@ -548,8 +537,6 @@ export default function LiveCameraView({
 
     return false;
   });
-
-  // layout state
 
   const windowAspectRatio = useMemo(() => {
     return windowWidth / windowHeight;
@@ -1075,11 +1062,7 @@ function FrigateCameraFeatures({
   const { payload: transcriptionState, send: sendTranscription } =
     useAudioTranscriptionState(camera.name);
 
-  // roles
-
   const isAdmin = useIsAdmin();
-
-  // manual event
 
   const recordingEventIdRef = useRef<string | null>(null);
   const [isRecording, setIsRecording] = useState(false);
@@ -1204,7 +1187,6 @@ function FrigateCameraFeatures({
   }, [camera.name, isRestreamed, preferredLiveMode, t]);
 
   useEffect(() => {
-    // Handle page unload/close (browser close, tab close, refresh, navigation to external site)
     const handleBeforeUnload = () => {
       if (recordingEventIdRef.current) {
         endEventViaBeacon();
@@ -1213,7 +1195,6 @@ function FrigateCameraFeatures({
 
     window.addEventListener("beforeunload", handleBeforeUnload);
 
-    // ensure manual event is stopped when component unmounts
     return () => {
       window.removeEventListener("beforeunload", handleBeforeUnload);
 

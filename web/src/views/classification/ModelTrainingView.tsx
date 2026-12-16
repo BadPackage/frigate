@@ -86,13 +86,9 @@ export default function ModelTrainingView({ model }: ModelTrainingViewProps) {
   const [page, setPage] = useState<string>("train");
   const [pageToggle, setPageToggle] = useOptimisticState(page, setPage, 100);
 
-  // title
-
   useEffect(() => {
     document.title = `${capitalizeFirstLetter(model.name)} - ${t("documentTitle")}`;
   }, [model.name, t]);
-
-  // model state
 
   const [wasTraining, setWasTraining] = useState(false);
   const { payload: lastModelState } = useModelState(model.name, true);
@@ -127,8 +123,6 @@ export default function ModelTrainingView({ model }: ModelTrainingViewProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [modelState]);
 
-  // dataset
-
   const { data: trainImages, mutate: refreshTrain } = useSWR<string[]>(
     `classification/${model.name}/train`,
   );
@@ -146,8 +140,6 @@ export default function ModelTrainingView({ model }: ModelTrainingViewProps) {
     refreshTrain();
     refreshDataset();
   }, [refreshTrain, refreshDataset]);
-
-  // image multiselect
 
   const [selectedImages, setSelectedImages] = useState<string[]>([]);
 
@@ -181,8 +173,6 @@ export default function ModelTrainingView({ model }: ModelTrainingViewProps) {
     },
     [selectedImages, setSelectedImages],
   );
-
-  // actions
 
   const trainModel = useCallback(() => {
     axios
@@ -384,8 +374,6 @@ export default function ModelTrainingView({ model }: ModelTrainingViewProps) {
     },
     [pageToggle, model, refreshDataset, t],
   );
-
-  // keyboard
 
   const contentRef = useRef<HTMLDivElement | null>(null);
   useKeyboardListener(
@@ -670,8 +658,6 @@ function LibrarySelector({
 }: LibrarySelectorProps) {
   const { t } = useTranslation(["views/classificationModel"]);
 
-  // data
-
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [renameClass, setRenameClass] = useState<string | null>(null);
   const pageTitle = useMemo(() => {
@@ -688,11 +674,8 @@ function LibrarySelector({
     return t("train.title");
   }, [pageToggle, t]);
 
-  // interaction
-
   const handleDeleteCategory = useCallback(
     (name: string) => {
-      // Get all image IDs for this category
       const imageIds = dataset?.[name] || [];
 
       onDelete(imageIds, true, name);
@@ -1146,8 +1129,6 @@ function ObjectTrainGrid({
   onClickImages,
   onRefresh,
 }: ObjectTrainGridProps) {
-  // item data
-
   const groups = useMemo(() => {
     const groups: { [eventId: string]: ClassificationItemData[] } = {};
 
@@ -1179,7 +1160,6 @@ function ObjectTrainGrid({
     };
   }, [model]);
 
-  // Helper function to create ClassifiedEvent from Event
   const createClassifiedEvent = useCallback(
     (event: Event | undefined): ClassifiedEvent | undefined => {
       if (!event || !model.object_config) {
@@ -1206,12 +1186,8 @@ function ObjectTrainGrid({
     [model],
   );
 
-  // selection
-
   const [selectedEvent, setSelectedEvent] = useState<Event>();
   const [dialogTab, setDialogTab] = useState<SearchTab>("snapshot");
-
-  // handlers
 
   const handleClickEvent = useCallback(
     (
@@ -1227,7 +1203,6 @@ function ObjectTrainGrid({
           undefined;
 
         if (anySelected) {
-          // deselect all
           const toDeselect: string[] = [];
           group.forEach((item) => {
             if (selectedImages.includes(item.filename)) {
@@ -1236,7 +1211,6 @@ function ObjectTrainGrid({
           });
           onClickImages(toDeselect, false);
         } else {
-          // select all
           onClickImages(
             group.map((item) => item.filename),
             true,

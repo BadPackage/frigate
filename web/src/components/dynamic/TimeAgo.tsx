@@ -46,13 +46,10 @@ const timeAgo = ({
   }
 
   for (let i = 0; i < timeUnits.length; i++) {
-    // if months
     if (i === 1) {
-      // Get the month and year for the time provided
       const pastMonth = pastTime.getUTCMonth();
       const pastYear = pastTime.getUTCFullYear();
 
-      // get current month and year
       const currentMonth = currentTime.getUTCMonth();
       const currentYear = currentTime.getUTCFullYear();
 

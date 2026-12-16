@@ -52,7 +52,6 @@ export function PolygonCanvas({
       element.src = `${apiHost}api/${camera}/latest.webp?cache=${Date.now()}`;
       return element;
     }
-    // we know that these deps are correct
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [camera, apiHost]);
 
@@ -149,7 +148,6 @@ export function PolygonCanvas({
       intersection?.getClassName() == "Circle" &&
       intersection?.name() == "point-0"
     ) {
-      // Close the polygon
       updatedPolygons[activePolygonIndex] = {
         ...activePolygon,
         isFinished: true,
@@ -164,7 +162,6 @@ export function PolygonCanvas({
         let newPoint = [mousePos.x, mousePos.y];
 
         if (snapPoints) {
-          // Snap to other polygons' edges
           const otherPolygons = polygons.filter(
             (_, i) => i !== activePolygonIndex,
           );
@@ -207,7 +204,6 @@ export function PolygonCanvas({
       let pos = [dragged.x, dragged.y];
 
       if (snapPoints) {
-        // Snap to other polygons' edges
         const otherPolygons = polygons.filter(
           (_, i) => i !== activePolygonIndex,
         );
@@ -218,7 +214,6 @@ export function PolygonCanvas({
         }
       }
 
-      // Constrain to stage boundaries
       pos[0] = Math.max(0, Math.min(pos[0], stage.width()));
       pos[1] = Math.max(0, Math.min(pos[1], stage.height()));
 

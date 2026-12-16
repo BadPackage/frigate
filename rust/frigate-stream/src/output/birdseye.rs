@@ -553,7 +553,6 @@ impl Birdseye {
     }
 }
 
-/// Clears a cell to black.
 fn fill_black(frame: &mut [u8], width: usize, cell: &Rect) {
     let height = frame.len() * 2 / 3 / width.max(1);
     let (x0, y0) = (cell.x.min(width), cell.y.min(height));

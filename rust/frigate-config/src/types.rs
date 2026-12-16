@@ -1,7 +1,3 @@
-//! Full Frigate NVR configuration structs (`FrigateConfig`, `CameraConfig`,
-//! and all nested sections) with Serde + `schemars` JSON Schema derivation,
-//! `{FRIGATE_*}` variable substitution, and validation.
-
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
@@ -1824,8 +1820,7 @@ fn fill_from_global(
     }
 }
 
-/// Python's `FrigateConfig` post-validation: every camera inherits the global
-/// sections it doesn't set itself.
+/// Each camera inherits the global sections it leaves unset.
 pub fn merge_global_into_cameras(val: &mut Value) {
     let Some(root) = val.as_object_mut() else {
         return;

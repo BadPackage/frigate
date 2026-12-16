@@ -50,7 +50,6 @@ export class FrigateApp {
   async installDefaults(overrides?: ApiMockOverrides) {
     // Mock i18n locale files to prevent 404s
     await this.page.route("**/locales/**", async (route) => {
-      // Let the request through to the built files
       return route.fallback();
     });
 

@@ -40,8 +40,6 @@ export function VideoPreview({
   const playerRef = useRef<HTMLVideoElement | null>(null);
   const sliderRef = useRef<HTMLDivElement | null>(null);
 
-  // keep track of playback state
-
   const [progress, setProgress] = useState(0);
   const [hoverTimeout, setHoverTimeout] = useState<NodeJS.Timeout>();
   const playerStartTime = useMemo(() => {
@@ -52,18 +50,14 @@ export function VideoPreview({
     // start with a bit of padding
     return Math.max(0, startTime - relevantPreview.start - PREVIEW_PADDING);
 
-    // we know that these deps are correct
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const playerDuration = useMemo(
     () => (endTime ?? relevantPreview.end) - startTime + PREVIEW_PADDING,
-    // we know that these deps are correct
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
   const [lastPercent, setLastPercent] = useState(0.0);
-
-  // initialize player correctly
 
   useEffect(() => {
     if (!playerRef.current) {
@@ -78,11 +72,8 @@ export function VideoPreview({
       playerRef.current.playbackRate = PREVIEW_FPS;
     }
 
-    // we know that these deps are correct
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playerRef]);
-
-  // time progress update
 
   const onProgress = useCallback(() => {
     if (!windowVisible) {
@@ -136,7 +127,6 @@ export function VideoPreview({
       setProgress(playerPercent);
     }
 
-    // we know that these deps are correct
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [setProgress, lastPercent, windowVisible]);
 
@@ -160,11 +150,8 @@ export function VideoPreview({
     }, 1000 / PREVIEW_FPS);
     return () => clearInterval(intervalId);
 
-    // we know that these deps are correct
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playbackMode, playerRef]);
-
-  // user interaction
 
   useEffect(() => {
     setIgnoreClick(playbackMode != "auto" && playbackMode != "compat");
@@ -191,7 +178,6 @@ export function VideoPreview({
         playerStartTime + (value / 100.0) * playerDuration;
     },
 
-    // we know that these deps are correct
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [playerDuration, playerRef, playerStartTime, setIgnoreClick],
   );
@@ -367,11 +353,8 @@ export function InProgressPreview({
       }
     }, MIN_LOAD_TIMEOUT_MS);
 
-    // we know that these deps are correct
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, playbackMode, previewFrames]);
-
-  // user interaction
 
   useEffect(() => {
     setIgnoreClick(playbackMode != "auto");
@@ -384,7 +367,6 @@ export function InProgressPreview({
       setKey(value);
     },
 
-    // we know that these deps are correct
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [setIgnoreClick, setKey],
   );

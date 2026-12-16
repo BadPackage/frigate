@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 from typing import Any
 
-# Base path for locale files
 WEB_LOCALES = Path(__file__).resolve().parents[3] / "web" / "public" / "locales" / "en"
 
 

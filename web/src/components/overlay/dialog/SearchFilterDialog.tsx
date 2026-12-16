@@ -55,7 +55,6 @@ export default function SearchFilterDialog({
   filterValues,
   onUpdateFilter,
 }: SearchFilterDialogProps) {
-  // data
   const { t } = useTranslation(["components/filter"]);
   const [currentFilter, setCurrentFilter] = useState(filter ?? {});
   const { data: allSubLabels } = useSWR(["sub_labels", { split_joined: 1 }]);
@@ -75,8 +74,6 @@ export default function SearchFilterDialog({
       setCurrentFilter(filter);
     }
   }, [filter]);
-
-  // state
 
   const [open, setOpen] = useState(false);
 
@@ -279,8 +276,6 @@ function TimeRangeFilterContent({
 
   const [selectedAfterHour, setSelectedAfterHour] = useState(afterHour);
   const [selectedBeforeHour, setSelectedBeforeHour] = useState(beforeHour);
-
-  // format based on locale
 
   const formattedSelectedAfter = useFormattedHour(config, selectedAfterHour);
   const formattedSelectedBefore = useFormattedHour(config, selectedBeforeHour);
@@ -817,8 +812,8 @@ export function RecognizedLicensePlatesFilterContent({
     )
       ? selectedRecognizedLicensePlates.filter(
           (id) => id !== recognizedLicensePlate,
-        ) // Deselect
-      : [...selectedRecognizedLicensePlates, recognizedLicensePlate]; // Select
+        )
+      : [...selectedRecognizedLicensePlates, recognizedLicensePlate];
 
     setSelectedRecognizedLicensePlates(newSelected);
     if (newSelected.length === 0) {
@@ -829,7 +824,7 @@ export function RecognizedLicensePlatesFilterContent({
   };
 
   const filterItems = (value: string, search: string) => {
-    if (!search) return 1; // Show all items if no search input
+    if (!search) return 1;
 
     // If wrapped in /.../, treat as raw regex
     if (search.startsWith("/") && search.endsWith("/") && search.length > 2) {
@@ -868,12 +863,10 @@ export function RecognizedLicensePlatesFilterContent({
 
     let newSelected;
     if (allVisibleSelected) {
-      // clear all
       newSelected = selectedRecognizedLicensePlates.filter(
         (plate) => !filteredPlates.includes(plate),
       );
     } else {
-      // select all
       newSelected = Array.from(
         new Set([...selectedRecognizedLicensePlates, ...filteredPlates]),
       );

@@ -107,7 +107,6 @@ export function parseLogLines(logService: LogType, logs: string[]) {
             content: line.slice(fullTimestamp.length).trim(),
           };
         } else if (line.includes("[error]")) {
-          // Error log
           const errorMatch = line.match(/(\[error\].*?,.*request: "[^"]*")/);
           const content = errorMatch ? errorMatch[1] : line;
           return {
@@ -121,7 +120,6 @@ export function parseLogLines(logService: LogType, logs: string[]) {
           line.includes("POST") ||
           line.includes("HTTP")
         ) {
-          // HTTP request log
           const httpMethodMatch = httpMethods.exec(line);
           const section = httpMethodMatch ? httpMethodMatch[0] : "META";
           const contentStart = line.indexOf('"', fullTimestamp.length);
@@ -135,7 +133,6 @@ export function parseLogLines(logService: LogType, logs: string[]) {
             content,
           };
         } else {
-          // Fallback: unknown format
           return {
             dateStamp,
             severity: "unknown",

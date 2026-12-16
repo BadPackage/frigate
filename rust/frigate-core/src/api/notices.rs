@@ -1,6 +1,3 @@
-//! Notice registry backed by SQLite `notice` and `noticestats` tables, plus
-//! the 7 `/notices*` HTTP API endpoints.
-
 use std::sync::Arc;
 
 use axum::extract::{Query, State};
@@ -16,9 +13,7 @@ use crate::bookkeeping::BookkeepingManager;
 
 use super::state::{ApiState, json_error, json_ok, now_ts};
 
-/// Notice registry matching `frigate/notices/registry.py` and the migrated
-/// `notice(id, kind, scope, params, first_seen, last_seen, count, acknowledged_at, muted_at)`
-/// and `noticestats(kind, occurrences, acknowledgements, mutes, first_seen, last_seen)` tables.
+/// SQLite-backed notice registry and aggregate notice statistics.
 pub struct NoticeRegistry {
     bookkeeping: Arc<BookkeepingManager>,
 }

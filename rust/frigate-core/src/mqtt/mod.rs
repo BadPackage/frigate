@@ -237,8 +237,7 @@ impl MqttHandle {
     }
 }
 
-/// Build the full list of initial retained topics published on `SUBACK`,
-/// matching `frigate/comms/mqtt.py:_publish_retained_state`.
+/// Build the initial retained messages published on `SUBACK`.
 pub fn build_initial_retained_publishes(cfg: &CoreConfig) -> Vec<(String, Vec<u8>, bool)> {
     let mut out = Vec::new();
     let on_off = |b: bool| if b { b"ON".to_vec() } else { b"OFF".to_vec() };
@@ -351,7 +350,6 @@ pub fn build_initial_retained_publishes(cfg: &CoreConfig) -> Vec<(String, Vec<u8
             ));
         }
 
-        // Non-retained motion reset
         out.push((format!("{name}/motion"), b"OFF".to_vec(), false));
     }
 
@@ -507,7 +505,6 @@ async fn run_worker(
             }
         }
 
-        // Subscribe to `<topic_prefix>/#`
         let sub_id = alloc_id(&mut next_packet_id);
         let sub_pkt = Packet::Subscribe {
             packet_id: sub_id,
@@ -531,7 +528,6 @@ async fn run_worker(
         let mut shutdown_tx: Option<oneshot::Sender<()>> = None;
 
         'session: loop {
-            // Drain any complete packets already buffered before waiting on the socket.
             loop {
                 match try_decode_packet(&mut read_buf) {
                     Ok(Some(Packet::SubAck { packet_id, .. })) if packet_id == sub_id => {
@@ -798,13 +794,11 @@ mod tests {
         let broker = tokio::spawn(async move {
             let (mut sock, _) = listener.accept().await.unwrap();
             let mut buf = vec![0u8; 4096];
-            // Read CONNECT
             let n = sock.read(&mut buf).await.unwrap();
             assert_eq!(buf[0], 0x10);
             let connect_str = String::from_utf8_lossy(&buf[..n]);
             assert!(connect_str.contains("frigate/available"));
             assert!(connect_str.contains("offline"));
-            // Send CONNACK
             sock.write_all(&encode(&Packet::ConnAck {
                 session_present: false,
                 return_code: 0,
@@ -812,11 +806,9 @@ mod tests {
             .await
             .unwrap();
 
-            // Read SUBSCRIBE
             let _n = sock.read(&mut buf).await.unwrap();
             assert_eq!(buf[0], 0x82);
             let sub_id = u16::from_be_bytes([buf[2], buf[3]]);
-            // Send SUBACK
             sock.write_all(&encode(&Packet::SubAck {
                 packet_id: sub_id,
                 return_codes: vec![0],
@@ -824,7 +816,6 @@ mod tests {
             .await
             .unwrap();
 
-            // Inject a command from broker AND an echoed non-command publish
             sock.write_all(&encode(&Packet::Publish {
                 dup: false,
                 qos: 0,
@@ -846,7 +837,6 @@ mod tests {
             .await
             .unwrap();
 
-            // Collect published topics until DISCONNECT
             let mut seen_topics = Vec::new();
             let mut saw_stopped = false;
             while let Ok(pkt) = read_packet(&mut sock).await {
@@ -901,7 +891,6 @@ mod tests {
             }),
         );
 
-        // Wait until SUBACK + command processed
         for _ in 0..50 {
             if subacked.load(std::sync::atomic::Ordering::Acquire)
                 && !received.lock().unwrap().is_empty()

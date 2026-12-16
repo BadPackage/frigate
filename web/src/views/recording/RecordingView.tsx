@@ -134,8 +134,6 @@ export function RecordingView({
   const location = useLocation();
   const contentRef = useRef<HTMLDivElement | null>(null);
 
-  // recordings summary
-
   const timezone = useTimezone(config);
 
   const allowedCameras = useAllowedCameras();
@@ -167,8 +165,6 @@ export function RecordingView({
     },
   ]);
 
-  // controller state
-
   const mainControllerRef = useRef<DynamicVideoController | null>(null);
   const mainLayoutRef = useRef<HTMLDivElement | null>(null);
   const cameraLayoutRef = useRef<HTMLDivElement | null>(null);
@@ -185,8 +181,6 @@ export function RecordingView({
     () => reviewItems?.filter((cam) => cam.camera == mainCamera) ?? [],
     [reviewItems, mainCamera],
   );
-
-  // timeline
 
   const [recording, setRecording] = useOverlayState<RecordingStartingPoint>(
     "recording",
@@ -242,13 +236,9 @@ export function RecordingView({
     return { labels: [...uniqueLabels], zones: [...uniqueZones] };
   }, [reviewItems]);
 
-  // export
-
   const [exportMode, setExportMode] = useState<ExportMode>("none");
   const [exportRange, setExportRange] = useState<TimeRange>();
   const [showExportPreview, setShowExportPreview] = useState(false);
-
-  // debug replay
 
   const [debugReplayMode, setDebugReplayMode] = useState<ExportMode>("none");
   const [debugReplayRange, setDebugReplayRange] = useState<TimeRange>();
@@ -340,8 +330,6 @@ export function RecordingView({
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, [refreshData, isLive]);
-
-  // scrubbing and timeline state
 
   const [scrubbing, setScrubbing] = useState(false);
   const [currentTime, setCurrentTime] = useState<number>(startTime);
@@ -576,8 +564,6 @@ export function RecordingView({
     height: 0,
   });
 
-  // playback quality
-
   const [quality, setQuality] = usePersistence<PlaybackQuality>(
     "recordingQuality",
     "auto",
@@ -715,12 +701,8 @@ export function RecordingView({
     );
   };
 
-  // fullscreen
-
   const { fullscreen, toggleFullscreen, supportsFullScreen } =
     useFullscreen(mainLayoutRef);
-
-  // layout
 
   const getCameraAspect = useCallback(
     (cam: string) => {
@@ -1400,8 +1382,6 @@ function Timeline({
   const internalTimelineRef = useRef<HTMLDivElement>(null);
   const selectedTimelineRef = timelineRef || internalTimelineRef;
 
-  // timeline interaction
-
   const [zoomSettings, setZoomSettings] = useState({
     segmentDuration: 30,
     timestampSpread: 15,
@@ -1445,7 +1425,6 @@ function Timeline({
     timelineDuration: timeRange.after - timeRange.before,
   });
 
-  // motion data
   const { alignStartDateToTimeline, alignEndDateToTimeline } = useTimelineUtils(
     {
       segmentDuration: zoomSettings.segmentDuration,

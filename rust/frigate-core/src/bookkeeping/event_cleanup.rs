@@ -141,10 +141,8 @@ impl EventCleanup {
         let cfg = self.config.read().unwrap().clone();
         self.refresh_camera_keys(&cfg);
 
-        // Step A: expire clips
         let expired_clip_ids = self.expire_clips(&cfg, now)?;
 
-        // Step B: delete timeline rows for expired configured-camera clips
         if !expired_clip_ids.is_empty() {
             let conn = self.db.lock();
             for chunk in expired_clip_ids.chunks(500) {
@@ -156,10 +154,8 @@ impl EventCleanup {
             }
         }
 
-        // Step C: expire snapshots
         self.expire_snapshots(&cfg, now)?;
 
-        // Step D: drop dead events (has_clip = 0 AND has_snapshot = 0)
         let dead_events: Vec<(String, String, Option<String>)> = {
             let conn = self.db.lock();
             let mut stmt = conn
@@ -203,7 +199,7 @@ impl EventCleanup {
     }
 
     fn expire_clips(&self, cfg: &CoreConfig, now: f64) -> Result<Vec<String>, String> {
-        // 1. Unlisted / removed cameras (uses start_time)
+        // Removed cameras use the event start time for retention.
         let global_days = cfg
             .record_retention
             .effective_alert_days()
@@ -243,7 +239,7 @@ impl EventCleanup {
         };
         self.clear_has_clip(&unlisted_ids)?;
 
-        // 2. Configured cameras (uses end_time + max_severity)
+        // Configured cameras use the end time and maximum severity.
         let mut expired_configured = Vec::new();
         for (name, cam) in &cfg.cameras {
             let alert_cutoff = now - cam.record_retention.effective_alert_days() * 86_400.0;
@@ -298,7 +294,6 @@ impl EventCleanup {
     fn expire_snapshots(&mut self, cfg: &CoreConfig, now: f64) -> Result<(), String> {
         let mut to_clear: Vec<String> = Vec::new();
 
-        // 1. Unlisted cameras
         let removed_labels = self.get_removed_camera_labels();
         for label in &removed_labels {
             let days = cfg.snapshots_retain.days_for_label(label);
@@ -348,7 +343,6 @@ impl EventCleanup {
             }
         }
 
-        // 2. Configured cameras
         let cam_names: Vec<String> = cfg.cameras.keys().cloned().collect();
         for name in cam_names {
             let Some(cam) = cfg.cameras.get(&name) else {
@@ -423,7 +417,6 @@ mod tests {
         let now = 1_700_000_000.0;
         let five_days_ago = now - 5.0 * 86_400.0;
 
-        // Create files on disk for detection event (expired at 2d)
         fs::write(clips.join("front-det1.jpg"), b"jpg").unwrap();
         fs::write(clips.join("front-det1-clean.webp"), b"webp").unwrap();
         fs::write(thumbs.join("front").join("det1.webp"), b"thumb").unwrap();
@@ -463,7 +456,6 @@ mod tests {
         let mut cleanup = EventCleanup::new(Arc::new(RwLock::new(cfg)), db.clone());
         cleanup.expire_events(now).unwrap();
 
-        // det1 fully deleted + files removed + timeline removed
         assert!(!clips.join("front-det1.jpg").exists());
         assert!(!clips.join("front-det1-clean.webp").exists());
         assert!(!thumbs.join("front").join("det1.webp").exists());
@@ -484,7 +476,6 @@ mod tests {
             .unwrap();
         assert_eq!(tl_count, 0);
 
-        // alrt1 still exists with has_clip = 1, has_snapshot = 0
         let (has_clip, has_snap): (bool, bool) = db
             .lock()
             .query_row(

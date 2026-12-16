@@ -281,7 +281,6 @@ fn camera_state_matches_python_fixture() {
             }
         }
 
-        // Compare tracked_objects dictionary key-by-key
         let got_objs: serde_json::Map<String, Value> = state
             .tracked_objects
             .iter()
@@ -304,7 +303,6 @@ fn camera_state_matches_python_fixture() {
             );
         }
 
-        // Compare emitted MQTT events (before/after/type)
         let want_events = expected_step["events"].as_array().unwrap();
         let mut want_mqtt: Vec<&Value> = want_events
             .iter()
@@ -361,7 +359,6 @@ fn camera_state_matches_python_fixture() {
             );
         }
 
-        // Compare camera_activity objects (sorted by id)
         let want_act = want_events
             .iter()
             .find(|e| e["kind"] == "camera_activity")
@@ -647,7 +644,6 @@ fn car_det(x: i64, ft: f64) -> DetectionInput {
 fn ported_zone_entry_rules_for_lost_and_detected_objects() {
     let cfg = zone_test_cfg();
 
-    // 1. Lost object does not enter zone
     let mut obj = TrackedObjectState::new("cam".into(), &cfg, car_det(200, 1000.0));
     let mut last = car_det(480, 1000.2);
     obj.update(&cfg, 1000.2, last.clone(), false);
@@ -657,7 +653,6 @@ fn ported_zone_entry_rules_for_lost_and_detected_objects() {
     assert!(obj.current_zones.is_empty());
     assert!(obj.entered_zones.is_empty());
 
-    // 2. Lost object enters zone when detected again
     let mut obj = TrackedObjectState::new("cam".into(), &cfg, car_det(200, 1000.0));
     last = car_det(480, 1000.2);
     obj.update(&cfg, 1000.2, last.clone(), false);
@@ -668,7 +663,6 @@ fn ported_zone_entry_rules_for_lost_and_detected_objects() {
     obj.update(&cfg, ft, car_det(480, ft), false);
     assert_eq!(obj.entered_zones, vec!["zone"]);
 
-    // 3. Detected object enters zone on inertia-th frame
     let mut obj = TrackedObjectState::new("cam".into(), &cfg, car_det(200, 1000.0));
     for i in 1..=2 {
         let ft = 1000.0 + i as f64 * 0.2;
@@ -679,7 +673,6 @@ fn ported_zone_entry_rules_for_lost_and_detected_objects() {
     assert_eq!(obj.current_zones, vec!["zone"]);
     assert_eq!(obj.entered_zones, vec!["zone"]);
 
-    // 4. Object already in zone stays in zone while lost
     for i in 4..=6 {
         obj.update(&cfg, 1000.0 + i as f64 * 0.2, car_det(480, 1000.6), false);
     }
@@ -819,7 +812,6 @@ fn state_registry_serves_frames_snapshots_thumbnails_and_frame_times() {
     assert_eq!(out1.event_updates[0].frame_name, "front_frame1");
     assert_eq!(out1.event_updates[0].frame_time, 1700000001.0);
 
-    // Confirm object on frame 2 (becomes true positive)
     let out2 = state
         .lock()
         .unwrap()
@@ -840,7 +832,6 @@ fn state_registry_serves_frames_snapshots_thumbnails_and_frame_times() {
             .any(|e| e.state == "update" && e.frame_time == 1700000001.2)
     );
 
-    // Query StateRegistry APIs (backing EnrichmentServer RPC endpoints)
     assert_eq!(registry.current_frame_time("front"), 1700000001.2);
     assert_eq!(registry.current_frame_time("missing"), 0.0);
     assert_eq!(
@@ -894,7 +885,6 @@ fn state_registry_serves_frames_snapshots_thumbnails_and_frame_times() {
     assert_eq!(live_ft, 1700000001.2);
     assert_eq!(objs.len(), 1);
 
-    // End event carries frame_time of frame 3
     let out3 = state
         .lock()
         .unwrap()

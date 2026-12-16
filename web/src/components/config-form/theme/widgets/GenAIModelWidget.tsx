@@ -116,7 +116,6 @@ export function GenAIModelWidget(props: WidgetProps) {
 
   const probing = probeStatus === "probing";
 
-  // Reset probe results if the provider entry name changes
   useEffect(() => {
     setProbedModels(null);
     setProbeError(null);

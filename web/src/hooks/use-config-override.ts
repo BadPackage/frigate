@@ -311,10 +311,8 @@ export function useConfigOverride({
       };
     }
 
-    // Get global value for the section
     const globalValue = get(config, sectionPath);
 
-    // If no camera specified, return global value info
     if (!cameraName) {
       return {
         isOverridden: false,
@@ -329,7 +327,6 @@ export function useConfigOverride({
       };
     }
 
-    // Get camera-specific value
     const cameraConfig = config.cameras?.[cameraName];
     if (!cameraConfig) {
       return {
@@ -401,7 +398,6 @@ export function useConfigOverride({
       ? pickFields(collapsedCamera, compareFields)
       : collapsedCamera;
 
-    // Check if the entire section is overridden
     const isOverridden = compareFields
       ? compareFields.length > 0 && !isEqual(comparisonGlobal, comparisonCamera)
       : !isEqual(comparisonGlobal, comparisonCamera);

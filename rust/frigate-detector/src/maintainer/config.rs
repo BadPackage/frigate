@@ -238,7 +238,7 @@ pub struct CameraMaintainerConfig {
     pub triggers: HashMap<String, TriggerConfig>,
 }
 
-/// Live configuration updates pushed from Python over `frigate-detector`'s stdin.
+/// Live configuration updates received on the detector's stdin.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(tag = "update", rename_all = "snake_case")]
 pub enum MaintainerUpdate {

@@ -1,5 +1,3 @@
-//! FFmpeg / FFprobe binary path resolution matching Frigate's container layout.
-
 use std::path::Path;
 
 const DEFAULT_BUNDLED_VERSION: &str = "9.1";

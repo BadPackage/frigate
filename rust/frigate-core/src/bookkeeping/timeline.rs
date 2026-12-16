@@ -48,7 +48,6 @@ impl TimelineProcessor {
                 Err(RecvTimeoutError::Disconnected) => break,
             }
         }
-        // Drain any remaining queued messages before exit
         while let Ok(msg) = rx.try_recv() {
             self.handle_input(msg);
         }
@@ -138,7 +137,6 @@ impl TimelineProcessor {
             return;
         };
 
-        // Backfill sub_label on pre-event cached entries if it changed
         if let Some(prev) = prev_event_data
             && prev.get("sub_label") != event_data.get("sub_label")
             && let Some(cached) = self.pre_event_cache.get_mut(event_id)
@@ -217,7 +215,6 @@ impl TimelineProcessor {
                     return;
                 };
 
-                // 1. Zone entry change
                 let prev_zones = extract_zone_set(prev);
                 let curr_zones = extract_zone_set(event_data);
                 let stationary = event_data
@@ -236,7 +233,6 @@ impl TimelineProcessor {
                     self.insert_or_save(make_entry("entered_zone", m), event_data);
                 }
 
-                // 2. Stationary status change
                 let prev_stationary = prev
                     .get("stationary")
                     .and_then(Value::as_bool)
@@ -246,7 +242,6 @@ impl TimelineProcessor {
                     self.insert_or_save(make_entry(cls, base_data()), event_data);
                 }
 
-                // 3. First attribute appeared (empty -> non-empty transition)
                 let prev_attrs_empty = prev
                     .get("attributes")
                     .and_then(Value::as_object)

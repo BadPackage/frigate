@@ -22,7 +22,6 @@ export function AudioLevelGraph({ cameraName }: AudioLevelGraphProps) {
   >([]);
   const [maxDataPoints] = useState(50);
 
-  // config for time formatting
   const { data: config } = useSWR<FrigateConfig>("config", {
     revalidateOnFocus: false,
   });

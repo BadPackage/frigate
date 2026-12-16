@@ -100,8 +100,6 @@ function applyTopicUpdate(topic: string, newVal: unknown) {
   }
 }
 
-// Subscriptions
-
 export function subscribeWsTopic(
   topic: string,
   listener: Listener,
@@ -122,7 +120,6 @@ export function getWsTopicValue(topic: string): unknown {
   return wsState[topic];
 }
 
-// Feed message subscribers
 const wsMessageSubscribers = new Set<(msg: WsFeedMessage) => void>();
 let wsMessageIdCounter = 0;
 
@@ -227,7 +224,6 @@ function applyCameraActivity(payload: string) {
   }
 }
 
-// Hooks
 export function useWsUpdate(): WsSend {
   const send = useContext(WsSendContext);
   if (!send) {
@@ -266,8 +262,6 @@ export function useWs(watchTopic: string, publishTopic: string) {
 
   return { value, send };
 }
-
-// Convenience hooks
 
 export function useEnabledState(camera: string): {
   payload: ToggleableSetting;
@@ -585,7 +579,6 @@ export function useModelState(
         removeEventListener("visibilitychange", listener);
       }
     };
-    // we know that these deps are correct
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [revalidateOnFocus]);
 
@@ -624,7 +617,6 @@ export function useEmbeddingsReindexProgress(
         removeEventListener("visibilitychange", listener);
       }
     };
-    // we know that these deps are correct
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [revalidateOnFocus]);
 
@@ -696,7 +688,6 @@ export function useBirdseyeLayout(revalidateOnFocus: boolean = true): {
         removeEventListener("visibilitychange", listener);
       }
     };
-    // we know that these deps are correct
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [revalidateOnFocus]);
 

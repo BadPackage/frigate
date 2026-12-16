@@ -1,6 +1,4 @@
-//! Pure-Rust RFC 8292 (VAPID ES256 JWT) and RFC 8291 (`aes128gcm` Web Push
-//! payload encryption) built directly on `p256`, `hkdf`, `aes-gcm`, `sha2`,
-//! and `base64` (already in workspace `Cargo.lock`).
+//! Web Push uses RFC 8292 VAPID authentication and RFC 8291 payload encryption.
 
 use std::fs;
 use std::path::Path;
@@ -212,7 +210,6 @@ mod tests {
         let msg = br#"{"title":"Person detected","type":"alert"}"#;
         let body = encrypt_aes128gcm(&ua_pub_b64, &auth_b64, msg).unwrap();
 
-        // Parse header & decrypt as the browser User-Agent
         let salt = &body[0..16];
         let idlen = body[20] as usize;
         assert_eq!(idlen, 65);

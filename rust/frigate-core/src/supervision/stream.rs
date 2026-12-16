@@ -1,9 +1,5 @@
-//! Supervision of the `frigate-stream session` connection over
-//! `/tmp/frigate-stream/control.sock` (port of `frigate/video/stream_server.py`).
-//!
-//! Sends startup `Config` JSON + subsequent `Command` JSON lines, parses
-//! `SEGMENT <json>` lines directly into `BookkeepingManager::reports()`, and
-//! performs clean half-close (`SHUT_WR`) shutdown with 25s drain timeout.
+//! The stream session sends `SEGMENT` reports over `/tmp/frigate-stream/control.sock`.
+//! On shutdown, half-close the socket and allow 25 seconds to drain final reports.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::io::{BufRead, BufReader, Write};
@@ -167,7 +163,6 @@ impl StreamSupervisor {
                 continue;
             };
 
-            // Send initial startup config (always reflects latest synced state)
             if let Ok(cfg) = self.startup_config.lock()
                 && let Ok(line) = serde_json::to_string(&*cfg)
             {

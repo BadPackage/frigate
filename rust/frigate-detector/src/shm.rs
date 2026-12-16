@@ -1,8 +1,5 @@
-//! Shared memory the trackers read frames from and the detector writes its
-//! stats to.
-//!
-//! Python's SharedMemory segments are files in /dev/shm on Linux, so they are
-//! mapped as files. Tests point the directory somewhere else.
+//! Trackers map frame slots and detector statistics as files under `/dev/shm`.
+//! Tests can substitute a temporary directory.
 
 use std::collections::HashMap;
 use std::fs::{File, OpenOptions};
@@ -67,8 +64,7 @@ impl Frames {
     }
 }
 
-/// Seconds on the clock Python's time.monotonic() reads, so the supervisor can
-/// compare a detection's start against its own clock.
+/// Monotonic seconds on the same clock the supervisor uses to detect stalls.
 pub fn monotonic() -> f64 {
     #[cfg(target_os = "macos")]
     const CLOCK: libc::clockid_t = libc::CLOCK_UPTIME_RAW;

@@ -1,15 +1,8 @@
-//! Messages to Frigate's main process over its ZeroMQ sockets, in the
-//! formats its Python clients use:
+//! One thread owns both ZeroMQ sockets. A bounded queue drops messages under
+//! load so the audio thread never waits for the control plane.
 //!
-//! - requests to the REP socket of the inter process communicator, a JSON
-//!   `[topic, payload]` answered by a JSON reply (InterProcessRequestor);
-//!   the dispatcher turns these into MQTT and WebSocket messages;
-//! - publications to the detection proxy, `<topic> <json>` strings
-//!   (DetectionPublisher), which recording and review subscribe to.
-//!
-//! One thread owns both sockets. Senders hand it messages through a bounded
-//! queue and never wait on the main process; when it falls behind, messages
-//! are dropped rather than stalling audio.
+//! The dispatcher answers JSON `[topic, payload]` requests. Recording and
+//! review subscribe to `<topic> <json>` publications on the detection proxy.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
