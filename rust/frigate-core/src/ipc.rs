@@ -9,6 +9,7 @@ use base64::Engine as _;
 use rusqlite::params;
 use serde_json::{Value, json};
 
+use crate::api::ApiState;
 use crate::bookkeeping::BookkeepingManager;
 use crate::bookkeeping::recordings::SegmentReport;
 use crate::bookkeeping::stats::GenAiStatsCache;
@@ -86,6 +87,15 @@ impl CoreIpcServer {
         dispatcher: Arc<CoreDispatcher>,
         bookkeeping: Arc<BookkeepingManager>,
     ) -> Result<Self, String> {
+        Self::start_with_api(endpoint, dispatcher, bookkeeping, None)
+    }
+
+    pub fn start_with_api(
+        endpoint: String,
+        dispatcher: Arc<CoreDispatcher>,
+        bookkeeping: Arc<BookkeepingManager>,
+        api: Option<ApiState>,
+    ) -> Result<Self, String> {
         let stop = Arc::new(AtomicBool::new(false));
         let stop_flag = stop.clone();
 
@@ -116,7 +126,7 @@ impl CoreIpcServer {
                         Err(_) => break,
                     };
 
-                    let reply = handle_request(&raw, &dispatcher, &bookkeeping);
+                    let reply = handle_request(&raw, &dispatcher, &bookkeeping, api.as_ref());
                     let reply_str =
                         serde_json::to_string(&reply).unwrap_or_else(|_| "[]".to_string());
                     let _ = rep.send(&reply_str, 0);
@@ -144,7 +154,12 @@ impl Drop for CoreIpcServer {
     }
 }
 
-fn handle_request(raw: &str, disp: &CoreDispatcher, bk: &BookkeepingManager) -> Value {
+fn handle_request(
+    raw: &str,
+    disp: &CoreDispatcher,
+    bk: &BookkeepingManager,
+    api: Option<&ApiState>,
+) -> Value {
     let Ok(parsed) = serde_json::from_str::<Value>(raw) else {
         return json!({"ok": false, "error": "invalid json"});
     };
@@ -166,6 +181,9 @@ fn handle_request(raw: &str, disp: &CoreDispatcher, bk: &BookkeepingManager) -> 
                 disp.update_config(cfg);
                 if let Some(st) = bk.storage() {
                     st.mark_all_needs_refresh();
+                }
+                if let Some(a) = api {
+                    a.on_config_updated();
                 }
                 json!({"ok": true})
             }
@@ -339,7 +357,12 @@ fn handle_request(raw: &str, disp: &CoreDispatcher, bk: &BookkeepingManager) -> 
                 .and_then(Value::as_bool)
                 .unwrap_or(true);
             match bk.ensure_db(run_vac) {
-                Ok(_) => json!({"ok": true}),
+                Ok(_) => {
+                    if let Some(a) = api {
+                        a.on_db_ready();
+                    }
+                    json!({"ok": true})
+                }
                 Err(e) => json!({"ok": false, "error": e}),
             }
         }
@@ -349,7 +372,12 @@ fn handle_request(raw: &str, disp: &CoreDispatcher, bk: &BookkeepingManager) -> 
                 .and_then(Value::as_bool)
                 .unwrap_or(true);
             match bk.start(run_vac) {
-                Ok(()) => json!({"ok": true}),
+                Ok(()) => {
+                    if let Some(a) = api {
+                        a.on_db_ready();
+                    }
+                    json!({"ok": true})
+                }
                 Err(e) => json!({"ok": false, "error": e}),
             }
         }

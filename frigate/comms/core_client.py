@@ -18,7 +18,19 @@ import zmq
 
 from frigate.comms.base_communicator import Communicator
 from frigate.config import FrigateConfig
-from frigate.const import CACHE_DIR, CLIPS_DIR, CONFIG_DIR, RECORD_DIR, THUMB_DIR
+from frigate.const import (
+    BASE_DIR,
+    CACHE_DIR,
+    CLIPS_DIR,
+    CONFIG_DIR,
+    EXPORT_DIR,
+    FACE_DIR,
+    INSTALL_DIR,
+    MODEL_CACHE_DIR,
+    RECORD_DIR,
+    THUMB_DIR,
+    TRIGGER_DIR,
+)
 from frigate.models import User
 from frigate.util.config import find_config_file
 from frigate.version import VERSION
@@ -228,6 +240,23 @@ def build_core_config(config: FrigateConfig) -> dict[str, Any]:
             "model_hash": model_hash,
             "model_type": model_type,
             "detector_type": detector_type,
+            "live_streams": dict(cam.live.streams or {}),
+            "ffmpeg_inputs": [
+                {
+                    "path": inp.path,
+                    "roles": [
+                        r.value if hasattr(r, "value") else str(r) for r in inp.roles
+                    ],
+                }
+                for inp in cam.ffmpeg.inputs
+            ],
+            "snapshots_bounding_box": bool(cam.snapshots.bounding_box),
+            "snapshots_crop": bool(cam.snapshots.crop),
+            "snapshots_timestamp": bool(cam.snapshots.timestamp),
+            "snapshots_quality": int(cam.snapshots.quality),
+            "snapshots_height": cam.snapshots.height,
+            "review_genai_enabled": bool(cam.review.genai.enabled),
+            "object_genai_enabled": bool(cam.objects.genai.enabled),
         }
 
     users: dict[str, dict[str, Any]] = {}
@@ -291,8 +320,44 @@ def build_core_config(config: FrigateConfig) -> dict[str, Any]:
     except Exception:
         pass
 
+    custom_classifications: dict[str, dict[str, Any]] = {}
+    for m_name, m_cfg in config.classification.custom.items():
+        obj_cfg = getattr(m_cfg, "object_config", None)
+        custom_classifications[m_name] = {
+            "enabled": bool(getattr(m_cfg, "enabled", True)),
+            "name": getattr(m_cfg, "name", m_name),
+            "classification_type": str(
+                getattr(obj_cfg, "classification_type", "state") if obj_cfg else "state"
+            ),
+            "objects": list(getattr(obj_cfg, "objects", []) or []) if obj_cfg else [],
+            "threshold": float(getattr(m_cfg, "threshold", 0.8)),
+        }
+
+    full_config_json: dict[str, Any] | None = None
+    try:
+        full_config_json = config.model_dump(
+            mode="json", warnings="none", exclude_none=False
+        )
+    except Exception:
+        logger.debug("Could not serialize full_config_json for frigate-core")
+
+    schema_json: dict[str, Any] | None = None
+    try:
+        schema_json = FrigateConfig.model_json_schema()
+    except Exception:
+        logger.debug("Could not build config_schema_json for frigate-core")
+
+    role_map = getattr(config.proxy.header_map, "role_map", None) or {}
+    restream_streams: dict[str, Any] = {}
+    if getattr(config, "restream", None) and getattr(config.restream, "streams", None):
+        restream_streams = dict(config.restream.streams)
+
     return {
         "ws_bind": "127.0.0.1:5002",
+        "api_bind": os.environ.get("FRIGATE_CORE_API_BIND", "127.0.0.1:5003"),
+        "python_api_url": os.environ.get(
+            "FRIGATE_PYTHON_API_URL", "http://127.0.0.1:5001"
+        ),
         "mqtt": {
             "enabled": config.mqtt.enabled,
             "host": config.mqtt.host or "",
@@ -309,10 +374,30 @@ def build_core_config(config: FrigateConfig) -> dict[str, Any]:
             "stats_interval": int(config.mqtt.stats_interval),
         },
         "auth": {
+            "enabled": bool(config.auth.enabled),
+            "reset_admin_password": bool(config.auth.reset_admin_password),
+            "admin_first_time_login": bool(
+                getattr(config.auth, "admin_first_time_login", False)
+            ),
+            "cookie_name": str(config.auth.cookie_name),
+            "cookie_secure": bool(config.auth.cookie_secure),
+            "session_length": int(config.auth.session_length),
+            "refresh_time": int(config.auth.refresh_time),
+            "failed_login_rate_limit": config.auth.failed_login_rate_limit,
+            "trusted_proxies": list(config.auth.trusted_proxies or []),
+            "hash_iterations": int(config.auth.hash_iterations),
             "roles": {
                 role: list(cams) for role, cams in (config.auth.roles or {}).items()
             },
             "proxy_separator": config.proxy.separator,
+        },
+        "proxy": {
+            "auth_secret": config.proxy.auth_secret,
+            "default_role": str(config.proxy.default_role),
+            "separator": str(config.proxy.separator),
+            "header_map_user": config.proxy.header_map.user,
+            "header_map_role": config.proxy.header_map.role,
+            "header_map_role_map": {k: list(v) for k, v in role_map.items()},
         },
         "notifications": {
             "enabled": config.notifications.enabled,
@@ -326,13 +411,22 @@ def build_core_config(config: FrigateConfig) -> dict[str, Any]:
         "cameras": cameras,
         "active_profile": config.active_profile,
         "runtime_state_path": os.path.join(config_dir, ".runtime_state.json"),
+        "config_dir": config_dir,
+        "base_dir": BASE_DIR,
         "database_path": config.database.path,
         "clips_dir": CLIPS_DIR,
         "thumb_dir": THUMB_DIR,
         "record_dir": RECORD_DIR,
+        "export_dir": EXPORT_DIR,
+        "trigger_dir": TRIGGER_DIR,
+        "face_dir": FACE_DIR,
+        "model_cache_dir": MODEL_CACHE_DIR,
+        "install_dir": INSTALL_DIR,
         "cache_dir": CACHE_DIR,
         "safe_mode": bool(config.safe_mode),
         "version": VERSION,
+        "internal_port": int(getattr(config.networking.listen, "internal", 5000)),
+        "ui_timezone": getattr(config.ui, "timezone", None),
         "record_retention": _serialize_record_retention(config.record),
         "snapshots_retain": {
             "default": float(config.snapshots.retain.default),
@@ -342,6 +436,7 @@ def build_core_config(config: FrigateConfig) -> dict[str, Any]:
         },
         "all_attributes": all_attributes,
         "custom_attribute_models": custom_attribute_models,
+        "custom_classifications": custom_classifications,
         "detectors": detectors_info,
         "telemetry": {
             "version_check": bool(config.telemetry.version_check),
@@ -349,6 +444,7 @@ def build_core_config(config: FrigateConfig) -> dict[str, Any]:
             "network_bandwidth": bool(config.telemetry.stats.network_bandwidth),
             "gpu_demanded": True,
         },
+        "birdseye_enabled": bool(config.birdseye.enabled),
         "birdseye_restream": bool(config.birdseye.restream),
         "semantic_search_enabled": bool(config.semantic_search.enabled),
         "face_recognition_enabled": bool(config.face_recognition.enabled),
@@ -357,6 +453,10 @@ def build_core_config(config: FrigateConfig) -> dict[str, Any]:
             c.type.value == "lpr" if hasattr(c.type, "value") else str(c.type) == "lpr"
             for c in config.cameras.values()
         ),
+        "audio_transcription_enabled": bool(config.audio_transcription.enabled),
+        "restream_streams": restream_streams,
+        "full_config_json": full_config_json,
+        "config_schema_json": schema_json,
     }
 
 

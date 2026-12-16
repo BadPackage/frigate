@@ -12,6 +12,7 @@ pub mod cache;
 pub mod conn;
 pub mod files;
 pub mod path;
+pub mod shadow;
 pub mod tls;
 pub mod upstream;
 
@@ -35,6 +36,7 @@ use auth::{Identity, Outcome};
 use body::Body;
 use cache::ApiCache;
 use files::{Listing, Media, WebUi};
+use shadow::{CoreRouting, RouteDecision, SHADOW_MAX_BYTES};
 use upstream::Upstream;
 
 const MAX_MAPPING: usize = 16 << 20;
@@ -89,6 +91,12 @@ pub struct Settings {
     pub mqtt_ws: String,
     #[serde(default = "default_stream")]
     pub stream: String,
+    #[serde(default)]
+    pub core_api: Option<String>,
+    #[serde(default)]
+    pub shadow_routes: Vec<String>,
+    #[serde(default)]
+    pub cutover_routes: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -128,6 +136,7 @@ fn clean_ingress(value: &str) -> String {
 pub struct Server {
     settings: Settings,
     upstream: Upstream,
+    routing: CoreRouting,
     vod: Arc<Vod>,
     cache: ApiCache,
     ui: WebUi,
@@ -166,8 +175,14 @@ fn with_query(path: &str, query: Option<&str>) -> String {
 
 impl Server {
     pub fn new(settings: Settings) -> Self {
+        let routing = CoreRouting::from_settings_and_env(
+            settings.core_api.as_deref(),
+            &settings.shadow_routes,
+            &settings.cutover_routes,
+        );
         Self {
             upstream: Upstream::new(&settings.api, &settings.mqtt_ws),
+            routing,
             vod: Arc::new(Vod::new()),
             cache: ApiCache::new(),
             ui: WebUi::new(&settings.web_root),
@@ -181,8 +196,10 @@ impl Server {
         ctx: &Ctx,
         stream: bool,
     ) -> Result<Identity, Response<Body>> {
-        match auth::check(
+        let auth_authority = self.routing.auth_backend(&self.upstream.api);
+        match auth::check_against(
             &self.upstream,
+            auth_authority,
             ctx,
             request,
             stream,
@@ -491,8 +508,17 @@ impl Server {
         query: Option<&str>,
     ) -> Routed {
         let method = request.method().clone();
-        let backend = &self.upstream.api;
-        let target = with_query(path.strip_prefix("/api").unwrap_or(path), query);
+        let api_path = path.strip_prefix("/api").unwrap_or(path);
+        let decision = self.routing.decide(api_path, &method);
+        let backend: &str = match &decision {
+            RouteDecision::Core(core) => core.as_str(),
+            RouteDecision::Python | RouteDecision::Shadow(_) => &self.upstream.api,
+        };
+        let shadow_core: Option<String> = match &decision {
+            RouteDecision::Shadow(core) => Some(core.clone()),
+            _ => None,
+        };
+        let target = with_query(api_path, query);
         let lower = path.to_ascii_lowercase();
         let image = [".jpg", ".jpeg", ".png", ".webp", ".gif"]
             .iter()
@@ -524,6 +550,7 @@ impl Server {
         let cacheable = !image
             && !path.starts_with("/api/vod/")
             && (method == Method::GET || method == Method::HEAD);
+        let req_headers_for_shadow = shadow_core.as_ref().map(|_| request.headers().clone());
         let mut response = if !cacheable {
             self.upstream
                 .proxy(backend, &target, request, ctx, Some(&identity))
@@ -542,7 +569,46 @@ impl Server {
                         .fetch(backend, &target, request, ctx, Some(&identity))
                         .await
                     {
-                        Ok(response) => (self.cache.store(key, response).await, status),
+                        Ok(py_resp) => {
+                            if let (Some(core_auth), Some(req_hdrs)) =
+                                (shadow_core, req_headers_for_shadow)
+                            {
+                                let (parts, incoming_body) = py_resp.into_parts();
+                                let py_status = parts.status;
+                                let py_ct = parts
+                                    .headers
+                                    .get(header::CONTENT_TYPE)
+                                    .and_then(|v| v.to_str().ok())
+                                    .unwrap_or("")
+                                    .to_string();
+                                match Limited::new(incoming_body, SHADOW_MAX_BYTES)
+                                    .collect()
+                                    .await
+                                {
+                                    Ok(collected) => {
+                                        let py_bytes = collected.to_bytes();
+                                        self.routing.spawn_shadow_compare(
+                                            self.upstream.clone(),
+                                            core_auth,
+                                            method.clone(),
+                                            target.clone(),
+                                            req_hdrs,
+                                            ctx.clone(),
+                                            Some(identity.clone()),
+                                            py_status,
+                                            py_ct,
+                                            py_bytes.clone(),
+                                        );
+                                        let rebuilt =
+                                            Response::from_parts(parts, body::full(py_bytes));
+                                        (rebuilt, status)
+                                    }
+                                    Err(_) => (body::status(StatusCode::BAD_GATEWAY), status),
+                                }
+                            } else {
+                                (self.cache.store(key, py_resp).await, status)
+                            }
+                        }
                         Err(response) => (response, status),
                     }
                 }
@@ -589,9 +655,10 @@ impl Server {
                 for (name, value) in &identity.headers {
                     headers.insert(name.clone(), value.clone());
                 }
+                let vod_backend = self.routing.vod_backend(&self.upstream.api);
                 let response = match self
                     .upstream
-                    .api_request(Method::GET, &path::encode(mapping), headers)
+                    .api_request_to(vod_backend, Method::GET, &path::encode(mapping), headers)
                     .await
                 {
                     Ok(r) => r,

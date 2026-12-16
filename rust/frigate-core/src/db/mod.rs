@@ -121,6 +121,15 @@ impl CoreDb {
         f(&mut guard)
     }
 
+    /// Execute a fallible `rusqlite` closure with exclusive access to the SQLite connection.
+    pub fn query<T>(
+        &self,
+        f: impl FnOnce(&mut Connection) -> rusqlite::Result<T>,
+    ) -> rusqlite::Result<T> {
+        let mut guard = self.conn.lock().unwrap();
+        f(&mut guard)
+    }
+
     /// Close dangling events left open from a previous process crash.
     pub fn close_dangling_events_on_startup(&self) -> Result<usize, String> {
         let conn = self.lock();

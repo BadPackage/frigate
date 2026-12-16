@@ -599,3 +599,175 @@ async fn tls_is_served_with_the_current_certificate() {
         .unwrap();
     assert!(first.contains("first"), "{first}");
 }
+
+#[tokio::test]
+async fn shadow_mode_mirrors_get_and_returns_python() {
+    let py_hits = Arc::new(AtomicUsize::new(0));
+    let core_hits = Arc::new(AtomicUsize::new(0));
+
+    let py_hits_c = py_hits.clone();
+    let py_app = Router::new().route("/auth", get(auth)).route(
+        "/version",
+        get(move || {
+            let h = py_hits_c.clone();
+            async move {
+                h.fetch_add(1, Ordering::SeqCst);
+                axum::Json(serde_json::json!({ "from": "python", "version": "0.19.0" }))
+            }
+        }),
+    );
+    let py_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let py_addr = py_listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(py_listener, py_app).await.unwrap() });
+
+    let core_hits_c = core_hits.clone();
+    let core_app = Router::new().route(
+        "/version",
+        get(move || {
+            let h = core_hits_c.clone();
+            async move {
+                h.fetch_add(1, Ordering::SeqCst);
+                axum::Json(serde_json::json!({ "from": "core", "version": "0.19.0" }))
+            }
+        }),
+    );
+    let core_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let core_addr = core_listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(core_listener, core_app).await.unwrap() });
+
+    let dir = std::env::temp_dir().join(format!(
+        "frigate-shadow-{}-{}",
+        std::process::id(),
+        rand_suffix()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let _cleanup = TempDir(dir.clone());
+
+    let settings: Settings = serde_json::from_value(serde_json::json!({
+        "internal": ["127.0.0.1:0"],
+        "internal_port": INTERNAL_PORT,
+        "external": ["127.0.0.1:0"],
+        "external_port": 8971,
+        "web_root": dir,
+        "api": py_addr.to_string(),
+        "core_api": core_addr.to_string(),
+        "shadow_routes": ["/version"],
+    }))
+    .unwrap();
+    let bound = http::start(settings).await.unwrap();
+    let client: Client<HttpConnector, Empty<Bytes>> =
+        Client::builder(TokioExecutor::new()).build(HttpConnector::new());
+
+    let req = hyper::Request::builder()
+        .uri(format!("http://{}/api/version", bound.internal[0]))
+        .body(Empty::new())
+        .unwrap();
+    let resp = client.request(req).await.unwrap();
+    assert_eq!(resp.status(), 200);
+    let body = resp.into_body().collect().await.unwrap().to_bytes();
+    let val: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    // Client always receives Python's answer during shadow mode
+    assert_eq!(val["from"], "python");
+    assert_eq!(py_hits.load(Ordering::SeqCst), 1);
+
+    // Wait briefly for background shadow request to reach frigate-core
+    for _ in 0..50 {
+        if core_hits.load(Ordering::SeqCst) > 0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert_eq!(core_hits.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn cutover_routes_api_and_auth_to_core() {
+    let py_hits = Arc::new(AtomicUsize::new(0));
+    let core_auth_hits = Arc::new(AtomicUsize::new(0));
+    let core_api_hits = Arc::new(AtomicUsize::new(0));
+
+    let py_hits_c = py_hits.clone();
+    let py_app = Router::new().fallback(move || {
+        let h = py_hits_c.clone();
+        async move {
+            h.fetch_add(1, Ordering::SeqCst);
+            "python"
+        }
+    });
+    let py_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let py_addr = py_listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(py_listener, py_app).await.unwrap() });
+
+    let ca = core_auth_hits.clone();
+    let ci = core_api_hits.clone();
+    let core_app = Router::new()
+        .route(
+            "/auth",
+            get(move || {
+                let h = ca.clone();
+                async move {
+                    h.fetch_add(1, Ordering::SeqCst);
+                    (
+                        StatusCode::ACCEPTED,
+                        [("remote-user", "core_admin"), ("remote-role", "admin")],
+                        "",
+                    )
+                }
+            }),
+        )
+        .route(
+            "/version",
+            get(move |headers: HeaderMap| {
+                let h = ci.clone();
+                async move {
+                    h.fetch_add(1, Ordering::SeqCst);
+                    let u = headers
+                        .get("remote-user")
+                        .and_then(|v| v.to_str().ok())
+                        .unwrap_or("")
+                        .to_string();
+                    axum::Json(serde_json::json!({ "from": "core", "user": u }))
+                }
+            }),
+        );
+    let core_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let core_addr = core_listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(core_listener, core_app).await.unwrap() });
+
+    let dir = std::env::temp_dir().join(format!(
+        "frigate-cutover-{}-{}",
+        std::process::id(),
+        rand_suffix()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let _cleanup = TempDir(dir.clone());
+
+    let settings: Settings = serde_json::from_value(serde_json::json!({
+        "internal": ["127.0.0.1:0"],
+        "internal_port": INTERNAL_PORT,
+        "external": ["127.0.0.1:0"],
+        "external_port": 8971,
+        "web_root": dir,
+        "api": py_addr.to_string(),
+        "core_api": core_addr.to_string(),
+        "cutover_routes": ["/auth", "/version"],
+    }))
+    .unwrap();
+    let bound = http::start(settings).await.unwrap();
+    let client: Client<HttpConnector, Empty<Bytes>> =
+        Client::builder(TokioExecutor::new()).build(HttpConnector::new());
+
+    let req = hyper::Request::builder()
+        .uri(format!("http://{}/api/version", bound.external[0]))
+        .body(Empty::new())
+        .unwrap();
+    let resp = client.request(req).await.unwrap();
+    assert_eq!(resp.status(), 200);
+    let body = resp.into_body().collect().await.unwrap().to_bytes();
+    let val: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(val["from"], "core");
+    assert_eq!(val["user"], "core_admin");
+    assert_eq!(core_auth_hits.load(Ordering::SeqCst), 1);
+    assert_eq!(core_api_hits.load(Ordering::SeqCst), 1);
+    assert_eq!(py_hits.load(Ordering::SeqCst), 0);
+}
