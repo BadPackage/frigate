@@ -241,7 +241,7 @@ impl FaceProcessor {
         {
             save_training_webp(
                 &self.face_dir.join("train"),
-                &format!("{}-{}-{:.2}.webp", cam_cfg.name, object_id, score),
+                &training_filename(object_id, now_unix_secs(), &face_name, score),
                 &crop_bytes,
                 res.crop_width as u32,
                 res.crop_height as u32,
@@ -1676,6 +1676,10 @@ fn square_region(bbox: [i32; 4], frame_w: i32, frame_h: i32, scale: f64) -> [i32
     [x1, y1, x2, y2]
 }
 
+fn training_filename(event_id: &str, timestamp: f64, name: &str, score: f64) -> String {
+    format!("{event_id}-{timestamp:.6}-{name}-{score:.2}.webp")
+}
+
 fn save_training_webp(dir: &Path, filename: &str, rgb: &[u8], w: u32, h: u32, max_files: usize) {
     if std::fs::create_dir_all(dir).is_err() {
         return;
@@ -1740,4 +1744,24 @@ fn yuv_i420_crop_rgb(yuv: &[u8], width: usize, height: usize, bbox: [i32; 4]) ->
     }
 
     RgbImage::from_raw(cw as u32, ch as u32, rgb)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::training_filename;
+
+    #[test]
+    fn training_filename_matches_face_library_layout() {
+        let name = training_filename("1765900000.123456-ab12cd", 1765900001.5, "unknown", 0.8765);
+        let stem = name.strip_suffix(".webp").unwrap();
+        let parts: Vec<&str> = stem.split('-').collect();
+        assert_eq!(parts.len(), 5);
+        assert_eq!(
+            format!("{}-{}", parts[0], parts[1]),
+            "1765900000.123456-ab12cd"
+        );
+        assert_eq!(parts[2].parse::<f64>().unwrap(), 1765900001.5);
+        assert_eq!(parts[3], "unknown");
+        assert_eq!(parts[4], "0.88");
+    }
 }
