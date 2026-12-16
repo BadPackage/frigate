@@ -8,7 +8,9 @@
 //! - `frigate-core http-settings`: emits HTTP front-door JSON settings for
 //!   `frigate-stream serve`.
 //! - `frigate-core safe-sentinel <read PATH | write PATH CONTENT>`: root-safe
-//!   sentinel file helper for `prepare/run`.
+//!   sentinel file helper for volume preparation.
+//! - `frigate-core gpu-probe <nvidia|vainfo>`: loads GPU drivers in a
+//!   short-lived child and prints the result as JSON.
 //! - `frigate-core openapi-spec [--check] [PATH]`: validates or emits the
 //!   OpenAPI auth spec from the canonical Rust route table.
 //! - `frigate-core config-translations [--check] [DIR]`: generates or checks
@@ -18,7 +20,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::{Arc, RwLock};
 
-use frigate_config::{FrigateConfig, migrate_config_file};
+use frigate_config::{FrigateConfig, config_dir_from_env, migrate_config_file};
 use frigate_core::api::{ApiState, openapi, serve_api};
 use frigate_core::bookkeeping::BookkeepingManager;
 use frigate_core::dispatcher::CoreDispatcher;
@@ -36,6 +38,9 @@ async fn main() -> ExitCode {
         match cmd {
             "http-settings" => return run_http_settings(),
             "safe-sentinel" => return run_safe_sentinel(&args[1..]),
+            "gpu-probe" => {
+                return frigate_core::hardware::run_probe(args.get(1).map(String::as_str));
+            }
             "openapi-spec" => return run_openapi_spec(&args[1..]),
             "config-translations" => return run_config_translations(&args[1..]),
             _ => {}
@@ -47,14 +52,6 @@ async fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS
-}
-
-fn config_dir_from_env() -> PathBuf {
-    std::env::var("CONFIG_DIR")
-        .ok()
-        .filter(|s| !s.trim().is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/config"))
 }
 
 fn run_http_settings() -> ExitCode {

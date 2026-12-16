@@ -23,6 +23,12 @@ target deps {
   target = "deps"
 }
 
+target runtime {
+  dockerfile = "docker/main/Dockerfile"
+  target = "runtime"
+  platforms = ["linux/amd64"]
+}
+
 target rootfs {
   dockerfile = "docker/main/Dockerfile"
   platforms = ["linux/amd64"]
@@ -35,6 +41,7 @@ target rocm {
     uv = "target:uv",
     wget = "target:wget",
     deps = "target:deps",
+    runtime = "target:runtime",
     rootfs = "target:rootfs"
   }
   platforms = ["linux/amd64"]

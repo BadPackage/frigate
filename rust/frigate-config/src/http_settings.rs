@@ -75,7 +75,7 @@ fn load_loose_config(config_file: &Path) -> Value {
     }
 }
 
-/// Compute the JSON object printed by `frigate-core http-settings` for `http/run`.
+/// Compute the JSON object printed by `frigate-core http-settings` for the HTTP server.
 pub fn build_http_settings(config_dir: &Path) -> Result<Value, String> {
     let config_file = find_config_file(config_dir);
     let root = load_loose_config(&config_file);

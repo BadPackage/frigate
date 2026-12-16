@@ -40,18 +40,20 @@ RUN --mount=type=bind,from=uv,source=/uv,target=/usr/local/bin/uv \
     && chmod -R a+rX /cuda-ort \
     && rm -rf /tmp/ort-site /tmp/uv-python /tmp/uv-cache
 
-FROM deps AS frigate-cuda
+FROM deps AS cuda-runtime
+COPY docker/cuda/detector/rootfs/etc/ld.so.conf.d /etc/ld.so.conf.d
+RUN --mount=type=bind,source=docker/main/assemble_runtime.sh,target=/assemble \
+    echo /usr/local/lib/onnxruntime > /etc/ld.so.conf.d/onnxruntime.conf \
+    && bash /assemble
 
+FROM runtime AS frigate-cuda
+COPY --from=cuda-runtime /runtime/ /
 COPY --from=cuda-libs /cuda-libs/ /
 COPY --from=cuda-ort /cuda-ort/ /
 COPY --from=rootfs / /
 ENV FRIGATE_IMAGE_VARIANT=cuda
+ENV LD_LIBRARY_PATH=/usr/local/lib/nvidia:/usr/local/lib/onnxruntime
 ENV ORT_DYLIB_PATH=/usr/local/lib/onnxruntime/libonnxruntime.so
-COPY docker/cuda/detector/rootfs/etc/ld.so.conf.d /etc/ld.so.conf.d
-RUN echo "/usr/local/lib/onnxruntime" > /etc/ld.so.conf.d/onnxruntime.conf \
-    && ldconfig
-
-WORKDIR /opt/frigate/
 
 FROM devcontainer AS devcontainer-cuda
 

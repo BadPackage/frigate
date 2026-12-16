@@ -30,6 +30,8 @@ memmap2 = "0.9"
 # enrichment Unix socket so frigate-stream never creates a CUDA context.
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-24"] }
 rand = "0.10"
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
+pem = "3"
 # Pinned exactly: publishing ffmpeg children are depacketized through
 # retina's hidden Depacketizer and testutil::DepacketizeBuf, which may change
 # in any release.

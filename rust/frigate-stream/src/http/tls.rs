@@ -10,6 +10,60 @@ use rustls::sign::CertifiedKey;
 use rustls_pki_types::pem::PemObject;
 use rustls_pki_types::{CertificateDer, PrivateKeyDer};
 
+/// Mounted certificates are managed externally. Only provision the local pair.
+pub fn ensure_certificate(dir: &Path) -> std::io::Result<()> {
+    use std::fs::{self, OpenOptions};
+    use std::io::{Error, Write};
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::OpenOptionsExt;
+    fs::create_dir_all(dir)?;
+    let handle = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY)
+        .open(dir)?;
+    let dir = PathBuf::from(format!("/proc/self/fd/{}", handle.as_raw_fd()));
+    let key = dir.join("privkey.pem");
+    let chain = dir.join("fullchain.pem");
+    if key.is_symlink() || chain.is_symlink() {
+        return Err(Error::other("refusing symlink in generated TLS paths"));
+    }
+    if key.is_file() && chain.is_file() {
+        return Ok(());
+    }
+    let mut params =
+        rcgen::CertificateParams::new(vec!["localhost".to_owned()]).map_err(Error::other)?;
+    params.not_before = SystemTime::now().into();
+    params.not_after = params.not_before + Duration::from_secs(365 * 86400);
+    params.distinguished_name = rcgen::DistinguishedName::new();
+    params
+        .distinguished_name
+        .push(rcgen::DnType::OrganizationName, "FRIGATE DEFAULT CERT");
+    params
+        .distinguished_name
+        .push(rcgen::DnType::CommonName, "*");
+    let signing_key = rcgen::KeyPair::generate().map_err(Error::other)?;
+    let cert = params.self_signed(&signing_key).map_err(Error::other)?;
+    for (path, mode, kind, der) in [
+        (key, 0o600, "PRIVATE KEY", signing_key.serialize_der()),
+        (chain, 0o644, "CERTIFICATE", cert.der().to_vec()),
+    ] {
+        let tmp = path.with_extension(format!("tmp-{:016x}", rand::random::<u64>()));
+        let mut file = OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .mode(mode)
+            .open(&tmp)?;
+        if let Err(e) = file
+            .write_all(pem::encode(&pem::Pem::new(kind, der)).as_bytes())
+            .and_then(|_| fs::rename(&tmp, path))
+        {
+            let _ = fs::remove_file(tmp);
+            return Err(e);
+        }
+    }
+    Ok(())
+}
+
 const CHECK_EVERY: Duration = Duration::from_secs(30);
 
 type Stamp = Option<(SystemTime, u64)>;
@@ -145,25 +199,32 @@ pub fn server_config(certificate: Arc<Certificate>) -> Result<rustls::ServerConf
 mod tests {
     use super::*;
 
-    fn make(dir: &Path, name: &str) -> bool {
-        std::process::Command::new("openssl")
-            .args([
-                "req",
-                "-new",
-                "-newkey",
-                "ec",
-                "-pkeyopt",
-                "ec_paramgen_curve:P-256",
-            ])
-            .args(["-days", "1", "-nodes", "-x509", "-subj"])
-            .arg(format!("/CN={name}"))
-            .arg("-keyout")
-            .arg(dir.join("privkey.pem"))
-            .arg("-out")
-            .arg(dir.join("fullchain.pem"))
-            .stderr(std::process::Stdio::null())
-            .status()
-            .is_ok_and(|s| s.success())
+    #[test]
+    fn failed_key_publish_removes_temporary_file() {
+        let dir = std::env::temp_dir().join(format!("frigate-key-fail-{}", rand::random::<u64>()));
+        std::fs::create_dir_all(dir.join("privkey.pem")).unwrap();
+        assert!(ensure_certificate(&dir).is_err());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn generated_pair_is_private_stable_and_rejects_symlinks() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let dir = std::env::temp_dir().join(format!("frigate-key-{}", rand::random::<u64>()));
+        ensure_certificate(&dir).unwrap();
+        let key = dir.join("privkey.pem");
+        let before = std::fs::read(&key).unwrap();
+        assert_eq!(
+            std::fs::metadata(&key).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        ensure_certificate(&dir).unwrap();
+        assert_eq!(before, std::fs::read(&key).unwrap());
+        std::fs::remove_file(&key).unwrap();
+        symlink("fullchain.pem", &key).unwrap();
+        assert!(ensure_certificate(&dir).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -171,9 +232,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("frigate-cert-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
-        if !make(&dir, "first") {
-            return;
-        }
+        ensure_certificate(&dir).unwrap();
 
         let certificate = Certificate::checked_every(&dir, Duration::ZERO).unwrap();
         let first = certificate.current().unwrap().cert[0].clone();
@@ -184,7 +243,7 @@ mod tests {
 
         let next = dir.join("next");
         std::fs::create_dir_all(&next).unwrap();
-        assert!(make(&next, "second"));
+        ensure_certificate(&next).unwrap();
         std::fs::copy(next.join("fullchain.pem"), dir.join("fullchain.pem")).unwrap();
         assert_eq!(certificate.current().unwrap().cert[0], first);
 

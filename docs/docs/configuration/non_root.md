@@ -5,7 +5,7 @@ title: Running as a non-root user
 
 # Running as a non-root user
 
-Frigate's services run as an unprivileged user inside the container. The main Frigate process and the HTTP server, which also runs the camera streams, run as `frigate`. Only the s6 init system stays root.
+Frigate's services run as an unprivileged user inside the container. The main Frigate process and the HTTP server, which also runs the camera streams, run as `frigate`. Only the Rust supervisor `frigate-init` stays root. It prepares the volumes, starts HTTP and then the control plane, and handles shutdown.
 
 The runtime user is uid/gid `1000:1000` by default. You can change it with `PUID`/`PGID`, or bypass Frigate's user handling entirely with Docker's own `user:`.
 
@@ -16,12 +16,12 @@ Most upgrades need nothing. Frigate aligns your volume ownership on the first bo
 | Mode                | How to enable                   | Ownership of `/config` and `/media/frigate`            | `read_only: true` |
 | ------------------- | ------------------------------- | ------------------------------------------------------ | ----------------- |
 | Default             | nothing, this is the default    | Aligned to `1000:1000` on first boot                   | Supported         |
-| `PUID`/`PGID`       | `PUID=1001`, `PGID=1001`        | Aligned to the values you set, on first boot           | Not supported     |
+| `PUID`/`PGID`       | `PUID=1001`, `PGID=1001`        | Aligned to the values you set, on first boot           | Supported         |
 | Docker-native user  | `user: "1001:1001"`             | You own it, Frigate never changes ownership            | Supported         |
 | Root (escape hatch) | `FRIGATE_RUN_AS_ROOT=true`      | Never touched                                          | Not supported     |
 | Granular root       | `FRIGATE_ROOT_SERVICES=frigate` | Aligned at boot; recordings and exports also at create | Not supported     |
 
-`PUID`/`PGID` remapping runs `usermod` at startup, which writes to `/etc/passwd`, so it can't work with a read-only root filesystem. That combination stops at startup with a message pointing here. `EXTRA_GROUPS` writes to `/etc/group` and stops the same way; use Docker's `group_add:` instead, which needs no writes inside the container. The default mode and Docker's `user:` mode both work with `read_only: true`; see [Hardened deployment](#hardened-deployment).
+The supervisor applies `PUID`, `PGID`, and `EXTRA_GROUPS` directly when it starts each service. They work with a read-only root filesystem because the supervisor leaves `/etc/passwd` and `/etc/group` unchanged. Use numeric IDs to inspect the running processes.
 
 `FRIGATE_RUN_AS_ROOT` is matched against the exact lowercase string `true`. `True`, `TRUE`, and `1` are all ignored. `FRIGATE_DEVICE_ACLS` works the same way: only the lowercase string `false` turns off the automatic device grants.
 
@@ -68,18 +68,7 @@ That reports how many entries would change and touches nothing. When it looks ri
 
 Pass `PUID` and `PGID` as the third and fourth arguments if you're not using the default `1000:1000`. The script wraps the same helper the container uses, so the result is identical either way. Override the image it pulls with `FRIGATE_IMAGE=...` if you're not on `stable`.
 
-Both the script and the boot sweep report progress, so you can tell a slow sweep from a stuck one:
-
-```
-[INFO] fix-ownership: scanning /media/frigate for ownership mismatches; this may take a while on large filesystems
-[INFO] fix-ownership: still scanning /media/frigate, 2481000 entries checked, 2390112 need changes
-[WARN] fix-ownership: adjusting ownership of 4823941 entries under /media/frigate
-[INFO] fix-ownership: /media/frigate 5% (241197/4823941 entries)
-[INFO] fix-ownership: /media/frigate 10% (482394/4823941 entries)
-[INFO] fix-ownership: finished /media/frigate in 12m 4s
-```
-
-The scan has no percentage because the total isn't known until it finishes, so it reports a running count every 30 seconds instead. Watch the boot sweep with `docker logs -f frigate`.
+The script reports the number of ownership mismatches per volume. A dry run counts these entries without changing ownership. The initial scan may take several minutes on large volumes.
 
 Once the volumes are aligned, start Frigate normally. A file at `/config/.permissions_version` records what was done, so later boots skip the sweep unless you change `PUID`/`PGID`.
 
@@ -109,7 +98,7 @@ findmnt -T /path/to/your/storage -o TARGET,FSTYPE,OPTIONS
 //nas/frigate /media/frigate cifs credentials=/root/.smb,uid=1000,gid=1000,file_mode=0664,dir_mode=0775 0 0
 ```
 
-**NFS** exports default to `root_squash` on most servers, which maps the container's root to `nobody`. The chown then fails, you get `[WARN] fix-ownership: some entries under /media/frigate could not be updated`, and since the sweep didn't finish it doesn't record the migration, so it retries on every boot.
+**NFS** exports default to `root_squash` on most servers, which maps the container's root to `nobody`. The ownership sweep then warns about `/media/frigate`, and since the sweep didn't finish it doesn't record the migration, so it retries on every boot.
 
 The best fix is to not chown over NFS at all. Do it on the server, where there's no squash and no network round trip per file:
 
@@ -179,31 +168,24 @@ environment:
   EXTRA_GROUPS: "105,44" # host render and video GIDs
 ```
 
-Use numeric GIDs from the host, not names. Group names don't have to match between the host and the container, and the kernel only checks the number. If the GID doesn't exist in the image, Frigate creates a placeholder group for it.
+Use numeric GIDs from the host, not names. Group names don't have to match between the host and the container, and the kernel only checks the number. The supervisor passes the numeric GID directly to the kernel.
 
 Two things that look like they should work but don't:
 
-- Docker's `group_add` has no effect in the default or `PUID` modes. Frigate rebuilds the supplementary group list from `/etc/group` when it drops privileges, which discards what Docker passed in. It is the right tool with Docker's `user:`, where no privilege drop happens and `EXTRA_GROUPS` does nothing.
+- Docker's `group_add` has no effect in the default or `PUID` modes. Frigate rebuilds the supplementary group list from the device groups and `EXTRA_GROUPS` when it drops privileges, which discards what Docker passed in. It is the right tool with Docker's `user:`, where no privilege drop happens and `EXTRA_GROUPS` does nothing.
 - `privileged: true` doesn't help. It grants capabilities to root, and the runtime user isn't root, so the file permissions on the node still apply.
 
 If the node's group is `root` or the mode denies the group, no `EXTRA_GROUPS` value will help. You need a udev rule first.
 
 #### Verify access
 
-Check the group landed, then check the runtime user can open the node. Test for write, not just read:
+Run this on the Docker host to check the numeric IDs and supplementary groups of each service.
 
 ```bash
-docker exec frigate id frigate
-docker exec frigate /command/s6-setuidgid frigate sh -c 'test -w /dev/dri/renderD128 && echo ok'
+docker top frigate -eo pid,uid,gid,supgid,comm
 ```
 
-A permission check is only a proxy for the driver working. These exercise the real libraries as the runtime user:
-
-```bash
-docker exec frigate /command/s6-setuidgid frigate vainfo
-```
-
-`vainfo` should reach `va_openDriver() returns 0` and list profiles. Complaints about `XDG_RUNTIME_DIR` or an X server above that are normal.
+The production image has no shell. For VA-API, use the system page or the authenticated `/api/vainfo` endpoint to check the profiles reported by the driver. To check HTTP readiness, run `docker exec frigate frigate-init healthcheck`.
 
 To tell a permissions problem from anything else, start the container once with `FRIGATE_RUN_AS_ROOT=true`. If the device works as root and not otherwise, it's node permissions and a udev rule is the fix. If it's missing either way, the problem is your device mapping or the host, and isn't related to running non-root.
 
@@ -232,7 +214,7 @@ What each device needs when you're setting it up by hand. The automatic grant co
 
 ## Hardened deployment
 
-A read-only root filesystem means the container can't modify itself, only the volumes you give it. It works in the default mode and under Docker's `user:`, but not with `PUID`/`PGID` or `EXTRA_GROUPS`, which both need to write to `/etc`.
+The production image uses a scratch filesystem. With `read_only: true`, mount writable storage for `/config`, `/media/frigate`, and `/tmp`. Docker supplies `/dev/shm` for service logs and shared memory.
 
 Start with the default mode. It runs every service unprivileged and still grants your hardware automatically, at the cost of a short root startup that finishes before any service runs.
 
@@ -256,14 +238,11 @@ services:
     tmpfs:
       - /tmp:size=256m
       - /tmp/cache:size=1000000000 # recording segments, sized as before
-      - /run:exec,nosuid,nodev,mode=0755,size=16m
     ports:
       - "8971:8971"
       - "8554:8554" # RTSP feeds
       - "8555:8555/udp" # WebRTC
 ```
-
-`/run` has to allow `exec`. With a read-only root filesystem s6 copies its service scripts into `/run` and runs them from there, and tmpfs mounts default to `noexec`. The equivalent for `docker run` is `--tmpfs /run:exec,nosuid,nodev,mode=0755`. Spelling out `nosuid` and `nodev` matters: passing any tmpfs options replaces Docker's defaults instead of adjusting them, so asking for `exec` alone would drop those two as well.
 
 Size `/tmp` deliberately. It carries the recording cache and the HTTP server's control socket. Keeping `/tmp/cache` as its own nested tmpfs, as above, leaves your existing [cache sizing](/frigate/installation#storage) untouched. If you'd rather use one tmpfs over all of `/tmp`, size it as your cache budget plus a few MB, or recordings begin failing once the cache fills.
 
@@ -276,18 +255,13 @@ Soak a hardened deployment for 24 hours against real cameras before relying on i
 To remove root from the container entirely, add Docker's `user:`:
 
 ```yaml
-    user: "1000:1000" # NOT compatible with PUID/PGID, see the run modes table
+    user: "1000:1000" # Docker sets both IDs directly
     tmpfs:
       - /tmp:size=256m
       - /tmp/cache:size=1000000000
-      - /run:exec,nosuid,nodev,mode=0755,uid=1000,gid=1000,size=16m # uid must match user:
 ```
 
-`/run` has to be owned by that uid as well. s6 writes its runtime state there before anything else starts, and with no root in the container a root-owned `/run` stops it during init with `cannot create /run/test of writability`. Keep `uid` and `gid` in the tmpfs options matching `user:`, and don't carry that pair back into the default mode, where a root-owned `/run` is what keeps the unprivileged services out of s6's runtime state.
-
-This only bites once root is genuinely gone. s6's init helper is setuid, so `user:` on its own still lets init regain root and correct `/run` itself. The `no-new-privileges:true` above is what blocks that, which is also what makes the `/run` ownership mandatory. Dropping it would hide the problem by handing init root again.
-
-Two things change, and the first one will break a working install if you skip it. The startup device grants can't run, because there is no root left to run them, so every device you pass stops working until you grant that uid access yourself with `group_add:` or a udev rule; see [Manual setup](#manual-setup). Expect this to surface as a driver error rather than a permission error, like `No VA display found` from VAAPI. `/config` and `/media/frigate` have to be owned by that uid already, since Frigate never adjusts ownership in this mode. Frigate warns and starts either way.
+Two things change, when you specify a user. The startup device grants can't run, because there is no root left to run them, so every device you pass stops working until you grant that uid access yourself with `group_add:` or a udev rule; see [Manual setup](#manual-setup). Expect this to surface as a driver error rather than a permission error, like `No VA display found` from VAAPI. `/config` and `/media/frigate` have to be owned by that uid already, since Frigate never adjusts ownership in this mode. Frigate warns and starts either way.
 
 This mode can also take `cap_drop: [ALL]`, which the default mode cannot: starting as root needs `CAP_CHOWN` for the ownership sweep, `CAP_SETUID` and `CAP_SETGID` to drop to the runtime user, and `CAP_FOWNER` for the device grants.
 

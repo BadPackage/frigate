@@ -1,4 +1,4 @@
-//! `frigate-stream serve <control socket>` is the long-running server s6
+//! `frigate-stream serve <control socket>` is the long-running server frigate-init
 //! starts: it reads the HTTP settings as one line of JSON on stdin, serves
 //! HTTP, and runs a camera session for each connection to the control
 //! socket.
@@ -62,6 +62,12 @@ fn serve(control: &Path) -> Result<(), String> {
         .map_err(|e| format!("can't read the HTTP settings: {e}"))?;
     let settings: http::Settings =
         serde_json::from_str(&line).map_err(|e| format!("invalid HTTP settings: {e}"))?;
+    // Run after the supervisor has dropped privileges, before starting Tokio.
+    if let Some(dir) = settings.tls.as_deref()
+        && dir == Path::new("/config/tls")
+    {
+        http::tls::ensure_certificate(dir).map_err(|e| format!("TLS setup failed: {e}"))?;
+    }
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .thread_name("http")
@@ -134,7 +140,7 @@ fn start_session(stream: tokio::net::UnixStream) -> Result<Session, String> {
 }
 
 /// Only the user running Frigate may control the server: the socket is
-/// private to the owner of its folder, which s6 prepares.
+/// private to the owner of its folder, which frigate-init prepares.
 fn secure_control_socket(path: &Path) -> Result<(), String> {
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
         .map_err(|e| format!("{}: {e}", path.display()))?;

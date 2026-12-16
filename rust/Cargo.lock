@@ -1236,12 +1236,14 @@ dependencies = [
  "frigate-detector",
  "frigate-stream",
  "futures",
+ "glob",
  "hkdf",
  "hmac",
  "http",
  "image",
  "jiff 1.1.1",
  "libc",
+ "libloading 0.9.1",
  "memmap2",
  "p256",
  "percent-encoding",
@@ -1251,6 +1253,7 @@ dependencies = [
  "rustls",
  "rustls-pki-types",
  "serde",
+ "serde-saphyr",
  "serde_json",
  "sha1 0.11.0",
  "sha2 0.11.3",
@@ -1304,7 +1307,9 @@ dependencies = [
  "libc",
  "memmap2",
  "ort",
+ "pem",
  "rand 0.10.5",
+ "rcgen",
  "retina",
  "rustls",
  "rustls-pki-types",
@@ -2487,6 +2492,16 @@ name = "partition"
 version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "947f833aaa585cf12b8ec7c0476c98784c49f33b861376ffc84ed92adebf2aba"
+
+[[package]]
+name = "pem"
+version = "3.0.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1d30c53c26bc5b31a98cd02d20f25a7c8567146caf63ed593a9d87b2775291be"
+dependencies = [
+ "base64 0.22.1",
+ "serde_core",
+]
 
 [[package]]
 name = "pem-rfc7468"

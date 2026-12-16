@@ -6,7 +6,6 @@ use std::collections::{HashMap, VecDeque};
 use std::ffi::CString;
 use std::fs;
 use std::path::Path;
-use std::process::Command;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
@@ -918,35 +917,15 @@ fn collect_gpu_stats(cfg: &CoreConfig, inner: &mut StatsInner) -> Map<String, Va
     let now = Instant::now();
 
     if Path::new("/dev/nvidia0").exists() && inner.nvidia_cooldown_until.is_none_or(|t| now >= t) {
-        match Command::new("nvidia-smi")
-            .args([
-                "--query-gpu=name,utilization.gpu,utilization.memory,utilization.encoder,utilization.decoder,temperature.gpu",
-                "--format=csv,noheader,nounits",
-            ])
-            .output()
-        {
-            Ok(res) if res.status.success() => {
-                let text = String::from_utf8_lossy(&res.stdout);
-                for (idx, line) in text.lines().enumerate() {
-                    let cols: Vec<&str> = line.split(',').map(str::trim).collect();
-                    if cols.len() >= 6 {
-                        let name = if idx == 0 {
-                            cols[0].to_string()
-                        } else {
-                            format!("{} ({idx})", cols[0])
-                        };
-                        out.insert(
-                            name,
-                            json!({
-                                "vendor": "nvidia",
-                                "gpu": format!("{}%", cols[1]),
-                                "mem": format!("{}%", cols[2]),
-                                "enc": format!("{}%", cols[3]),
-                                "dec": format!("{}%", cols[4]),
-                                "temp": cols[5],
-                            }),
-                        );
-                    }
+        match crate::hardware::nvidia() {
+            Ok(devices) => {
+                for (idx, device) in devices.into_iter().enumerate() {
+                    let name = if idx == 0 {
+                        device.name
+                    } else {
+                        format!("{} ({idx})", device.name)
+                    };
+                    out.insert(name, device.stats);
                 }
             }
             _ => {
@@ -961,26 +940,9 @@ fn collect_gpu_stats(cfg: &CoreConfig, inner: &mut StatsInner) -> Map<String, Va
         && Path::new("/dev/dri/renderD128").exists()
         && inner.amd_cooldown_until.is_none_or(|t| now >= t)
     {
-        match Command::new("radeontop")
-            .args(["-d", "-", "-l", "1"])
-            .output()
-        {
-            Ok(res) if res.status.success() => {
-                let text = String::from_utf8_lossy(&res.stdout);
-                if let Some(line) = text.lines().last() {
-                    let gpu_pct = extract_radeontop_field(line, "gpu ");
-                    let vram_pct = extract_radeontop_field(line, "vram ");
-                    if let (Some(g), Some(m)) = (gpu_pct, vram_pct) {
-                        out.insert(
-                            "amd-vaapi".to_string(),
-                            json!({
-                                "vendor": "amd",
-                                "gpu": format!("{g}%"),
-                                "mem": format!("{m}%"),
-                            }),
-                        );
-                    }
-                }
+        match crate::hardware::amd() {
+            Some(stats) => {
+                out.insert("amd-vaapi".into(), stats);
             }
             _ => {
                 inner.amd_cooldown_until =
@@ -990,13 +952,6 @@ fn collect_gpu_stats(cfg: &CoreConfig, inner: &mut StatsInner) -> Map<String, Va
     }
 
     out
-}
-
-fn extract_radeontop_field(line: &str, key: &str) -> Option<String> {
-    let idx = line.find(key)?;
-    let rest = &line[idx + key.len()..];
-    let pct = rest.split('%').next()?.trim();
-    Some(pct.to_string())
 }
 
 /// Filter a stats snapshot by dot-notation keys, matching `StatsEmitter.get_stats_history`.
