@@ -1,18 +1,12 @@
 #!/command/with-contenv bash
 # shellcheck shell=bash
 
-# Frigate timestamps each log record. Avoid duplicate timestamps here.
-# The viewer inherits the preceding timestamp for traceback continuations.
-if [[ "${S6_LOGGING_SCRIPT:-T 1 n0 s10000000 T}" == "T 1 n0 s10000000 T" ]]; then
-    export S6_LOGGING_SCRIPT="1 n0 s10000000"
-fi
-
 # logutil-service rereads S6_LOGGING_SCRIPT from the container environment,
-# so drop to nobody here to keep the directives above.
+# so run s6-log directly as nobody.
 run_as=()
 if [[ "$(id -u)" -eq 0 ]]; then
     run_as=(s6-envuidgid -D 65534:65534 nobody s6-applyuidgid -U)
 fi
 
 # shellcheck disable=SC2086
-exec "${run_as[@]}" s6-log -b -- ${S6_LOGGING_SCRIPT} /dev/shm/logs/frigate
+exec "${run_as[@]}" s6-log -b -- ${S6_LOGGING_SCRIPT:-1 n0 s10000000} /dev/shm/logs/frigate

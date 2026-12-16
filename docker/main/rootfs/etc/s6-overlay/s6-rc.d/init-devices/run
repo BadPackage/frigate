@@ -16,7 +16,7 @@ if [[ "${FRIGATE_RUN_AS_ROOT:-false}" == "true" ]]; then
 fi
 
 if [[ "${FRIGATE_DEVICE_ACLS:-true}" == "false" ]]; then
-    echo "[INFO] FRIGATE_DEVICE_ACLS=false: skipping device access grants"
+    log-line INFO frigate.s6.init-devices "FRIGATE_DEVICE_ACLS=false: skipping device access grants"
     exit 0
 fi
 
@@ -36,7 +36,7 @@ for extra in "${extra_globs[@]}"; do
         continue
     fi
     if [[ "$extra" != /dev/* || "$extra" == *..* ]]; then
-        echo "[ERROR] DEVICE_ACL_PATHS entries must be under /dev, got '${extra}'" >&2
+        log-line ERROR frigate.s6.init-devices "DEVICE_ACL_PATHS entries must be under /dev, got '${extra}'" >&2
         exit 1
     fi
     device_globs+=("$extra")
@@ -76,7 +76,7 @@ grant() {
         return 0
     else
         failed=$((failed + 1))
-        echo "[WARN] could not grant device access on ${node}; see EXTRA_GROUPS in the non-root docs for the fallback"
+        log-line WARN frigate.s6.init-devices "could not grant device access on ${node}; see EXTRA_GROUPS in the non-root docs for the fallback"
     fi
 }
 
@@ -88,7 +88,7 @@ for glob in "${device_globs[@]}"; do
 done
 
 if [[ "$failed" -gt 0 ]]; then
-    echo "[INFO] device access: granted ${granted} node(s), ${failed} failed"
+    log-line INFO frigate.s6.init-devices "device access: granted ${granted} node(s), ${failed} failed"
 elif [[ "$granted" -gt 0 ]]; then
-    echo "[INFO] device access: granted ${granted} node(s) to the runtime users"
+    log-line INFO frigate.s6.init-devices "device access: granted ${granted} node(s) to the runtime users"
 fi

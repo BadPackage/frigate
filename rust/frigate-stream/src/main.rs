@@ -55,6 +55,7 @@ fn main() -> ExitCode {
 }
 
 fn serve(control: &Path) -> Result<(), String> {
+    log::use_frigate_layout();
     let mut line = String::new();
     std::io::stdin()
         .read_line(&mut line)

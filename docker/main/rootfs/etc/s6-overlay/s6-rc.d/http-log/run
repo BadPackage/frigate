@@ -9,4 +9,4 @@ fi
 # Non-root (--user) fallback: logutil-service cannot change UID, so run
 # s6-log directly with the same directives S6_LOGGING_SCRIPT configures.
 # shellcheck disable=SC2086
-exec s6-log ${S6_LOGGING_SCRIPT:-T 1 n0 s10000000 T} /dev/shm/logs/http
+exec s6-log ${S6_LOGGING_SCRIPT:-1 n0 s10000000} /dev/shm/logs/http

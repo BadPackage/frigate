@@ -212,8 +212,8 @@ EXPOSE 5000
 EXPOSE 8554
 EXPOSE 8555/tcp 8555/udp
 
-# Configure logging to prepend timestamps, log to stdout, keep 0 archives and rotate on 10MB
-ENV S6_LOGGING_SCRIPT="T 1 n0 s10000000 T"
+# Log to stdout, keep 0 archives and rotate on 10MB. Every service timestamps its own lines
+ENV S6_LOGGING_SCRIPT="1 n0 s10000000"
 # Do not fail on long-running download scripts
 ENV S6_CMD_WAIT_FOR_SERVICES_MAXTIME=0
 # Allow running with a read-only root filesystem: s6 copies its scan dir into

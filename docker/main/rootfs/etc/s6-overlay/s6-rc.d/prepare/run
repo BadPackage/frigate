@@ -30,7 +30,7 @@ function migrate_addon_config_dir() {
     fi
     unset old_config_file_yaml new_config_file_yaml
 
-    echo "[INFO] Starting migration from Home Assistant config dir to Add-on config dir..." >&2
+    log-line INFO frigate.s6.prepare "Starting migration from Home Assistant config dir to Add-on config dir..." >&2
 
     local db_path
     db_path=$(yq -r '.database.path' "${old_config_file}")
@@ -43,7 +43,7 @@ function migrate_addon_config_dir() {
         if [[ -f "${old_db_path}" ]]; then
             local new_db_dir
             new_db_dir="$(dirname "${db_path}")"
-            echo "[INFO] Migrating database from '${old_db_path}' to '${new_db_dir}' dir..." >&2
+            log-line INFO frigate.s6.prepare "Migrating database from '${old_db_path}' to '${new_db_dir}' dir..." >&2
             mkdir -vp "${new_db_dir}"
             mv -vf "${old_db_path}" "${new_db_dir}"
             local db_file
@@ -66,7 +66,7 @@ function migrate_addon_config_dir() {
             if [[ -f "${old_config_entry_path}" ]]; then
                 local new_config_entry_entry
                 new_config_entry_entry="$(dirname "${config_entry_path}")"
-                echo "[INFO] Migrating ${config_entry} from '${old_config_entry_path}' to '${config_entry_path}'..." >&2
+                log-line INFO frigate.s6.prepare "Migrating ${config_entry} from '${old_config_entry_path}' to '${config_entry_path}'..." >&2
                 mkdir -vp "${new_config_entry_entry}"
                 mv -vf "${old_config_entry_path}" "${config_entry_path}"
             fi
@@ -75,11 +75,11 @@ function migrate_addon_config_dir() {
 
     local old_model_cache_path="${home_assistant_config_dir}/model_cache"
     if [[ -d "${old_model_cache_path}" ]]; then
-        echo "[INFO] Migrating '${old_model_cache_path}' to '${config_dir}'..." >&2
+        log-line INFO frigate.s6.prepare "Migrating '${old_model_cache_path}' to '${config_dir}'..." >&2
         mv -f "${old_model_cache_path}" "${config_dir}"
     fi
 
-    echo "[INFO] Migrating other files from '${home_assistant_config_dir}' to '${config_dir}'..." >&2
+    log-line INFO frigate.s6.prepare "Migrating other files from '${home_assistant_config_dir}' to '${config_dir}'..." >&2
     local file
     for file in .exports .jwt_secret .timeline .vacuum; do
         file="${home_assistant_config_dir}/${file}"
@@ -88,10 +88,10 @@ function migrate_addon_config_dir() {
         fi
     done
 
-    echo "[INFO] Migrating config file from '${old_config_file}' to '${new_config_file}'..." >&2
+    log-line INFO frigate.s6.prepare "Migrating config file from '${old_config_file}' to '${new_config_file}'..." >&2
     mv -vf "${old_config_file}" "${new_config_file}"
 
-    echo "[INFO] Migration from Home Assistant config dir to Add-on config dir completed." >&2
+    log-line INFO frigate.s6.prepare "Migration from Home Assistant config dir to Add-on config dir completed." >&2
 }
 
 function migrate_db_from_media_to_config() {
@@ -114,7 +114,7 @@ function migrate_db_from_media_to_config() {
         local old_db_path="/media/frigate/frigate.db"
         local new_db_dir="/config"
         if [[ -f "${old_db_path}" ]]; then
-            echo "[INFO] Migrating database from '${old_db_path}' to '${new_db_dir}' dir..." >&2
+            log-line INFO frigate.s6.prepare "Migrating database from '${old_db_path}' to '${new_db_dir}' dir..." >&2
             if mountpoint --quiet "${new_db_dir}"; then
                 # /config is a mount point, move the db
                 mv -vf "${old_db_path}" "${new_db_dir}"
@@ -126,7 +126,7 @@ function migrate_db_from_media_to_config() {
                 done
                 unset db_file
             else
-                echo "[ERROR] Trying to migrate the database path from '${old_db_path}' to '${new_db_dir}' dir, but '${new_db_dir}' is not a mountpoint, please mount the '${new_db_dir}' dir" >&2
+                log-line ERROR frigate.s6.prepare "Trying to migrate the database path from '${old_db_path}' to '${new_db_dir}' dir, but '${new_db_dir}' is not a mountpoint, please mount the '${new_db_dir}' dir" >&2
                 return 1
             fi
         fi
@@ -187,9 +187,9 @@ if [[ "$(id -u)" -eq 0 && ! -d /media/frigate ]]; then
     # The image does not ship this directory, so on a read-only rootfs it can
     # only come from a mount. Report that rather than failing under errexit.
     if ! mkdir -p /media/frigate 2>/dev/null; then
-        echo "[ERROR] /media/frigate does not exist and could not be created, which is what happens with read_only: true and no recordings volume." >&2
-        echo "[ERROR] Mount a volume at /media/frigate." >&2
-        echo "[ERROR] See https://docs.frigate.video/configuration/non_root for the compatibility matrix." >&2
+        log-line ERROR frigate.s6.prepare "/media/frigate does not exist and could not be created, which is what happens with read_only: true and no recordings volume." >&2
+        log-line ERROR frigate.s6.prepare "Mount a volume at /media/frigate." >&2
+        log-line ERROR frigate.s6.prepare "See https://docs.frigate.video/configuration/non_root for the compatibility matrix." >&2
         exit 1
     fi
     if [[ "${FRIGATE_RUN_AS_ROOT:-false}" != "true" ]]; then

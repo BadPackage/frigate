@@ -20,7 +20,7 @@ use std::convert::Infallible;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use http::header::{self, HeaderName, HeaderValue};
@@ -749,9 +749,8 @@ fn access_line_start<B>(request: &Request<B>, ctx: &Ctx) -> String {
         _ => "HTTP/1.1",
     };
     format!(
-        "{} - - [{}] \"{} {} {version}\" {{status}} {{bytes}} \"{}\" \"{}\" \"{forwarded_for}\"",
+        "{} \"{} {} {version}\" {{status}} {{bytes}} \"{}\" \"{}\" \"{forwarded_for}\"",
         ctx.remote.ip(),
-        local_time(SystemTime::now()),
         request.method(),
         ctx.request_uri.replace('"', "\\x22"),
         header(header::REFERER),
@@ -774,37 +773,7 @@ fn access_log(line: &str, response: &Response<Body>, method: &Method, started: I
         .replace("{status}", response.status().as_str())
         .replace("{bytes}", &bytes.to_string());
     let elapsed = started.elapsed().as_secs_f64();
-    println!("{line} request_time=\"{elapsed:.3}\"");
-}
-
-/// The time as nginx's $time_local writes it: 11/Dec/2026:10:00:00 +0100
-fn local_time(time: SystemTime) -> String {
-    const MONTHS: [&str; 12] = [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-    ];
-    let secs = time
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .map(|d| d.as_secs() as libc::time_t)
-        .unwrap_or(0);
-    // SAFETY: localtime_r only writes the tm it is given
-    let tm = unsafe {
-        let mut tm: libc::tm = std::mem::zeroed();
-        libc::localtime_r(&secs, &mut tm);
-        tm
-    };
-    let offset = tm.tm_gmtoff / 60;
-    format!(
-        "{:02}/{}/{}:{:02}:{:02}:{:02} {}{:02}{:02}",
-        tm.tm_mday,
-        MONTHS[tm.tm_mon.clamp(0, 11) as usize],
-        tm.tm_year + 1900,
-        tm.tm_hour,
-        tm.tm_min,
-        tm.tm_sec,
-        if offset < 0 { '-' } else { '+' },
-        offset.abs() / 60,
-        offset.abs() % 60
-    )
+    crate::log::access(&format!("{line} request_time=\"{elapsed:.3}\""));
 }
 
 async fn bind(address: &str) -> Result<Vec<TcpListener>, String> {
@@ -993,14 +962,6 @@ pub async fn start(settings: Settings) -> Result<Bound, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn nginx_time_format() {
-        let t = SystemTime::UNIX_EPOCH + Duration::from_secs(1_796_983_200);
-        let text = local_time(t);
-        assert_eq!(text.len(), "11/Dec/2026:10:00:00 +0000".len(), "{text}");
-        assert!(text.contains("/Dec/2026:"), "{text}");
-    }
 
     #[test]
     fn only_plain_ingress_paths_are_kept() {
