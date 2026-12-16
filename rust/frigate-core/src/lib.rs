@@ -11,6 +11,7 @@ pub mod bookkeeping;
 pub mod config;
 pub mod db;
 pub mod dispatcher;
+pub mod enrichment_rpc;
 pub mod genai;
 pub mod guard;
 pub mod ipc;

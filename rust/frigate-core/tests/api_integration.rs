@@ -604,3 +604,109 @@ async fn regression_dot_model_delete_skip_save_and_push_token_reload() {
     let disk_raw = std::fs::read_to_string(&config_yml).unwrap();
     assert!(disk_raw.contains("fps: 5"));
 }
+
+#[tokio::test]
+async fn in_progress_event_images_come_from_the_detector() {
+    use std::io::{Read, Write};
+    use std::os::unix::net::UnixListener;
+
+    let mut cfg = CoreConfig::default();
+    cfg.cameras
+        .insert("front".to_string(), CameraCoreConfig::default());
+    let (base, state, tmp) = spawn_test_api(cfg).await;
+
+    let socket = tmp.path().join("enrichment.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    // SAFETY: no other test in this binary reads the enrichment socket variable
+    unsafe { std::env::set_var("FRIGATE_ENRICHMENT_SOCKET", &socket) };
+
+    let mut jpeg = Vec::new();
+    image::RgbImage::from_pixel(4, 4, image::Rgb([200, 10, 10]))
+        .write_to(
+            &mut std::io::Cursor::new(&mut jpeg),
+            image::ImageFormat::Jpeg,
+        )
+        .unwrap();
+    let served = jpeg.clone();
+    let requests = std::thread::spawn(move || {
+        let mut ops = Vec::new();
+        for stream in listener.incoming().take(2) {
+            let mut stream = stream.unwrap();
+            let mut len = [0u8; 4];
+            stream.read_exact(&mut len).unwrap();
+            let mut header = vec![0u8; u32::from_le_bytes(len) as usize];
+            stream.read_exact(&mut header).unwrap();
+            let request: Value = serde_json::from_slice(&header).unwrap();
+            ops.push(request["op"].as_str().unwrap().to_string());
+            let reply = serde_json::to_vec(&json!({
+                "ok": true,
+                "found": true,
+                "camera": "front",
+                "frame_time": 1700000105.5,
+                "bytes": served.len(),
+            }))
+            .unwrap();
+            stream
+                .write_all(&(reply.len() as u32).to_le_bytes())
+                .unwrap();
+            stream.write_all(&reply).unwrap();
+            stream.write_all(&served).unwrap();
+        }
+        ops
+    });
+
+    state
+        .bookkeeping
+        .db()
+        .unwrap()
+        .query(|conn| {
+            conn.execute(
+                "INSERT INTO event (id, label, camera, start_time, end_time, top_score, score, false_positive, zones, thumbnail, has_clip, has_snapshot, data)
+                 VALUES ('live-1', 'person', 'front', 1700000100.0, NULL, 0.9, 0.9, 0, '[]', NULL, 1, 1, '{}')",
+                [],
+            )
+        })
+        .unwrap();
+
+    let (thumb, snapshot) = tokio::task::spawn_blocking(move || {
+        let agent = http_agent();
+        let get = |path: &str| {
+            agent
+                .get(&format!("{base}{path}"))
+                .header("remote-user", "admin")
+                .header("remote-role", "admin")
+                .call()
+                .unwrap()
+        };
+        let thumb = get("/events/live-1/thumbnail.webp");
+        let mut snapshot = get("/events/live-1/snapshot.jpg");
+        (
+            (
+                thumb.status().as_u16(),
+                thumb.headers()["cache-control"]
+                    .to_str()
+                    .unwrap()
+                    .to_string(),
+            ),
+            (
+                snapshot.status().as_u16(),
+                snapshot.headers()["x-frame-time"]
+                    .to_str()
+                    .unwrap()
+                    .to_string(),
+                snapshot.body_mut().read_to_vec().unwrap(),
+            ),
+        )
+    })
+    .await
+    .unwrap();
+
+    assert_eq!(thumb, (200, "no-store".to_string()));
+    assert_eq!(snapshot.0, 200);
+    assert_eq!(snapshot.1, "1700000105.5");
+    assert_eq!(snapshot.2, jpeg);
+    assert_eq!(
+        requests.join().unwrap(),
+        vec!["state_event_thumbnail", "state_event_snapshot"]
+    );
+}

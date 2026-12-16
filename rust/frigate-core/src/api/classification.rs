@@ -782,46 +782,6 @@ async fn start_classification_train(
 const CLASSIFICATION_BACKBONE_PATH: &str = "/classification_backbone.onnx";
 const TRAINING_METADATA_FILE: &str = ".training_metadata.json";
 
-fn enrichment_socket_path() -> PathBuf {
-    std::env::var("FRIGATE_ENRICHMENT_SOCKET")
-        .ok()
-        .filter(|s| !s.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/tmp/cache/enrichment.sock"))
-}
-
-fn enrichment_rpc(header: &Value, timeout: std::time::Duration) -> Result<Value, String> {
-    use std::io::{Read, Write};
-    let path = enrichment_socket_path();
-    let mut sock = std::os::unix::net::UnixStream::connect(&path)
-        .map_err(|e| format!("connect {}: {e}", path.display()))?;
-    sock.set_read_timeout(Some(timeout))
-        .map_err(|e| e.to_string())?;
-    let body = serde_json::to_vec(header).map_err(|e| e.to_string())?;
-    sock.write_all(&(body.len() as u32).to_le_bytes())
-        .and_then(|()| sock.write_all(&body))
-        .map_err(|e| format!("send: {e}"))?;
-    let mut len = [0u8; 4];
-    sock.read_exact(&mut len)
-        .map_err(|e| format!("recv: {e}"))?;
-    let len = u32::from_le_bytes(len) as usize;
-    if len == 0 || len > 16 * 1024 * 1024 {
-        return Err(format!("invalid response header length {len}"));
-    }
-    let mut buf = vec![0u8; len];
-    sock.read_exact(&mut buf)
-        .map_err(|e| format!("recv: {e}"))?;
-    let reply: Value = serde_json::from_slice(&buf).map_err(|e| e.to_string())?;
-    if reply.get("ok").and_then(Value::as_bool) != Some(true) {
-        return Err(reply
-            .get("error")
-            .and_then(Value::as_str)
-            .unwrap_or("enrichment server returned an error")
-            .to_string());
-    }
-    Ok(reply)
-}
-
 fn count_dataset_images(dataset_dir: &Path) -> usize {
     let Ok(categories) = std::fs::read_dir(dataset_dir) else {
         return 0;
@@ -845,7 +805,7 @@ fn train_classification_model(
     model_dir: &Path,
     clips_model_dir: &Path,
 ) -> Result<(), String> {
-    let reply = enrichment_rpc(
+    let (reply, _) = crate::enrichment_rpc::call(
         &json!({
             "op": "classify_train",
             "dataset_dir": dataset_dir,
