@@ -14,6 +14,7 @@ use super::app::resolve_timezone;
 use super::auth::{
     get_allowed_cameras_for_filter, require_authenticated, require_camera_access, require_role,
 };
+use super::coverage::Coverage;
 use super::state::{ApiState, json_error, now_ts};
 
 pub fn router() -> Router<ApiState> {
@@ -303,72 +304,25 @@ async fn camera_recordings_coverage(
         Ok(d) => d,
         Err(r) => return r,
     };
-
-    let rows = db
-        .query(|conn| {
-            let mut stmt = conn.prepare(
-                "SELECT start_time, end_time, COALESCE(stream_type, 'main')
-                 FROM recordings
-                 WHERE camera = ?1
-                   AND start_time < ?3
-                   AND end_time > ?2
-                 ORDER BY start_time ASC",
-            )?;
-            let mapped = stmt.query_map(params![camera_name, q.after, q.before], |r| {
-                Ok((
-                    r.get::<_, f64>(0)?,
-                    r.get::<_, f64>(1)?,
-                    r.get::<_, String>(2)?,
-                ))
-            })?;
-            Ok(mapped.filter_map(|r| r.ok()).collect::<Vec<_>>())
-        })
-        .unwrap_or_default();
-
-    let mut main_spans: Vec<(f64, f64)> = Vec::new();
-    let mut sub_spans: Vec<(f64, f64)> = Vec::new();
-    for (st, en, stream_type) in rows {
-        let clamped_s = st.max(q.after);
-        let clamped_e = en.min(q.before);
-        if clamped_e <= clamped_s {
-            continue;
+    let cov = match db.query(|conn| Coverage::load(conn, &camera_name, q.after, q.before)) {
+        Ok(c) => c,
+        Err(e) => {
+            return json_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string());
         }
-        let target = if stream_type == "sub" {
-            &mut sub_spans
-        } else {
-            &mut main_spans
-        };
-        if let Some(last) = target.last_mut()
-            && clamped_s <= last.1 + 1.0
-        {
-            last.1 = last.1.max(clamped_e);
-        } else {
-            target.push((clamped_s, clamped_e));
-        }
-    }
-
-    let mut spans = Vec::new();
-    for (s, e) in &main_spans {
-        spans.push(json!({ "start": s, "end": e, "stream": "main" }));
-    }
-    if main_spans.is_empty() {
-        for (s, e) in &sub_spans {
-            spans.push(json!({ "start": s, "end": e, "stream": "sub" }));
-        }
-    }
+    };
 
     let mut resp = Map::new();
-    resp.insert("spans".to_string(), Value::Array(spans));
-    resp.insert("codecs_compatible".to_string(), json!(true));
+    resp.insert("spans".to_string(), Value::Array(cov.spans_json()));
+    resp.insert(
+        "codecs_compatible".to_string(),
+        json!(cov.known_video_codecs().len() <= 1),
+    );
     resp.insert(
         "streams".to_string(),
-        json!({
-            "main": { "available": !main_spans.is_empty() },
-            "sub": { "available": !sub_spans.is_empty() },
-        }),
+        Value::Object(cov.stream_media_summary()),
     );
     if q.timelines {
-        resp.insert("timelines".to_string(), json!([]));
+        resp.insert("timelines".to_string(), cov.realized_timelines());
     }
     Json(Value::Object(resp)).into_response()
 }

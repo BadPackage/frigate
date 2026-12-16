@@ -16,6 +16,7 @@ use serde_json::{Map, Value, json};
 use super::auth::{
     get_allowed_cameras_for_filter, random_hex, require_authenticated, require_role,
 };
+use super::logs;
 use super::state::{ApiState, MediaSyncJob, json_error, json_ok, now_ts};
 
 pub fn router() -> Router<ApiState> {
@@ -843,9 +844,9 @@ struct LogsQuery {
     #[serde(default)]
     stream: Option<bool>,
     #[serde(default)]
-    start: Option<usize>,
+    start: Option<i64>,
     #[serde(default)]
-    end: Option<usize>,
+    end: Option<i64>,
 }
 
 async fn get_logs(
@@ -859,65 +860,51 @@ async fn get_logs(
         return resp;
     }
 
-    let (log_path, filter_stream) = match service.as_str() {
-        "frigate" => (cfg.log_dir.join("frigate").join("current"), false),
-        "stream" | "go2rtc" => (cfg.log_dir.join("frigate").join("current"), true),
-        "http" => (cfg.log_dir.join("http").join("current"), false),
+    let frigate_dir = cfg.log_dir.join("frigate").join("current");
+    let (log_path, filter_stream, frigate_service) = match service.as_str() {
+        "frigate" => (frigate_dir, false, true),
+        "stream" | "go2rtc" => (frigate_dir, true, true),
+        "http" => (cfg.log_dir.join("http").join("current"), false, false),
         _ => return json_error(StatusCode::NOT_FOUND, "Not a valid service"),
     };
 
-    if !log_path.exists() {
-        return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Could not find log file");
-    }
-
-    if q.download
-        .as_deref()
-        .is_some_and(|s| !s.is_empty() && s != "0" && s != "false")
-    {
-        let Ok(content) = std::fs::read_to_string(&log_path) else {
-            return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Could not find log file");
+    if q.download.as_deref().is_some_and(|s| !s.is_empty()) {
+        return match tokio::fs::read_to_string(&log_path).await {
+            Ok(content) => Json(logs::service_lines(&content, filter_stream)).into_response(),
+            Err(_) => json_error(StatusCode::INTERNAL_SERVER_ERROR, "Could not find log file"),
         };
-        let filtered = if filter_stream {
-            content
-                .lines()
-                .filter(|l| l.contains(" frigate.stream: "))
-                .collect::<Vec<_>>()
-                .join("\n")
-        } else {
-            content
-        };
-        return Json(filtered).into_response();
     }
 
     if q.stream.unwrap_or(false) {
-        let initial_len = std::fs::metadata(&log_path).map(|m| m.len()).unwrap_or(0);
+        let initial_len = tokio::fs::metadata(&log_path)
+            .await
+            .map(|m| m.len())
+            .unwrap_or(0);
         let tail_stream = stream::unfold(
-            (log_path, initial_len, filter_stream),
-            |(path, mut pos, filt)| async move {
+            (log_path, initial_len, String::new()),
+            move |(path, mut pos, mut partial)| async move {
                 tokio::time::sleep(std::time::Duration::from_millis(100)).await;
                 let mut chunk = String::new();
-                if let Ok(bytes) = std::fs::read(&path) {
+                if let Ok(bytes) = tokio::fs::read(&path).await {
                     let len = bytes.len() as u64;
                     if len < pos {
                         pos = 0;
+                        partial.clear();
                     }
                     if len > pos {
-                        let slice = &bytes[pos as usize..];
+                        partial.push_str(&String::from_utf8_lossy(&bytes[pos as usize..]));
                         pos = len;
-                        let text = String::from_utf8_lossy(slice);
-                        if filt {
-                            for line in text.lines() {
-                                if line.contains(" frigate.stream: ") {
-                                    chunk.push_str(line);
-                                    chunk.push('\n');
-                                }
+                        if let Some(cut) = partial.rfind('\n') {
+                            let complete: String = partial.drain(..=cut).collect();
+                            let text = logs::service_lines(&complete, filter_stream);
+                            for line in logs::process_logs(&text, frigate_service, None, None).1 {
+                                chunk.push_str(&line);
+                                chunk.push('\n');
                             }
-                        } else {
-                            chunk.push_str(&text);
                         }
                     }
                 }
-                Some((Ok::<_, std::io::Error>(chunk), (path, pos, filt)))
+                Some((Ok::<_, std::io::Error>(chunk), (path, pos, partial)))
             },
         );
         let mut resp = Response::new(Body::from_stream(tail_stream));
@@ -928,23 +915,11 @@ async fn get_logs(
         return resp;
     }
 
-    let Ok(content) = std::fs::read_to_string(&log_path) else {
+    let Ok(content) = tokio::fs::read_to_string(&log_path).await else {
         return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Could not find log file");
     };
-    let all_lines: Vec<String> = content
-        .lines()
-        .filter(|l| !filter_stream || l.contains(" frigate.stream: "))
-        .map(String::from)
-        .collect();
-    let total = all_lines.len();
-    let start = q.start.unwrap_or(0).min(total);
-    let end = q.end.unwrap_or(total).min(total);
-    let lines = if start <= end {
-        all_lines[start..end].to_vec()
-    } else {
-        Vec::new()
-    };
-
+    let text = logs::service_lines(&content, filter_stream);
+    let (total, lines) = logs::process_logs(&text, frigate_service, q.start, q.end);
     Json(json!({
         "totalLines": total,
         "lines": lines,
