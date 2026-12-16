@@ -442,8 +442,50 @@ async fn vod_event(
 #[derive(Deserialize, Default)]
 struct SnapshotQuery {
     download: Option<bool>,
+    timestamp: Option<u8>,
+    bbox: Option<u8>,
+    crop: Option<u8>,
     height: Option<u32>,
     quality: Option<u8>,
+}
+
+async fn event_snapshot_inner(
+    state: &ApiState,
+    headers: &HeaderMap,
+    event_id: &str,
+    q: SnapshotQuery,
+) -> Response {
+    let (state, headers, event_id) = (state.clone(), headers.clone(), event_id.to_string());
+    tokio::task::spawn_blocking(move || event_snapshot_blocking(&state, &headers, &event_id, q))
+        .await
+        .unwrap_or_else(|_| json_error(StatusCode::INTERNAL_SERVER_ERROR, "Snapshot failed"))
+}
+
+fn live_event_image(request: &Value) -> Option<(Vec<u8>, Value)> {
+    let (reply, payload) =
+        crate::enrichment_rpc::call(request, std::time::Duration::from_secs(5)).ok()?;
+    (reply.get("found").and_then(Value::as_bool) == Some(true) && !payload.is_empty())
+        .then_some((payload, reply))
+}
+
+fn snapshot_response(
+    jpeg: Vec<u8>,
+    frame_time: f64,
+    cache_ctrl: &str,
+    event_id: &str,
+    download: bool,
+) -> Response {
+    let mut resp = image_response(jpeg, "image/jpeg", cache_ctrl);
+    if let Ok(hv) = HeaderValue::from_str(&format!("{frame_time}")) {
+        resp.headers_mut().insert("x-frame-time", hv);
+    }
+    if download
+        && let Ok(hv) =
+            HeaderValue::from_str(&format!("attachment; filename=snapshot-{event_id}.jpg"))
+    {
+        resp.headers_mut().insert(CONTENT_DISPOSITION, hv);
+    }
+    resp
 }
 
 async fn event_snapshot(
@@ -452,10 +494,10 @@ async fn event_snapshot(
     AxumPath(event_id): AxumPath<String>,
     Query(q): Query<SnapshotQuery>,
 ) -> Response {
-    event_snapshot_inner(&state, &headers, &event_id, q)
+    event_snapshot_inner(&state, &headers, &event_id, q).await
 }
 
-fn event_snapshot_inner(
+fn event_snapshot_blocking(
     state: &ApiState,
     headers: &HeaderMap,
     event_id: &str,
@@ -499,6 +541,30 @@ fn event_snapshot_inner(
     ];
     let raw = candidates.iter().find_map(|p| std::fs::read(p).ok());
     let Some(bytes) = raw else {
+        if end_time.is_none()
+            && let Some((jpeg, reply)) = live_event_image(&json!({
+                "op": "state_event_snapshot",
+                "event_id": event_id,
+                "ext": "jpg",
+                "timestamp": q.timestamp.unwrap_or(0) != 0,
+                "bounding_box": q.bbox.unwrap_or(0) != 0,
+                "crop": q.crop.unwrap_or(0) != 0,
+                "height": q.height,
+                "quality": q.quality.unwrap_or(70),
+            }))
+        {
+            let frame_time = reply
+                .get("frame_time")
+                .and_then(Value::as_f64)
+                .unwrap_or(start_time);
+            return snapshot_response(
+                jpeg,
+                frame_time,
+                "no-store",
+                event_id,
+                q.download.unwrap_or(false),
+            );
+        }
         return json_error(StatusCode::NOT_FOUND, "Snapshot not found");
     };
 
@@ -533,17 +599,13 @@ fn event_snapshot_inner(
     } else {
         "no-store"
     };
-    let mut resp = image_response(jpeg_bytes, "image/jpeg", cache_ctrl);
-    if let Ok(hv) = HeaderValue::from_str(&format!("{start_time}")) {
-        resp.headers_mut().insert("x-frame-time", hv);
-    }
-    if q.download.unwrap_or(false)
-        && let Ok(hv) =
-            HeaderValue::from_str(&format!("attachment; filename=snapshot-{event_id}.jpg"))
-    {
-        resp.headers_mut().insert(CONTENT_DISPOSITION, hv);
-    }
-    resp
+    snapshot_response(
+        jpeg_bytes,
+        start_time,
+        cache_ctrl,
+        event_id,
+        q.download.unwrap_or(false),
+    )
 }
 
 #[derive(Deserialize, Default)]
@@ -648,6 +710,7 @@ async fn event_thumbnail_jpg(
         q.max_cache_age,
         &q.format,
     )
+    .await
 }
 
 async fn event_thumbnail_jpeg(
@@ -664,6 +727,7 @@ async fn event_thumbnail_jpeg(
         q.max_cache_age,
         &q.format,
     )
+    .await
 }
 
 async fn event_thumbnail_png(
@@ -680,6 +744,7 @@ async fn event_thumbnail_png(
         q.max_cache_age,
         &q.format,
     )
+    .await
 }
 
 async fn event_thumbnail_webp(
@@ -696,9 +761,38 @@ async fn event_thumbnail_webp(
         q.max_cache_age,
         &q.format,
     )
+    .await
 }
 
-fn event_thumbnail_inner(
+async fn event_thumbnail_inner(
+    state: &ApiState,
+    headers: &HeaderMap,
+    event_id: &str,
+    extension: &str,
+    max_cache_age: u64,
+    format: &str,
+) -> Response {
+    let (state, headers) = (state.clone(), headers.clone());
+    let (event_id, extension, format) = (
+        event_id.to_string(),
+        extension.to_string(),
+        format.to_string(),
+    );
+    tokio::task::spawn_blocking(move || {
+        event_thumbnail_blocking(
+            &state,
+            &headers,
+            &event_id,
+            &extension,
+            max_cache_age,
+            &format,
+        )
+    })
+    .await
+    .unwrap_or_else(|_| json_error(StatusCode::INTERNAL_SERVER_ERROR, "Thumbnail failed"))
+}
+
+fn event_thumbnail_blocking(
     state: &ApiState,
     headers: &HeaderMap,
     event_id: &str,
@@ -743,6 +837,15 @@ fn event_thumbnail_inner(
             .as_deref()
             .filter(|s| !s.is_empty())
             .and_then(|s| B64_STD.decode(s).ok())
+    });
+    let raw_bytes = raw_bytes.or_else(|| {
+        end_time.is_none().then_some(())?;
+        live_event_image(&json!({
+            "op": "state_event_thumbnail",
+            "event_id": event_id,
+            "ext": "webp",
+        }))
+        .map(|(bytes, _)| bytes)
     });
 
     let Some(raw) = raw_bytes else {
@@ -1824,7 +1927,7 @@ async fn latest_label_thumbnail(
         return resp;
     }
     match find_latest_event_for_label(&state, &camera_name, &label, false, false) {
-        Some(eid) => event_thumbnail_inner(&state, &headers, &eid, "jpg", 60, "ios"),
+        Some(eid) => event_thumbnail_inner(&state, &headers, &eid, "jpg", 60, "ios").await,
         None => image_response(black_jpeg(175, 175), "image/jpeg", "no-store"),
     }
 }
@@ -1839,7 +1942,7 @@ async fn latest_label_snapshot(
         return resp;
     }
     match find_latest_event_for_label(&state, &camera_name, &label, false, true) {
-        Some(eid) => event_snapshot_inner(&state, &headers, &eid, SnapshotQuery::default()),
+        Some(eid) => event_snapshot_inner(&state, &headers, &eid, SnapshotQuery::default()).await,
         None => image_response(black_jpeg(1280, 720), "image/jpeg", "no-store"),
     }
 }
