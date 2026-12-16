@@ -4,10 +4,100 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
-use serde_json::Value;
+use base64::Engine as _;
+use rusqlite::{Connection, OpenFlags, OptionalExtension, params, params_from_iter};
+use serde_json::{Value, json};
 
 pub const DEFAULT_SQLITE_VEC_PATH: &str = "/usr/local/lib/vec0";
+pub const DEFAULT_CORE_COMMS_ENDPOINT: &str = "ipc:///tmp/cache/core_comms";
+
+struct CoreDbWriter {
+    ctx: zmq::Context,
+    endpoint: String,
+    sock: Mutex<Option<zmq::Socket>>,
+}
+
+impl CoreDbWriter {
+    fn probe(endpoint: &str) -> bool {
+        let ctx = zmq::Context::new();
+        let Ok(sock) = ctx.socket(zmq::REQ) else {
+            return false;
+        };
+        let _ = sock.set_linger(0);
+        let _ = sock.set_rcvtimeo(250);
+        let _ = sock.set_sndtimeo(250);
+        if sock.connect(endpoint).is_err() {
+            return false;
+        }
+        if sock.send(r#"["ping",{}]"#, 0).is_err() {
+            return false;
+        }
+        let Ok(Ok(raw)) = sock.recv_string(0) else {
+            return false;
+        };
+        serde_json::from_str::<Value>(&raw)
+            .ok()
+            .and_then(|v| v.get("ok").and_then(Value::as_bool))
+            .unwrap_or(false)
+    }
+
+    fn new(endpoint: String) -> Self {
+        Self {
+            ctx: zmq::Context::new(),
+            endpoint,
+            sock: Mutex::new(None),
+        }
+    }
+
+    fn connect(&self) -> Result<zmq::Socket, String> {
+        let sock = self
+            .ctx
+            .socket(zmq::REQ)
+            .map_err(|e| format!("core db REQ socket: {e}"))?;
+        let _ = sock.set_linger(0);
+        let _ = sock.set_rcvtimeo(10_000);
+        let _ = sock.set_sndtimeo(5_000);
+        sock.connect(&self.endpoint)
+            .map_err(|e| format!("core db connect {}: {e}", self.endpoint))?;
+        Ok(sock)
+    }
+
+    fn rpc(&self, op: &str, payload: Value) -> Result<Value, String> {
+        let body = serde_json::to_string(&json!([op, payload]))
+            .map_err(|e| format!("serialize core db rpc {op}: {e}"))?;
+        let mut guard = self.sock.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.is_none() {
+            *guard = Some(self.connect()?);
+        }
+        let resp = if let Some(sock) = guard.as_ref() {
+            match sock.send(&body, 0).and_then(|_| sock.recv_string(0)) {
+                Ok(Ok(raw)) => Ok(raw),
+                Ok(Err(_)) => Err(format!("non-utf8 reply for core db rpc {op}")),
+                Err(e) => Err(format!("core db rpc {op} failed: {e}")),
+            }
+        } else {
+            Err(format!("core db socket unavailable for {op}"))
+        };
+        let raw = match resp {
+            Ok(s) => s,
+            Err(e) => {
+                *guard = None;
+                return Err(e);
+            }
+        };
+        let parsed: Value =
+            serde_json::from_str(&raw).map_err(|e| format!("invalid core db reply {op}: {e}"))?;
+        if parsed.get("ok").and_then(Value::as_bool) == Some(true) {
+            Ok(parsed)
+        } else {
+            let err = parsed
+                .get("error")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown error");
+            Err(format!("core db rpc {op} error: {err}"))
+        }
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct EventRow {
@@ -50,6 +140,7 @@ pub struct RecordingRow {
 pub struct EmbeddingsDb {
     conn: Mutex<Connection>,
     vec_loaded: bool,
+    core_writer: Option<CoreDbWriter>,
     #[allow(dead_code)]
     path: PathBuf,
 }
@@ -60,15 +151,56 @@ impl EmbeddingsDb {
         timeout_secs: u64,
         sqlite_vec_path: Option<&str>,
     ) -> Result<Self, String> {
-        let conn = Connection::open(db_path)
-            .map_err(|e| format!("failed to open SQLite DB {}: {e}", db_path.display()))?;
+        let core_endpoint = if std::env::var_os("FRIGATE_DETECTOR_DIRECT_DB").is_some() {
+            None
+        } else {
+            let candidate = std::env::var("FRIGATE_CORE_COMMS")
+                .unwrap_or_else(|_| DEFAULT_CORE_COMMS_ENDPOINT.to_string());
+            if CoreDbWriter::probe(&candidate) {
+                Some(candidate)
+            } else {
+                None
+            }
+        };
+        Self::open_with_core_writer(db_path, timeout_secs, sqlite_vec_path, core_endpoint)
+    }
 
-        Self::configure_conn(&conn, timeout_secs, sqlite_vec_path)?;
+    pub fn open_with_core_writer(
+        db_path: &Path,
+        timeout_secs: u64,
+        sqlite_vec_path: Option<&str>,
+        core_endpoint: Option<String>,
+    ) -> Result<Self, String> {
+        let (conn, core_writer) = if let Some(ep) = core_endpoint {
+            // Core owns all SQLite writes; detector only reads under WAL.
+            let conn = Connection::open_with_flags(
+                db_path,
+                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            )
+            .map_err(|e| {
+                format!(
+                    "failed to open read-only SQLite DB {}: {e}",
+                    db_path.display()
+                )
+            })?;
+            conn.busy_timeout(Duration::from_secs(timeout_secs.max(10)))
+                .map_err(|e| format!("failed setting busy_timeout: {e}"))?;
+            let _ = conn.execute_batch("PRAGMA cache_size = -32000;");
+            crate::info!("Routing embedding SQLite writes through frigate-core at {ep}");
+            (conn, Some(CoreDbWriter::new(ep)))
+        } else {
+            let conn = Connection::open(db_path)
+                .map_err(|e| format!("failed to open SQLite DB {}: {e}", db_path.display()))?;
+            Self::configure_conn(&conn, timeout_secs, sqlite_vec_path)?;
+            (conn, None)
+        };
+
         let vec_loaded = Self::try_load_vec(&conn, sqlite_vec_path);
 
         Ok(Self {
             conn: Mutex::new(conn),
             vec_loaded,
+            core_writer,
             path: db_path.to_path_buf(),
         })
     }
@@ -81,6 +213,7 @@ impl EmbeddingsDb {
         Ok(Self {
             conn: Mutex::new(conn),
             vec_loaded,
+            core_writer: None,
             path: PathBuf::from(":memory:"),
         })
     }
@@ -148,6 +281,10 @@ impl EmbeddingsDb {
     }
 
     pub fn create_embeddings_tables(&self) -> Result<(), String> {
+        if let Some(core) = &self.core_writer {
+            core.rpc("db_create_embeddings_tables", json!({}))?;
+            return Ok(());
+        }
         if !self.vec_loaded {
             return Err("sqlite-vec extension is not loaded".to_string());
         }
@@ -166,6 +303,10 @@ impl EmbeddingsDb {
     }
 
     pub fn drop_embeddings_tables(&self) -> Result<(), String> {
+        if let Some(core) = &self.core_writer {
+            core.rpc("db_drop_embeddings_tables", json!({}))?;
+            return Ok(());
+        }
         if !self.vec_loaded {
             return Err("sqlite-vec extension is not loaded".to_string());
         }
@@ -185,7 +326,27 @@ impl EmbeddingsDb {
         column: &str,
         items: &[(String, Vec<u8>)],
     ) -> Result<(), String> {
-        if items.is_empty() || !self.vec_loaded {
+        if items.is_empty() {
+            return Ok(());
+        }
+        if let Some(core) = &self.core_writer {
+            let encoded: Vec<Value> = items
+                .iter()
+                .map(|(id, blob)| {
+                    json!([id, base64::engine::general_purpose::STANDARD.encode(blob)])
+                })
+                .collect();
+            core.rpc(
+                "db_upsert_embeddings",
+                json!({
+                    "table": table,
+                    "column": column,
+                    "items": encoded,
+                }),
+            )?;
+            return Ok(());
+        }
+        if !self.vec_loaded {
             return Ok(());
         }
         let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
@@ -355,6 +516,27 @@ impl EmbeddingsDb {
     }
 
     pub fn insert_trigger(&self, trigger: &TriggerRow) -> Result<(), String> {
+        if let Some(core) = &self.core_writer {
+            let emb_b64 = trigger
+                .embedding
+                .as_ref()
+                .map(|b| base64::engine::general_purpose::STANDARD.encode(b));
+            core.rpc(
+                "db_insert_trigger",
+                json!({
+                    "camera": trigger.camera,
+                    "name": trigger.name,
+                    "type": trigger.trigger_type,
+                    "data": trigger.data,
+                    "threshold": trigger.threshold,
+                    "model": trigger.model,
+                    "embedding_b64": emb_b64,
+                    "triggering_event_id": trigger.triggering_event_id,
+                    "last_triggered": trigger.last_triggered,
+                }),
+            )?;
+            return Ok(());
+        }
         let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         conn.execute(
             "INSERT OR IGNORE INTO trigger
@@ -377,6 +559,27 @@ impl EmbeddingsDb {
     }
 
     pub fn update_trigger(&self, trigger: &TriggerRow) -> Result<(), String> {
+        if let Some(core) = &self.core_writer {
+            let emb_b64 = trigger
+                .embedding
+                .as_ref()
+                .map(|b| base64::engine::general_purpose::STANDARD.encode(b));
+            core.rpc(
+                "db_update_trigger",
+                json!({
+                    "camera": trigger.camera,
+                    "name": trigger.name,
+                    "type": trigger.trigger_type,
+                    "data": trigger.data,
+                    "threshold": trigger.threshold,
+                    "model": trigger.model,
+                    "embedding_b64": emb_b64,
+                    "triggering_event_id": trigger.triggering_event_id,
+                    "last_triggered": trigger.last_triggered,
+                }),
+            )?;
+            return Ok(());
+        }
         let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         conn.execute(
             "UPDATE trigger
@@ -402,6 +605,18 @@ impl EmbeddingsDb {
         event_id: &str,
         timestamp: f64,
     ) -> Result<(), String> {
+        if let Some(core) = &self.core_writer {
+            core.rpc(
+                "db_update_trigger_fired",
+                json!({
+                    "camera": camera,
+                    "name": name,
+                    "event_id": event_id,
+                    "timestamp": timestamp,
+                }),
+            )?;
+            return Ok(());
+        }
         let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         conn.execute(
             "UPDATE trigger
@@ -415,6 +630,16 @@ impl EmbeddingsDb {
 
     pub fn delete_triggers(&self, camera: &str, names: &[String]) -> Result<(), String> {
         if names.is_empty() {
+            return Ok(());
+        }
+        if let Some(core) = &self.core_writer {
+            core.rpc(
+                "db_delete_triggers",
+                json!({
+                    "camera": camera,
+                    "names": names,
+                }),
+            )?;
             return Ok(());
         }
         let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());

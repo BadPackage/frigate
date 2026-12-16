@@ -8,6 +8,7 @@
 use std::process::ExitCode;
 use std::sync::{Arc, RwLock};
 
+use frigate_core::bookkeeping::BookkeepingManager;
 use frigate_core::config::CoreConfig;
 use frigate_core::dispatcher::CoreDispatcher;
 use frigate_core::ipc::{CoreIpcServer, PythonCommsClient};
@@ -46,7 +47,8 @@ async fn run() -> Result<(), String> {
     let python_comms = cfg.ipc.python_comms.clone();
 
     let shared_cfg = Arc::new(RwLock::new(cfg));
-    let dispatcher = CoreDispatcher::new(shared_cfg);
+    let dispatcher = CoreDispatcher::new(shared_cfg.clone());
+    let bookkeeping = BookkeepingManager::new(shared_cfg, dispatcher.clone());
 
     let py_client = PythonCommsClient::new(python_comms);
     dispatcher.set_python_forwarder(Arc::new(move |topic, payload| {
@@ -55,7 +57,8 @@ async fn run() -> Result<(), String> {
 
     dispatcher.start_transports();
 
-    let mut ipc_server = CoreIpcServer::start(core_comms, dispatcher.clone())?;
+    let mut ipc_server =
+        CoreIpcServer::start_with_bookkeeping(core_comms, dispatcher.clone(), bookkeeping.clone())?;
 
     let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
     let ws_hub = dispatcher.ws.clone();
@@ -71,6 +74,8 @@ async fn run() -> Result<(), String> {
     info!("frigate-core shutting down...");
 
     let _ = shutdown_tx.send(true);
+    bookkeeping.stop_before_recording_flush();
+    bookkeeping.flush_recordings_and_stop();
     ipc_server.stop();
     dispatcher.shutdown().await;
     let _ = ws_task.await;

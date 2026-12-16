@@ -23,6 +23,7 @@ import threading
 import time
 import uuid
 from collections import OrderedDict, deque
+from collections.abc import Callable
 from multiprocessing.synchronize import Event as MpEvent
 from typing import IO, Any
 
@@ -738,6 +739,12 @@ class StreamServer:
         logger.info("Stream server session started")
         return connection, reader
 
+    def set_segment_report_callback(
+        self, callback: Callable[[dict[str, Any]], None] | None
+    ) -> None:
+        """Register a sink notified whenever a closed segment report arrives."""
+        self._segment_report_cb = callback
+
     def take_segment_report(self, name: str) -> dict[str, Any] | None:
         """Return and forget the session's report on a closed cache segment."""
         with self._reports_lock:
@@ -749,6 +756,14 @@ class StreamServer:
             name = report["name"]
         except ValueError, KeyError, TypeError:
             logger.debug("Ignoring a malformed segment report: %s", payload)
+            return
+
+        cb = getattr(self, "_segment_report_cb", None)
+        if cb is not None:
+            try:
+                cb(report)
+            except Exception:
+                logger.debug("Segment report callback failed for %s", name)
             return
 
         with self._reports_lock:

@@ -19,7 +19,11 @@ from frigate.api.fastapi_app import create_fastapi_app
 from frigate.camera import CameraMetrics, PTZMetrics
 from frigate.camera.maintainer import CameraMaintainer
 from frigate.comms.base_communicator import Communicator
-from frigate.comms.core_client import CoreCommsClient
+from frigate.comms.core_client import (
+    CoreCommsClient,
+    CoreStatsProxy,
+    CoreStorageProxy,
+)
 from frigate.comms.dispatcher import Dispatcher
 from frigate.comms.event_metadata_updater import EventMetadataPublisher
 from frigate.comms.inter_process import SOCKET_REP_REQ as COMMS_SOCKET_ENDPOINT
@@ -210,6 +214,23 @@ class FrigateApp:
         # the ownership sweep covers /config and /media/frigate only, so a
         # database kept elsewhere can still be owned by root after upgrading
         exit_if_unwritable(db_files[:3])
+
+        # Run migrations (via frigate-core when available so core owns SQLite)
+        if CoreCommsClient.probe():
+            logger.info("Running SQLite migrations via frigate-core")
+            boot_core = CoreCommsClient(self.config)
+            try:
+                boot_core.configure(self.config)
+                if boot_core.db_init(run_vacuum_check=True):
+                    for db_file in db_files:
+                        if os.path.exists(db_file):
+                            chown_to_runtime(db_file)
+                    return
+                logger.warning(
+                    "frigate-core db_init failed; falling back to local Python migrations"
+                )
+            finally:
+                boot_core.stop()
 
         # Migrate DB schema
         migrate_db = SqliteDatabase(db_path)
@@ -641,6 +662,9 @@ class FrigateApp:
         self.dispatcher.reapply_runtime_state_to_config()
         if self.dispatcher.core_client is not None:
             self.dispatcher.core_client.configure(self.config)
+            self.stream_server.set_segment_report_callback(
+                self.dispatcher.core_client.send_segment_report
+            )
 
         self.init_embeddings_client()
         self.start_output_sync()
@@ -648,15 +672,28 @@ class FrigateApp:
         self.start_genai_maintainer()
         self.start_ptz_autotracker()
         self.start_detected_frames_processor()
-        self.start_review_segment_maintainer()
-        self.start_recording_maintainer()
-        self.start_camera_processor()
-        self.start_storage_maintainer()
-        self.start_stats_emitter()
-        self.start_timeline_processor()
-        self.start_event_processor()
-        self.start_event_cleanup()
-        self.start_record_cleanup()
+
+        self._core_owns_bookkeeping = False
+        if (
+            self.dispatcher.core_client is not None
+            and self.dispatcher.core_client.start_bookkeeping(run_vacuum_check=False)
+        ):
+            self._core_owns_bookkeeping = True
+            self.storage_maintainer = CoreStorageProxy(self.dispatcher.core_client)
+            self.stats_emitter = CoreStatsProxy(
+                self.dispatcher.core_client, self.config
+            )
+            self.start_camera_processor()
+        else:
+            self.start_review_segment_maintainer()
+            self.start_recording_maintainer()
+            self.start_camera_processor()
+            self.start_storage_maintainer()
+            self.start_stats_emitter()
+            self.start_timeline_processor()
+            self.start_event_processor()
+            self.start_event_cleanup()
+            self.start_record_cleanup()
         self.start_watchdog()
 
         # publish for the embeddings process, which starts
@@ -718,32 +755,40 @@ class FrigateApp:
 
         self.detected_frames_processor.close()
 
-        self.timeline_processor.join()
-        self.event_processor.join()
-        empty_and_close_queue(self.timeline_queue)
-        logger.info("Timeline queue closed")
+        if self._core_owns_bookkeeping and self.dispatcher.core_client is not None:
+            self.output_sync.join()
+            self.embeddings_sync.join()
+            self.genai_maintainer.join()
+            self.dispatcher.core_client.stop_before_recording_flush()
+            self.stream_server.stop()
+            self.dispatcher.core_client.flush_recordings_and_stop()
+        else:
+            self.timeline_processor.join()
+            self.event_processor.join()
+            empty_and_close_queue(self.timeline_queue)
+            logger.info("Timeline queue closed")
 
-        self.output_sync.join()
-        self.embeddings_sync.join()
-        self.genai_maintainer.join()
-        self.review_segment_maintainer.join()
+            self.output_sync.join()
+            self.embeddings_sync.join()
+            self.genai_maintainer.join()
+            self.review_segment_maintainer.join()
 
-        # set an end_time on entries without an end_time before flushing recordings
-        now = datetime.datetime.now().timestamp()
-        Event.update(end_time=now, has_snapshot=False).where(
-            Event.end_time == None
-        ).execute()
-        ReviewSegment.update(end_time=now).where(
-            ReviewSegment.end_time == None
-        ).execute()
+            # set an end_time on entries without an end_time before flushing recordings
+            now = datetime.datetime.now().timestamp()
+            Event.update(end_time=now, has_snapshot=False).where(
+                Event.end_time == None
+            ).execute()
+            ReviewSegment.update(end_time=now).where(
+                ReviewSegment.end_time == None
+            ).execute()
 
-        # Stop the stream server before the recording maintainer so active
-        # segments finish, report their metadata, and get moved out of cache
-        # while the dispatcher, IPC, and database are still running.
-        self.stream_server.stop()
+            # Stop the stream server before the recording maintainer so active
+            # segments finish, report their metadata, and get moved out of cache
+            # while the dispatcher, IPC, and database are still running.
+            self.stream_server.stop()
 
-        self.recording_stop_event.set()
-        self.recording_maintainer.join()
+            self.recording_stop_event.set()
+            self.recording_maintainer.join()
 
         if self.inference_server is not None:
             self.inference_server.stop()
@@ -751,10 +796,11 @@ class FrigateApp:
         self.dispatcher.stop()
         self.ptz_autotracker_thread.join()
 
-        self.event_cleanup.join()
-        self.record_cleanup.join()
-        self.stats_emitter.join()
-        self.storage_maintainer.join()
+        if not self._core_owns_bookkeeping:
+            self.event_cleanup.join()
+            self.record_cleanup.join()
+            self.stats_emitter.join()
+            self.storage_maintainer.join()
 
         for ptz_metrics in self.ptz_metrics.values():
             ptz_metrics.close()
