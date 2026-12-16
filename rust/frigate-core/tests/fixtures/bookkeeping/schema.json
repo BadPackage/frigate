@@ -1,0 +1,786 @@
+{
+  "tables": [
+    "event",
+    "export",
+    "exportcase",
+    "migratehistory",
+    "notice",
+    "noticestats",
+    "previews",
+    "recordings",
+    "regions",
+    "reviewsegment",
+    "timeline",
+    "trigger",
+    "user",
+    "userreviewstatus"
+  ],
+  "columns": {
+    "event": [
+      {
+        "name": "id",
+        "type": "VARCHAR(30)",
+        "notnull": true,
+        "pk": 1
+      },
+      {
+        "name": "label",
+        "type": "VARCHAR(20)",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "camera",
+        "type": "VARCHAR(20)",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "start_time",
+        "type": "DATETIME",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "end_time",
+        "type": "DATETIME",
+        "notnull": false,
+        "pk": 0
+      },
+      {
+        "name": "top_score",
+        "type": "REAL",
+        "notnull": false,
+        "pk": 0
+      },
+      {
+        "name": "false_positive",
+        "type": "INTEGER",
+        "notnull": false,
+        "pk": 0
+      },
+      {
+        "name": "zones",
+        "type": "JSON",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "thumbnail",
+        "type": "TEXT",
+        "notnull": false,
+        "pk": 0
+      },
+      {
+        "name": "has_clip",
+        "type": "INTEGER",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "has_snapshot",
+        "type": "INTEGER",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "region",
+        "type": "TEXT",
+        "notnull": false,
+        "pk": 0
+      },
+      {
+        "name": "box",
+        "type": "TEXT",
+        "notnull": false,
+        "pk": 0
+      },
+      {
+        "name": "area",
+        "type": "INTEGER",
+        "notnull": false,
+        "pk": 0
+      },
+      {
+        "name": "sub_label",
+        "type": "VARCHAR(100)",
+        "notnull": false,
+        "pk": 0
+      },
+      {
+        "name": "ratio",
+        "type": "REAL",
+        "notnull": false,
+        "pk": 0
+      },
+      {
+        "name": "score",
+        "type": "REAL",
+        "notnull": false,
+        "pk": 0
+      },
+      {
+        "name": "model_hash",
+        "type": "VARCHAR(32)",
+        "notnull": false,
+        "pk": 0
+      },
+      {
+        "name": "detector_type",
+        "type": "VARCHAR(32)",
+        "notnull": false,
+        "pk": 0
+      },
+      {
+        "name": "model_type",
+        "type": "VARCHAR(32)",
+        "notnull": false,
+        "pk": 0
+      },
+      {
+        "name": "data",
+        "type": "TEXT",
+        "notnull": true,
+        "pk": 0
+      }
+    ],
+    "export": [
+      {
+        "name": "id",
+        "type": "VARCHAR(30)",
+        "notnull": true,
+        "pk": 1
+      },
+      {
+        "name": "camera",
+        "type": "VARCHAR(20)",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "name",
+        "type": "VARCHAR(100)",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "date",
+        "type": "DATETIME",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "video_path",
+        "type": "VARCHAR(255)",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "thumb_path",
+        "type": "VARCHAR(255)",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "in_progress",
+        "type": "INTEGER",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "export_case_id",
+        "type": "VARCHAR(30)",
+        "notnull": false,
+        "pk": 0
+      }
+    ],
+    "exportcase": [
+      {
+        "name": "id",
+        "type": "VARCHAR(30)",
+        "notnull": true,
+        "pk": 1
+      },
+      {
+        "name": "name",
+        "type": "VARCHAR(100)",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "description",
+        "type": "TEXT",
+        "notnull": false,
+        "pk": 0
+      },
+      {
+        "name": "created_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "updated_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "pk": 0
+      }
+    ],
+    "migratehistory": [
+      {
+        "name": "id",
+        "type": "INTEGER",
+        "notnull": true,
+        "pk": 1
+      },
+      {
+        "name": "name",
+        "type": "VARCHAR(255)",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "migrated_at",
+        "type": "DATETIME",
+        "notnull": true,
+        "pk": 0
+      }
+    ],
+    "notice": [
+      {
+        "name": "id",
+        "type": "VARCHAR(150)",
+        "notnull": true,
+        "pk": 1
+      },
+      {
+        "name": "kind",
+        "type": "VARCHAR(50)",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "scope",
+        "type": "VARCHAR(100)",
+        "notnull": false,
+        "pk": 0
+      },
+      {
+        "name": "params",
+        "type": "TEXT",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "first_seen",
+        "type": "DATETIME",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "last_seen",
+        "type": "DATETIME",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "count",
+        "type": "INTEGER",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "acknowledged_at",
+        "type": "DATETIME",
+        "notnull": false,
+        "pk": 0
+      },
+      {
+        "name": "muted_at",
+        "type": "DATETIME",
+        "notnull": false,
+        "pk": 0
+      }
+    ],
+    "noticestats": [
+      {
+        "name": "kind",
+        "type": "VARCHAR(50)",
+        "notnull": true,
+        "pk": 1
+      },
+      {
+        "name": "occurrences",
+        "type": "INTEGER",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "acknowledgements",
+        "type": "INTEGER",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "mutes",
+        "type": "INTEGER",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "first_seen",
+        "type": "DATETIME",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "last_seen",
+        "type": "DATETIME",
+        "notnull": true,
+        "pk": 0
+      }
+    ],
+    "previews": [
+      {
+        "name": "id",
+        "type": "VARCHAR(30)",
+        "notnull": true,
+        "pk": 1
+      },
+      {
+        "name": "camera",
+        "type": "VARCHAR(20)",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "path",
+        "type": "VARCHAR(255)",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "start_time",
+        "type": "DATETIME",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "end_time",
+        "type": "DATETIME",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "duration",
+        "type": "REAL",
+        "notnull": true,
+        "pk": 0
+      }
+    ],
+    "recordings": [
+      {
+        "name": "id",
+        "type": "VARCHAR(30)",
+        "notnull": true,
+        "pk": 1
+      },
+      {
+        "name": "camera",
+        "type": "VARCHAR(20)",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "path",
+        "type": "VARCHAR(255)",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "start_time",
+        "type": "DATETIME",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "end_time",
+        "type": "DATETIME",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "duration",
+        "type": "REAL",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "objects",
+        "type": "INTEGER",
+        "notnull": false,
+        "pk": 0
+      },
+      {
+        "name": "motion",
+        "type": "INTEGER",
+        "notnull": false,
+        "pk": 0
+      },
+      {
+        "name": "segment_size",
+        "type": "REAL",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "dBFS",
+        "type": "INTEGER",
+        "notnull": false,
+        "pk": 0
+      },
+      {
+        "name": "regions",
+        "type": "INTEGER",
+        "notnull": false,
+        "pk": 0
+      },
+      {
+        "name": "motion_heatmap",
+        "type": "TEXT",
+        "notnull": false,
+        "pk": 0
+      },
+      {
+        "name": "stream_type",
+        "type": "VARCHAR(8)",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "has_audio",
+        "type": "INTEGER",
+        "notnull": false,
+        "pk": 0
+      },
+      {
+        "name": "audio_rate",
+        "type": "INTEGER",
+        "notnull": false,
+        "pk": 0
+      },
+      {
+        "name": "audio_codec",
+        "type": "TEXT",
+        "notnull": false,
+        "pk": 0
+      },
+      {
+        "name": "video_codec",
+        "type": "TEXT",
+        "notnull": false,
+        "pk": 0
+      },
+      {
+        "name": "keyframes",
+        "type": "TEXT",
+        "notnull": false,
+        "pk": 0
+      },
+      {
+        "name": "audio_duration",
+        "type": "REAL",
+        "notnull": false,
+        "pk": 0
+      }
+    ],
+    "regions": [
+      {
+        "name": "camera",
+        "type": "VARCHAR(20)",
+        "notnull": true,
+        "pk": 1
+      },
+      {
+        "name": "last_update",
+        "type": "DATETIME",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "grid",
+        "type": "JSON",
+        "notnull": false,
+        "pk": 0
+      }
+    ],
+    "reviewsegment": [
+      {
+        "name": "id",
+        "type": "VARCHAR(30)",
+        "notnull": true,
+        "pk": 1
+      },
+      {
+        "name": "camera",
+        "type": "VARCHAR(20)",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "start_time",
+        "type": "DATETIME",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "end_time",
+        "type": "DATETIME",
+        "notnull": false,
+        "pk": 0
+      },
+      {
+        "name": "severity",
+        "type": "VARCHAR(30)",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "thumb_path",
+        "type": "VARCHAR(255)",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "data",
+        "type": "JSON",
+        "notnull": true,
+        "pk": 0
+      }
+    ],
+    "timeline": [
+      {
+        "name": "timestamp",
+        "type": "DATETIME",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "camera",
+        "type": "VARCHAR(20)",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "source",
+        "type": "VARCHAR(20)",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "source_id",
+        "type": "VARCHAR(30)",
+        "notnull": false,
+        "pk": 0
+      },
+      {
+        "name": "class_type",
+        "type": "VARCHAR(50)",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "data",
+        "type": "JSON",
+        "notnull": false,
+        "pk": 0
+      }
+    ],
+    "trigger": [
+      {
+        "name": "camera",
+        "type": "VARCHAR(20)",
+        "notnull": true,
+        "pk": 1
+      },
+      {
+        "name": "name",
+        "type": "VARCHAR",
+        "notnull": true,
+        "pk": 2
+      },
+      {
+        "name": "type",
+        "type": "VARCHAR(10)",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "model",
+        "type": "VARCHAR(30)",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "data",
+        "type": "TEXT",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "threshold",
+        "type": "REAL",
+        "notnull": false,
+        "pk": 0
+      },
+      {
+        "name": "embedding",
+        "type": "BLOB",
+        "notnull": false,
+        "pk": 0
+      },
+      {
+        "name": "triggering_event_id",
+        "type": "VARCHAR(30)",
+        "notnull": false,
+        "pk": 0
+      },
+      {
+        "name": "last_triggered",
+        "type": "DATETIME",
+        "notnull": false,
+        "pk": 0
+      }
+    ],
+    "user": [
+      {
+        "name": "username",
+        "type": "VARCHAR(30)",
+        "notnull": true,
+        "pk": 1
+      },
+      {
+        "name": "password_hash",
+        "type": "VARCHAR(120)",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "notification_tokens",
+        "type": "TEXT",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "role",
+        "type": "VARCHAR(20)",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "password_changed_at",
+        "type": "DATETIME",
+        "notnull": false,
+        "pk": 0
+      }
+    ],
+    "userreviewstatus": [
+      {
+        "name": "id",
+        "type": "INTEGER",
+        "notnull": true,
+        "pk": 1
+      },
+      {
+        "name": "user_id",
+        "type": "VARCHAR(30)",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "review_segment_id",
+        "type": "VARCHAR(30)",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "has_been_reviewed",
+        "type": "INTEGER",
+        "notnull": true,
+        "pk": 0
+      }
+    ]
+  },
+  "indexes": [
+    "event_camera",
+    "event_camera_start_time",
+    "event_label",
+    "event_label_start_time",
+    "event_start_time_end_time",
+    "export_camera",
+    "export_export_case_id",
+    "exportcase_created_at",
+    "exportcase_name",
+    "migratehistory_name",
+    "notice_kind",
+    "recordings_activity",
+    "recordings_api_recordings_summary",
+    "recordings_camera",
+    "recordings_camera_segment_size",
+    "recordings_camera_start_time_end_time",
+    "recordings_camera_stream_type_start_time",
+    "recordings_path",
+    "recordings_start_time",
+    "review_segment_camera",
+    "review_segment_start_time_end_time",
+    "timeline_camera",
+    "timeline_source",
+    "timeline_source_id",
+    "userreviewstatus_user_segment"
+  ],
+  "migrations": [
+    "001_create_events_table",
+    "002_add_clip_snapshot",
+    "003_create_recordings_table",
+    "004_add_bbox_region_area",
+    "005_make_end_time_nullable",
+    "006_add_motion_active_objects",
+    "007_add_retain_indefinitely",
+    "008_add_sub_label",
+    "009_add_object_filter_ratio",
+    "010_add_plus_image_id",
+    "011_update_indexes",
+    "012_add_segment_size",
+    "013_create_timeline_table",
+    "014_event_updates_for_fp",
+    "015_event_refactor",
+    "016_sublabel_increase",
+    "017_update_indexes",
+    "018_add_dbfs",
+    "019_create_regions_table",
+    "020_update_index_recordings",
+    "021_create_previews_table",
+    "022_create_review_segment_table",
+    "023_add_regions",
+    "024_create_export_table",
+    "025_create_user_table",
+    "026_add_notification_tokens",
+    "027_create_explore_index",
+    "028_optional_event_thumbnail",
+    "029_add_user_role",
+    "030_create_user_review_status",
+    "031_create_trigger_table",
+    "032_add_password_changed_at",
+    "033_create_export_case_table",
+    "034_add_export_case_to_exports",
+    "035_add_motion_heatmap",
+    "036_add_recordings_stream_metadata",
+    "037_add_recordings_stream_index",
+    "038_create_notices",
+    "039_add_perf_indexes",
+    "040_add_recordings_audio_duration",
+    "041_remove_retain_indefinitely",
+    "042_remove_analytics_notice_fields",
+    "043_remove_plus_id"
+  ]
+}

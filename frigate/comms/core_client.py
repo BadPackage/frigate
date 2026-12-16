@@ -18,9 +18,10 @@ import zmq
 
 from frigate.comms.base_communicator import Communicator
 from frigate.config import FrigateConfig
-from frigate.const import CACHE_DIR, CONFIG_DIR
+from frigate.const import CACHE_DIR, CLIPS_DIR, CONFIG_DIR, RECORD_DIR, THUMB_DIR
 from frigate.models import User
 from frigate.util.config import find_config_file
+from frigate.version import VERSION
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +40,46 @@ NOTIFICATION_TTL_MAP: dict[str, int] = {
     "12h": 43200,
     "24h": 86400,
 }
+
+
+def _serialize_record_retention(rec: Any) -> dict[str, Any]:
+    def _mode(val: Any) -> str:
+        return val.value if hasattr(val, "value") else str(val)
+
+    return {
+        "continuous_days": float(rec.continuous.days),
+        "motion_days": float(rec.motion.days),
+        "alerts": {
+            "days": float(rec.alerts.retain.days),
+            "mode": _mode(rec.alerts.retain.mode),
+            "pre_capture": float(rec.alerts.pre_capture),
+            "post_capture": float(rec.alerts.post_capture),
+        },
+        "detections": {
+            "days": float(rec.detections.retain.days),
+            "mode": _mode(rec.detections.retain.mode),
+            "pre_capture": float(rec.detections.pre_capture),
+            "post_capture": float(rec.detections.post_capture),
+        },
+        "sub": {
+            "enabled": bool(rec.sub.enabled),
+            "continuous_days": float(rec.sub.continuous.days),
+            "motion_days": float(rec.sub.motion.days),
+            "alerts": {
+                "days": float(rec.sub.alerts.days),
+                "mode": _mode(rec.sub.alerts.mode),
+                "pre_capture": float(rec.alerts.pre_capture),
+                "post_capture": float(rec.alerts.post_capture),
+            },
+            "detections": {
+                "days": float(rec.sub.detections.days),
+                "mode": _mode(rec.sub.detections.mode),
+                "pre_capture": float(rec.detections.pre_capture),
+                "post_capture": float(rec.detections.post_capture),
+            },
+        },
+        "expire_interval": int(getattr(rec, "expire_interval", 60)),
+    }
 
 
 def build_core_config(config: FrigateConfig) -> dict[str, Any]:
@@ -80,6 +121,23 @@ def build_core_config(config: FrigateConfig) -> dict[str, Any]:
             }
             for t_name, t_cfg in cam.semantic_search.triggers.items()
         }
+
+        model_hash: str | None = None
+        model_type: str | None = None
+        detector_type: str | None = None
+        try:
+            cam_model = config.model_for_camera(name)
+            model_hash = cam_model.model_hash
+            model_type = (
+                cam_model.model_type.value
+                if hasattr(cam_model.model_type, "value")
+                else str(cam_model.model_type)
+            )
+            devs = config.devices_for_model(cam_model)
+            if devs:
+                detector_type = devs[0].detector
+        except Exception:
+            pass
 
         cameras[name] = {
             "enabled": cam.enabled,
@@ -136,6 +194,40 @@ def build_core_config(config: FrigateConfig) -> dict[str, Any]:
             "object_masks": object_masks,
             "zones": zones,
             "triggers": triggers,
+            "detect": {
+                "width": cam.detect.width,
+                "height": cam.detect.height,
+                "fps": int(cam.detect.fps),
+                "stationary_threshold": int(cam.detect.stationary.threshold or 50),
+            },
+            "record_retention": _serialize_record_retention(cam.record),
+            "review": {
+                "alerts": {
+                    "enabled": cam.review.alerts.enabled,
+                    "labels": list(cam.review.alerts.labels)
+                    if cam.review.alerts.labels is not None
+                    else None,
+                    "required_zones": list(cam.review.alerts.required_zones),
+                    "cutoff_time": float(cam.review.alerts.cutoff_time),
+                },
+                "detections": {
+                    "enabled": cam.review.detections.enabled,
+                    "labels": list(cam.review.detections.labels)
+                    if cam.review.detections.labels is not None
+                    else None,
+                    "required_zones": list(cam.review.detections.required_zones),
+                    "cutoff_time": float(cam.review.detections.cutoff_time),
+                },
+            },
+            "snapshots_retain": {
+                "default": float(cam.snapshots.retain.default),
+                "objects": {
+                    k: float(v) for k, v in cam.snapshots.retain.objects.items()
+                },
+            },
+            "model_hash": model_hash,
+            "model_type": model_type,
+            "detector_type": detector_type,
         }
 
     users: dict[str, dict[str, Any]] = {}
@@ -173,6 +265,32 @@ def build_core_config(config: FrigateConfig) -> dict[str, Any]:
     )
     config_dir = os.path.dirname(find_config_file()) or CONFIG_DIR
 
+    all_attributes: list[str] = []
+    for attr_list in config.model.all_attributes_map.values():
+        for a in attr_list:
+            if a not in all_attributes:
+                all_attributes.append(a)
+
+    custom_attribute_models: list[str] = [
+        m_name
+        for m_name, m_cfg in config.classification.custom.items()
+        if m_cfg.object_config is not None
+        and getattr(m_cfg.object_config, "classification_type", None) == "attribute"
+    ]
+
+    detectors_info: list[dict[str, Any]] = []
+    try:
+        for idx, (det_name, det_cfg) in enumerate(config.detectors.items()):
+            detectors_info.append(
+                {
+                    "name": det_name,
+                    "index": idx,
+                    "detector_type": str(getattr(det_cfg, "type", "")),
+                }
+            )
+    except Exception:
+        pass
+
     return {
         "ws_bind": "127.0.0.1:5002",
         "mqtt": {
@@ -188,6 +306,7 @@ def build_core_config(config: FrigateConfig) -> dict[str, Any]:
             "tls_client_key": config.mqtt.tls_client_key,
             "tls_insecure": bool(config.mqtt.tls_insecure),
             "qos": int(config.mqtt.qos),
+            "stats_interval": int(config.mqtt.stats_interval),
         },
         "auth": {
             "roles": {
@@ -207,6 +326,37 @@ def build_core_config(config: FrigateConfig) -> dict[str, Any]:
         "cameras": cameras,
         "active_profile": config.active_profile,
         "runtime_state_path": os.path.join(config_dir, ".runtime_state.json"),
+        "database_path": config.database.path,
+        "clips_dir": CLIPS_DIR,
+        "thumb_dir": THUMB_DIR,
+        "record_dir": RECORD_DIR,
+        "cache_dir": CACHE_DIR,
+        "safe_mode": bool(config.safe_mode),
+        "version": VERSION,
+        "record_retention": _serialize_record_retention(config.record),
+        "snapshots_retain": {
+            "default": float(config.snapshots.retain.default),
+            "objects": {
+                k: float(v) for k, v in config.snapshots.retain.objects.items()
+            },
+        },
+        "all_attributes": all_attributes,
+        "custom_attribute_models": custom_attribute_models,
+        "detectors": detectors_info,
+        "telemetry": {
+            "version_check": bool(config.telemetry.version_check),
+            "amd_gpu_stats": bool(config.telemetry.stats.amd_gpu_stats),
+            "network_bandwidth": bool(config.telemetry.stats.network_bandwidth),
+            "gpu_demanded": True,
+        },
+        "birdseye_restream": bool(config.birdseye.restream),
+        "semantic_search_enabled": bool(config.semantic_search.enabled),
+        "face_recognition_enabled": bool(config.face_recognition.enabled),
+        "lpr_enabled": bool(config.lpr.enabled),
+        "lpr_dedicated": any(
+            c.type.value == "lpr" if hasattr(c.type, "value") else str(c.type) == "lpr"
+            for c in config.cameras.values()
+        ),
     }
 
 
@@ -282,6 +432,51 @@ class CoreCommsClient(Communicator):
             return int(resp["suspended_until"])
         return 0
 
+    def db_init(self, run_vacuum_check: bool = True) -> bool:
+        resp = self._rpc("db_init", {"run_vacuum_check": run_vacuum_check})
+        return bool(resp and resp.get("ok"))
+
+    def start_bookkeeping(self, run_vacuum_check: bool = False) -> bool:
+        resp = self._rpc("start_bookkeeping", {"run_vacuum_check": run_vacuum_check})
+        return bool(resp and resp.get("ok"))
+
+    def stop_before_recording_flush(self) -> None:
+        self._rpc("stop_before_recording_flush", {})
+
+    def flush_recordings_and_stop(self) -> None:
+        self._rpc("flush_recordings_and_stop", {})
+
+    def send_segment_report(self, report: dict[str, Any]) -> None:
+        self._rpc("segment_report", report)
+
+    def db_insert_preview(self, preview: dict[str, Any]) -> None:
+        self._rpc("db_insert_preview", preview)
+
+    def db_delete_embeddings(self, table: str, ids: list[str]) -> None:
+        if ids:
+            self._rpc("db_delete_embeddings", {"table": table, "ids": ids})
+
+    def get_latest_stats(self) -> dict[str, Any]:
+        resp = self._rpc("get_latest_stats", {})
+        if resp and isinstance(resp.get("stats"), dict):
+            return resp["stats"]
+        return {}
+
+    def get_stats_history(self, keys: list[str] | None = None) -> list[dict[str, Any]]:
+        resp = self._rpc("get_stats_history", {"keys": keys or []})
+        if resp and isinstance(resp.get("history"), list):
+            return resp["history"]
+        return []
+
+    def get_camera_storage_usages(self) -> dict[str, Any]:
+        resp = self._rpc("get_camera_storage_usages", {})
+        if resp and isinstance(resp.get("usages"), dict):
+            return resp["usages"]
+        return {}
+
+    def update_genai_stats(self, stats: dict[str, float]) -> None:
+        self._rpc("update_genai_stats", stats)
+
     def publish(self, topic: str, payload: Any, retain: bool = False) -> None:
         self._send_publish(topic, payload, retain=retain, local_only=False)
 
@@ -316,3 +511,33 @@ class CoreCommsClient(Communicator):
                 self._sock.close(linger=0)
                 self._sock = None
             self._ctx.term()
+
+
+class CoreStatsProxy:
+    """Thin StatsEmitter proxy backed by frigate-core (until Step 1.4 moves HTTP API)."""
+
+    def __init__(self, core_client: CoreCommsClient, config: FrigateConfig) -> None:
+        self.core_client = core_client
+        self.config = config
+
+    def get_latest_stats(self) -> dict[str, Any]:
+        return self.core_client.get_latest_stats()
+
+    def get_stats_history(self, keys: list[str] | None = None) -> list[dict[str, Any]]:
+        return self.core_client.get_stats_history(keys)
+
+    def join(self) -> None:
+        pass
+
+
+class CoreStorageProxy:
+    """Thin StorageMaintainer proxy backed by frigate-core (until Step 1.4 moves HTTP API)."""
+
+    def __init__(self, core_client: CoreCommsClient) -> None:
+        self.core_client = core_client
+
+    def calculate_camera_usages(self) -> dict[str, Any]:
+        return self.core_client.get_camera_storage_usages()
+
+    def join(self) -> None:
+        pass

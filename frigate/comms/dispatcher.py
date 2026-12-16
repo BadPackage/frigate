@@ -295,6 +295,9 @@ class Dispatcher:
                         )
 
         def handle_insert_preview() -> None:
+            if self.core_client is not None and isinstance(payload, dict):
+                self.core_client.db_insert_preview(payload)
+                return
             Previews.insert(payload).execute()
 
         def handle_upsert_review_segment() -> None:

@@ -5,9 +5,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 
+use base64::Engine as _;
+use rusqlite::params;
 use serde_json::{Value, json};
 
+use crate::bookkeeping::BookkeepingManager;
+use crate::bookkeeping::recordings::SegmentReport;
+use crate::bookkeeping::stats::GenAiStatsCache;
 use crate::config::CoreConfig;
+use crate::db::embeddings::TriggerRow;
 use crate::dispatcher::CoreDispatcher;
 
 pub struct PythonCommsClient {
@@ -71,6 +77,15 @@ pub struct CoreIpcServer {
 
 impl CoreIpcServer {
     pub fn start(endpoint: String, dispatcher: Arc<CoreDispatcher>) -> Result<Self, String> {
+        let bookkeeping = BookkeepingManager::new(dispatcher.config.clone(), dispatcher.clone());
+        Self::start_with_bookkeeping(endpoint, dispatcher, bookkeeping)
+    }
+
+    pub fn start_with_bookkeeping(
+        endpoint: String,
+        dispatcher: Arc<CoreDispatcher>,
+        bookkeeping: Arc<BookkeepingManager>,
+    ) -> Result<Self, String> {
         let stop = Arc::new(AtomicBool::new(false));
         let stop_flag = stop.clone();
 
@@ -101,7 +116,7 @@ impl CoreIpcServer {
                         Err(_) => break,
                     };
 
-                    let reply = handle_request(&raw, &dispatcher);
+                    let reply = handle_request(&raw, &dispatcher, &bookkeeping);
                     let reply_str =
                         serde_json::to_string(&reply).unwrap_or_else(|_| "[]".to_string());
                     let _ = rep.send(&reply_str, 0);
@@ -129,7 +144,7 @@ impl Drop for CoreIpcServer {
     }
 }
 
-fn handle_request(raw: &str, disp: &CoreDispatcher) -> Value {
+fn handle_request(raw: &str, disp: &CoreDispatcher, bk: &BookkeepingManager) -> Value {
     let Ok(parsed) = serde_json::from_str::<Value>(raw) else {
         return json!({"ok": false, "error": "invalid json"});
     };
@@ -149,6 +164,9 @@ fn handle_request(raw: &str, disp: &CoreDispatcher) -> Value {
         "configure" => match serde_json::from_value::<CoreConfig>(data.clone()) {
             Ok(cfg) => {
                 disp.update_config(cfg);
+                if let Some(st) = bk.storage() {
+                    st.mark_all_needs_refresh();
+                }
                 json!({"ok": true})
             }
             Err(e) => json!({"ok": false, "error": format!("invalid CoreConfig: {e}")}),
@@ -287,10 +305,17 @@ fn handle_request(raw: &str, disp: &CoreDispatcher) -> Value {
         "webpush_suspend" => {
             let until = if let (Some(cam), Some(mins), Some(wp)) = (
                 data.get("camera").and_then(Value::as_str),
-                data.get("minutes").and_then(Value::as_i64),
+                data.get("minutes")
+                    .or_else(|| data.get("duration"))
+                    .and_then(Value::as_i64),
                 disp.webpush.read().unwrap().clone(),
             ) {
-                wp.suspend_notifications(cam, mins)
+                if mins == 0 {
+                    wp.unsuspend_notifications(cam);
+                    0
+                } else {
+                    wp.suspend_notifications(cam, mins)
+                }
             } else {
                 0
             };
@@ -308,6 +333,254 @@ fn handle_request(raw: &str, disp: &CoreDispatcher) -> Value {
         "webpush_suspended_map" => {
             json!({"ok": true, "suspended": disp.suspended_map()})
         }
+        "db_init" => {
+            let run_vac = data
+                .get("run_vacuum_check")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            match bk.ensure_db(run_vac) {
+                Ok(_) => json!({"ok": true}),
+                Err(e) => json!({"ok": false, "error": e}),
+            }
+        }
+        "start_bookkeeping" => {
+            let run_vac = data
+                .get("run_vacuum_check")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            match bk.start(run_vac) {
+                Ok(()) => json!({"ok": true}),
+                Err(e) => json!({"ok": false, "error": e}),
+            }
+        }
+        "stop_before_recording_flush" => {
+            bk.stop_before_recording_flush();
+            json!({"ok": true})
+        }
+        "flush_recordings_and_stop" => {
+            bk.flush_recordings_and_stop();
+            json!({"ok": true})
+        }
+        "segment_report" => match serde_json::from_value::<SegmentReport>(data.clone()) {
+            Ok(report) => {
+                bk.reports().push(report);
+                json!({"ok": true})
+            }
+            Err(e) => json!({"ok": false, "error": format!("invalid segment_report: {e}")}),
+        },
+        "get_latest_stats" => {
+            let stats = bk
+                .stats()
+                .map(|s| s.get_latest_stats())
+                .unwrap_or_else(|| json!({}));
+            json!({"ok": true, "stats": stats})
+        }
+        "get_stats_history" => {
+            let keys: Option<Vec<String>> = data.get("keys").and_then(Value::as_array).map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(String::from)
+                    .collect()
+            });
+            let history = bk
+                .stats()
+                .map(|s| s.get_stats_history(keys.as_deref()))
+                .unwrap_or_default();
+            json!({"ok": true, "history": history})
+        }
+        "get_camera_storage_usages" => {
+            let usages = bk
+                .storage()
+                .map(|s| s.calculate_camera_usages())
+                .unwrap_or_else(|| json!({}));
+            json!({"ok": true, "usages": usages})
+        }
+        "update_genai_stats" => {
+            if let Some(st) = bk.stats() {
+                st.update_genai_stats(GenAiStatsCache {
+                    review_description_speed: data
+                        .get("review_description_speed")
+                        .and_then(Value::as_f64)
+                        .unwrap_or(0.0),
+                    review_description_dps: data
+                        .get("review_description_dps")
+                        .and_then(Value::as_f64)
+                        .unwrap_or(0.0),
+                    object_description_speed: data
+                        .get("object_description_speed")
+                        .and_then(Value::as_f64)
+                        .unwrap_or(0.0),
+                    object_description_dps: data
+                        .get("object_description_dps")
+                        .and_then(Value::as_f64)
+                        .unwrap_or(0.0),
+                });
+            }
+            json!({"ok": true})
+        }
+        "db_insert_preview" => match bk.ensure_db(false) {
+            Ok(db) => {
+                let conn = db.lock();
+                match conn.execute(
+                    "INSERT INTO previews (id, camera, path, start_time, end_time, duration)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    params![
+                        data.get("id").and_then(Value::as_str).unwrap_or(""),
+                        data.get("camera").and_then(Value::as_str).unwrap_or(""),
+                        data.get("path").and_then(Value::as_str).unwrap_or(""),
+                        data.get("start_time")
+                            .and_then(Value::as_f64)
+                            .unwrap_or(0.0),
+                        data.get("end_time").and_then(Value::as_f64).unwrap_or(0.0),
+                        data.get("duration").and_then(Value::as_f64).unwrap_or(0.0),
+                    ],
+                ) {
+                    Ok(_) => json!({"ok": true}),
+                    Err(e) => json!({"ok": false, "error": e.to_string()}),
+                }
+            }
+            Err(e) => json!({"ok": false, "error": e}),
+        },
+        "db_create_embeddings_tables" => match bk.ensure_db(false) {
+            Ok(db) => match db.create_embeddings_tables() {
+                Ok(()) => json!({"ok": true}),
+                Err(e) => json!({"ok": false, "error": e}),
+            },
+            Err(e) => json!({"ok": false, "error": e}),
+        },
+        "db_drop_embeddings_tables" => match bk.ensure_db(false) {
+            Ok(db) => match db.drop_embeddings_tables() {
+                Ok(()) => json!({"ok": true}),
+                Err(e) => json!({"ok": false, "error": e}),
+            },
+            Err(e) => json!({"ok": false, "error": e}),
+        },
+        "db_upsert_embeddings" => match bk.ensure_db(false) {
+            Ok(db) => {
+                let table = data.get("table").and_then(Value::as_str).unwrap_or("");
+                let column = data.get("column").and_then(Value::as_str).unwrap_or("");
+                let mut items = Vec::new();
+                if let Some(arr) = data.get("items").and_then(Value::as_array) {
+                    for pair in arr {
+                        if let Some(p) = pair.as_array()
+                            && p.len() >= 2
+                            && let (Some(id), Some(b64)) = (p[0].as_str(), p[1].as_str())
+                            && let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(b64)
+                        {
+                            items.push((id.to_string(), bytes));
+                        }
+                    }
+                }
+                match db.upsert_embeddings(table, column, &items) {
+                    Ok(()) => json!({"ok": true}),
+                    Err(e) => json!({"ok": false, "error": e}),
+                }
+            }
+            Err(e) => json!({"ok": false, "error": e}),
+        },
+        "db_delete_embeddings" => match bk.ensure_db(false) {
+            Ok(db) => {
+                let table = data.get("table").and_then(Value::as_str).unwrap_or("");
+                let ids: Vec<String> = data
+                    .get("ids")
+                    .and_then(Value::as_array)
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(Value::as_str)
+                            .map(String::from)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                db.delete_embeddings(table, &ids);
+                json!({"ok": true})
+            }
+            Err(e) => json!({"ok": false, "error": e}),
+        },
+        "db_insert_trigger" | "db_update_trigger" => match bk.ensure_db(false) {
+            Ok(db) => {
+                let embedding = data
+                    .get("embedding_b64")
+                    .and_then(Value::as_str)
+                    .and_then(|s| base64::engine::general_purpose::STANDARD.decode(s).ok());
+                let row = TriggerRow {
+                    camera: data
+                        .get("camera")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string(),
+                    name: data
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string(),
+                    trigger_type: data
+                        .get("type")
+                        .and_then(Value::as_str)
+                        .unwrap_or("description")
+                        .to_string(),
+                    model: data
+                        .get("model")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string(),
+                    data: data
+                        .get("data")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string(),
+                    threshold: data.get("threshold").and_then(Value::as_f64).unwrap_or(0.5),
+                    embedding,
+                    triggering_event_id: data
+                        .get("triggering_event_id")
+                        .and_then(Value::as_str)
+                        .map(String::from),
+                    last_triggered: data.get("last_triggered").and_then(Value::as_f64),
+                };
+                let res = if op == "db_insert_trigger" {
+                    db.insert_trigger(&row)
+                } else {
+                    db.update_trigger(&row)
+                };
+                match res {
+                    Ok(()) => json!({"ok": true}),
+                    Err(e) => json!({"ok": false, "error": e}),
+                }
+            }
+            Err(e) => json!({"ok": false, "error": e}),
+        },
+        "db_update_trigger_fired" => match bk.ensure_db(false) {
+            Ok(db) => {
+                let camera = data.get("camera").and_then(Value::as_str).unwrap_or("");
+                let name = data.get("name").and_then(Value::as_str).unwrap_or("");
+                let event_id = data.get("event_id").and_then(Value::as_str).unwrap_or("");
+                let ts = data.get("timestamp").and_then(Value::as_f64).unwrap_or(0.0);
+                match db.update_trigger_fired(camera, name, event_id, ts) {
+                    Ok(()) => json!({"ok": true}),
+                    Err(e) => json!({"ok": false, "error": e}),
+                }
+            }
+            Err(e) => json!({"ok": false, "error": e}),
+        },
+        "db_delete_triggers" => match bk.ensure_db(false) {
+            Ok(db) => {
+                let camera = data.get("camera").and_then(Value::as_str).unwrap_or("");
+                let names: Vec<String> = data
+                    .get("names")
+                    .and_then(Value::as_array)
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(Value::as_str)
+                            .map(String::from)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                match db.delete_triggers(camera, &names) {
+                    Ok(()) => json!({"ok": true}),
+                    Err(e) => json!({"ok": false, "error": e}),
+                }
+            }
+            Err(e) => json!({"ok": false, "error": e}),
+        },
         other => json!({"ok": false, "error": format!("unknown op: {other}")}),
     }
 }

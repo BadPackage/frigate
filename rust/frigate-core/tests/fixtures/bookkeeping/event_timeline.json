@@ -1,0 +1,405 @@
+{
+  "steps": [
+    {
+      "source_type": "tracked_object",
+      "event_type": "start",
+      "camera": "front",
+      "event_data": {
+        "id": "1700000000.0-abc123",
+        "label": "person",
+        "start_time": 1700000000.0,
+        "end_time": null,
+        "frame_time": 1700000000.0,
+        "box": [
+          100,
+          50,
+          300,
+          250
+        ],
+        "region": [
+          0,
+          0,
+          500,
+          250
+        ],
+        "score": 0.78,
+        "computed_score": 0.78,
+        "top_score": 0.78,
+        "current_zones": [],
+        "entered_zones": [],
+        "has_clip": false,
+        "has_snapshot": false,
+        "stationary": false,
+        "attributes": {},
+        "current_attributes": [],
+        "sub_label": null,
+        "snapshot": null,
+        "snapshot_clean": false,
+        "average_estimated_speed": 0.0,
+        "velocity_angle": 0.0,
+        "max_severity": null,
+        "path_data": []
+      }
+    },
+    {
+      "source_type": "tracked_object",
+      "event_type": "update",
+      "camera": "front",
+      "event_data": {
+        "id": "1700000000.0-abc123",
+        "label": "person",
+        "start_time": 1700000000.0,
+        "end_time": null,
+        "frame_time": 1700000001.0,
+        "box": [
+          150,
+          50,
+          350,
+          250
+        ],
+        "region": [
+          0,
+          0,
+          500,
+          250
+        ],
+        "score": 0.86,
+        "computed_score": 0.85,
+        "top_score": 0.86,
+        "current_zones": [
+          "driveway"
+        ],
+        "entered_zones": [
+          "driveway"
+        ],
+        "has_clip": true,
+        "has_snapshot": true,
+        "stationary": false,
+        "attributes": {},
+        "current_attributes": [],
+        "sub_label": [
+          "Alice",
+          0.91
+        ],
+        "snapshot": {
+          "score": 0.86,
+          "region": [
+            0,
+            0,
+            500,
+            250
+          ],
+          "box": [
+            150,
+            50,
+            350,
+            250
+          ],
+          "attributes": [],
+          "frame_time": 1700000001.0,
+          "area": 40000,
+          "current_estimated_speed": 2.5
+        },
+        "snapshot_clean": true,
+        "average_estimated_speed": 2.5,
+        "velocity_angle": 45.0,
+        "max_severity": "alert",
+        "path_data": [
+          [
+            [
+              0.25,
+              0.5
+            ],
+            1700000001.0
+          ]
+        ]
+      }
+    },
+    {
+      "source_type": "tracked_object",
+      "event_type": "end",
+      "camera": "front",
+      "event_data": {
+        "id": "1700000000.0-abc123",
+        "label": "person",
+        "start_time": 1700000000.0,
+        "end_time": 1700000005.0,
+        "frame_time": 1700000005.0,
+        "box": [
+          200,
+          50,
+          400,
+          250
+        ],
+        "region": [
+          0,
+          0,
+          500,
+          250
+        ],
+        "score": 0.82,
+        "computed_score": 0.85,
+        "top_score": 0.86,
+        "current_zones": [
+          "driveway"
+        ],
+        "entered_zones": [
+          "driveway"
+        ],
+        "has_clip": true,
+        "has_snapshot": true,
+        "stationary": false,
+        "attributes": {},
+        "current_attributes": [],
+        "sub_label": [
+          "Alice",
+          0.91
+        ],
+        "snapshot": {
+          "score": 0.86,
+          "region": [
+            0,
+            0,
+            500,
+            250
+          ],
+          "box": [
+            150,
+            50,
+            350,
+            250
+          ],
+          "attributes": [],
+          "frame_time": 1700000001.0,
+          "area": 40000,
+          "current_estimated_speed": 2.5
+        },
+        "snapshot_clean": true,
+        "average_estimated_speed": 2.5,
+        "velocity_angle": 45.0,
+        "max_severity": "alert",
+        "path_data": [
+          [
+            [
+              0.25,
+              0.5
+            ],
+            1700000001.0
+          ]
+        ]
+      }
+    },
+    {
+      "source_type": "api",
+      "event_type": "start",
+      "camera": "front",
+      "event_data": {
+        "id": "1700000010.0-man001",
+        "label": "doorbell",
+        "sub_label": "visitor",
+        "camera": "front",
+        "start_time": 1700000010.0,
+        "end_time": 1700000020.0,
+        "has_clip": true,
+        "has_snapshot": false,
+        "score": 1.0,
+        "type": "api"
+      }
+    }
+  ],
+  "events": [
+    {
+      "id": "1700000000.0-abc123",
+      "label": "person",
+      "camera": "front",
+      "start_time": 1700000000,
+      "end_time": 1700000005,
+      "top_score": null,
+      "false_positive": 0,
+      "zones": [
+        "driveway"
+      ],
+      "thumbnail": null,
+      "has_clip": 1,
+      "has_snapshot": 1,
+      "region": "[]",
+      "box": "[]",
+      "area": 0,
+      "sub_label": "Alice",
+      "ratio": 1.0,
+      "score": null,
+      "model_hash": "61f78c84dddf7f12b3a7d945405978b6",
+      "detector_type": "onnx",
+      "model_type": "yolox",
+      "data": {
+        "box": [
+          0.15,
+          0.1,
+          0.2,
+          0.4
+        ],
+        "region": [
+          0.0,
+          0.0,
+          0.5,
+          0.5
+        ],
+        "score": 0.86,
+        "top_score": 0.86,
+        "attributes": [],
+        "snapshot_clean": true,
+        "snapshot_frame_time": 1700000001.0,
+        "snapshot_area": 40000,
+        "snapshot_estimated_speed": 2.5,
+        "average_estimated_speed": 2.5,
+        "velocity_angle": 45.0,
+        "type": "object",
+        "max_severity": "alert",
+        "path_data": [
+          [
+            [
+              0.25,
+              0.5
+            ],
+            1700000001.0
+          ]
+        ],
+        "sub_label_score": 0.91
+      }
+    },
+    {
+      "id": "1700000010.0-man001",
+      "label": "doorbell",
+      "camera": "front",
+      "start_time": 1700000010,
+      "end_time": 1700000020,
+      "top_score": null,
+      "false_positive": 0,
+      "zones": [],
+      "thumbnail": null,
+      "has_clip": 1,
+      "has_snapshot": 0,
+      "region": "[]",
+      "box": "[]",
+      "area": 0,
+      "sub_label": "visitor",
+      "ratio": 1.0,
+      "score": null,
+      "model_hash": null,
+      "detector_type": null,
+      "model_type": null,
+      "data": {
+        "type": "api",
+        "score": 1.0,
+        "top_score": 1.0,
+        "snapshot_clean": false
+      }
+    }
+  ],
+  "timeline": [
+    {
+      "timestamp": 1700000000,
+      "camera": "front",
+      "source": "tracked_object",
+      "source_id": "1700000000.0-abc123",
+      "class_type": "visible",
+      "data": {
+        "box": [
+          0.1,
+          0.1,
+          0.2,
+          0.4
+        ],
+        "label": "person",
+        "sub_label": [
+          "Alice",
+          0.91
+        ],
+        "region": [
+          0.0,
+          0.0,
+          0.5,
+          0.5
+        ],
+        "attribute": "",
+        "score": 0.78,
+        "computed_score": 0.78,
+        "top_score": 0.78
+      }
+    },
+    {
+      "timestamp": 1700000001,
+      "camera": "front",
+      "source": "tracked_object",
+      "source_id": "1700000000.0-abc123",
+      "class_type": "entered_zone",
+      "data": {
+        "box": [
+          0.15,
+          0.1,
+          0.2,
+          0.4
+        ],
+        "label": "person",
+        "sub_label": [
+          "Alice",
+          0.91
+        ],
+        "region": [
+          0.0,
+          0.0,
+          0.5,
+          0.5
+        ],
+        "attribute": "",
+        "score": 0.86,
+        "computed_score": 0.85,
+        "top_score": 0.86,
+        "zones": [
+          "driveway"
+        ]
+      }
+    },
+    {
+      "timestamp": 1700000005,
+      "camera": "front",
+      "source": "tracked_object",
+      "source_id": "1700000000.0-abc123",
+      "class_type": "gone",
+      "data": {
+        "box": [
+          0.2,
+          0.1,
+          0.2,
+          0.4
+        ],
+        "label": "person",
+        "sub_label": [
+          "Alice",
+          0.91
+        ],
+        "region": [
+          0.0,
+          0.0,
+          0.5,
+          0.5
+        ],
+        "attribute": "",
+        "score": 0.82,
+        "computed_score": 0.85,
+        "top_score": 0.86
+      }
+    },
+    {
+      "timestamp": 1700000010,
+      "camera": "front",
+      "source": "api",
+      "source_id": "1700000010.0-man001",
+      "class_type": "external",
+      "data": {
+        "label": "doorbell",
+        "sub_label": "visitor"
+      }
+    }
+  ]
+}
