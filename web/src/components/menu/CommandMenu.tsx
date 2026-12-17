@@ -10,7 +10,6 @@ import {
   LuActivity,
   LuFileCode,
   LuLayers,
-  LuList,
   LuRotateCw,
   LuSettings,
   LuSunMoon,
@@ -34,7 +33,7 @@ import useNavigation from "@/hooks/use-navigation";
 import { useHasFullCameraAccess } from "@/hooks/use-has-full-camera-access";
 import { useUserPersistence } from "@/hooks/use-user-persistence";
 import { FrigateConfig } from "@/types/frigateConfig";
-import { settingsViewGroups, ALLOWED_VIEWS_FOR_VIEWER } from "@/types/settings";
+import { settingsPages, canOpenSetting, settingUrl } from "@/types/settings";
 
 const SECTIONS = [
   "pages",
@@ -70,8 +69,8 @@ const MENU_PAGES: MenuPage[] = [
   { icon: LuSettings, title: "menu.settings", url: "/settings" },
   {
     icon: LuActivity,
-    title: "menu.systemMetrics",
-    url: "/system#general",
+    title: "menu.systemOverview",
+    url: "/system",
     adminOnly: true,
   },
   {
@@ -80,7 +79,6 @@ const MENU_PAGES: MenuPage[] = [
     url: "/config",
     adminOnly: true,
   },
-  { icon: LuList, title: "menu.systemLogs", url: "/logs", adminOnly: true },
 ];
 
 const RECENT_LIMIT = 6;
@@ -221,24 +219,22 @@ export default function CommandMenu() {
       });
     }
 
-    for (const group of settingsViewGroups) {
-      for (const view of group.views) {
-        if (!isAdmin && !ALLOWED_VIEWS_FOR_VIEWER.includes(view)) {
-          continue;
-        }
-
-        built.push({
-          id: `settings-${view}`,
-          section: "settings",
-          // Section names repeat across groups, so the group name comes along
-          // to tell "Object detection" under cameras from the global one.
-          title: t(`menu.${view}`, { ns: "views/settings" }),
-          detail: t(`menu.${group.label}`, { ns: "views/settings" }),
-          terms: [view],
-          Icon: LuSettings,
-          onRun: goTo(`/settings?page=${view}`),
-        });
-      }
+    for (const { key, level, topic, section } of settingsPages) {
+      if (!canOpenSetting(key, isAdmin)) continue;
+      const scope = level === "camera" ? "menu.cameras" : "menu.globalConfig";
+      built.push({
+        id: `settings-${key}`,
+        section: "settings",
+        title: t(`menu.${key}`, { ns: "views/settings" }),
+        detail: t(scope, { ns: "views/settings" }),
+        terms: [
+          key,
+          section ?? "",
+          t(`directory.${topic}.title`, { ns: "views/settings" }),
+        ],
+        Icon: LuSettings,
+        onRun: goTo(settingUrl(key)),
+      });
     }
 
     built.push({

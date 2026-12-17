@@ -83,7 +83,7 @@ async function installRoutes(
 
 async function selectCamera(page: Page, friendlyName: string) {
   await page.getByRole("button", { name: "Select a camera" }).click();
-  await page.getByRole("switch", { name: friendlyName }).click();
+  await page.getByRole("menuitemradio", { name: friendlyName }).click();
 }
 
 function streamNameInputs(page: Page) {

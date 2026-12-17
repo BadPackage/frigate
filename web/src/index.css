@@ -127,15 +127,6 @@
 
   --color-neutral_variant: hsl(var(--neutral_variant));
 
-  --color-sidebar: hsl(var(--background));
-  --color-sidebar-foreground: hsl(var(--secondary-foreground));
-  --color-sidebar-primary: hsl(var(--primary));
-  --color-sidebar-primary-foreground: hsl(var(--primary-foreground));
-  --color-sidebar-accent: hsl(var(--background-alt));
-  --color-sidebar-accent-foreground: hsl(var(--primary));
-  --color-sidebar-border: hsl(var(--border));
-  --color-sidebar-ring: hsl(var(--ring));
-
   /* Breakpoints must share one unit so Tailwind can order them; keep the
      v3 pixel values for the defaults alongside the custom ones. */
   --breakpoint-*: initial;

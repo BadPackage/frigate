@@ -1,40 +1,55 @@
-/**
- * Settings page tests -- HIGH tier.
- *
- * Tests settings page rendering with content, form controls,
- * and section navigation.
- */
-
 import { test, expect } from "../../fixtures/frigate-test";
+import { viewerProfile } from "../../fixtures/mock-data/profile";
 
-test.describe("Settings Page @high", () => {
-  test("settings page renders with content", async ({ frigateApp }) => {
-    await frigateApp.goto("/settings");
-    await frigateApp.page.waitForTimeout(2000);
-    await expect(frigateApp.page.locator("#pageRoot")).toBeVisible();
-    const text = await frigateApp.page.textContent("#pageRoot");
-    expect(text?.length).toBeGreaterThan(0);
-  });
-
-  test("settings page has clickable navigation items", async ({
+test.describe("Settings directory @high @mobile", () => {
+  test("a camera editor survives refresh and Back returns to its topic", async ({
     frigateApp,
   }) => {
+    const { page } = frigateApp;
     await frigateApp.goto("/settings");
-    await frigateApp.page.waitForTimeout(2000);
-    const navItems = frigateApp.page.locator(
-      "#pageRoot button, #pageRoot [role='button'], #pageRoot a",
-    );
-    const count = await navItems.count();
-    expect(count).toBeGreaterThan(0);
+    await page.getByRole("button", { name: "Select a camera" }).click();
+    await page.getByRole("menuitemradio", { name: "Backyard" }).click();
+    await page.getByRole("link", { name: /Recordings and review/ }).click();
+    await page.getByRole("link", { name: "Recording Camera" }).click();
+    await expect(page).toHaveURL(/page=cameraRecording&camera=backyard/);
+    await page.reload();
+    await expect(
+      page.getByRole("button", { name: "Select a camera" }),
+    ).toContainText(/backyard/i);
+    await expect(
+      page.getByRole("link", { name: "View defaults" }),
+    ).toBeVisible();
+    await page.goBack();
+    await expect(
+      page.getByRole("link", { name: "Recording Defaults" }),
+    ).toBeVisible();
   });
 
-  test("settings page has form controls", async ({ frigateApp }) => {
+  test("search finds configuration fields and restores the query on Back", async ({
+    frigateApp,
+  }) => {
+    const { page } = frigateApp;
     await frigateApp.goto("/settings");
-    await frigateApp.page.waitForTimeout(2000);
-    const formElements = frigateApp.page.locator(
-      '#pageRoot input, #pageRoot button[role="switch"], #pageRoot button[role="combobox"]',
-    );
-    const count = await formElements.count();
-    expect(count).toBeGreaterThanOrEqual(0);
+    const search = page.getByRole("searchbox");
+    await search.fill("unknown-setting-xyz");
+    await expect(page.getByText(/No matching settings/)).toBeVisible();
+    await search.fill("hwaccel_args");
+    await page.getByRole("link", { name: "FFmpeg Defaults" }).click();
+    await expect(page).toHaveURL(/page=globalFfmpeg/);
+    await page.goBack();
+    await expect(search).toHaveValue("hwaccel_args");
+  });
+
+  test("viewers only see personal settings, even on an admin link", async ({
+    frigateApp,
+  }) => {
+    const { page } = frigateApp;
+    await frigateApp.installDefaults({ profile: viewerProfile() });
+    await page.goto("/settings?page=users");
+    await expect(page.locator('a[href*="page=uiSettings"]')).toBeVisible();
+    await expect(page.locator('a[href*="page=notifications"]')).toBeVisible();
+    await expect(page.locator('a[href*="page="]')).toHaveCount(2);
+    await page.getByRole("searchbox").fill("FFmpeg");
+    await expect(page.getByText(/No matching settings/)).toBeVisible();
   });
 });

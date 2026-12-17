@@ -503,7 +503,9 @@ export function useAllCameraOverrides(
   config: FrigateConfig | undefined,
   cameraName: string | undefined,
 ) {
-  const { data: schema } = useSWR<RJSFSchema>("config/schema.json");
+  const { data: schema } = useSWR<RJSFSchema>(
+    cameraName ? "config/schema.json" : null,
+  );
   return useMemo(() => {
     if (!config || !cameraName) {
       return [];

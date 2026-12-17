@@ -4,7 +4,6 @@ import {
   LuLanguages,
   LuLayers,
   LuLifeBuoy,
-  LuList,
   LuLogOut,
   LuMessageSquare,
   LuMoon,
@@ -328,23 +327,10 @@ export default function GeneralSettings({
                           ? "cursor-pointer"
                           : "flex w-full items-center p-2 text-sm"
                       }
-                      aria-label={t("menu.systemMetrics")}
+                      aria-label={t("menu.systemOverview")}
                     >
                       <LuActivity className="mr-2 size-4" />
-                      <span>{t("menu.systemMetrics")}</span>
-                    </MenuItem>
-                  </Link>
-                  <Link to="/logs">
-                    <MenuItem
-                      className={
-                        isDesktop
-                          ? "cursor-pointer"
-                          : "flex w-full items-center p-2 text-sm"
-                      }
-                      aria-label={t("menu.systemLogs")}
-                    >
-                      <LuList className="mr-2 size-4" />
-                      <span>{t("menu.systemLogs")}</span>
+                      <span>{t("menu.systemOverview")}</span>
                     </MenuItem>
                   </Link>
                   {hasProfiles && (

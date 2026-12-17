@@ -194,6 +194,7 @@ export function useHashState<S extends string>(): [
 export function useSearchEffect(
   key: string,
   callback: (value: string) => boolean,
+  preserveOtherParams = false,
 ) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -227,12 +228,26 @@ export function useSearchEffect(
     }
 
     setPendingRemoval(false);
-    navigate(location.pathname + location.hash, {
-      state: location.state,
-      replace: true,
-    });
+    const remaining = new URLSearchParams(
+      preserveOtherParams ? location.search : "",
+    );
+    remaining.delete(key);
+    navigate(
+      {
+        pathname: location.pathname,
+        search: remaining.toString(),
+        hash: location.hash,
+      },
+      {
+        state: location.state,
+        replace: true,
+      },
+    );
   }, [
     pendingRemoval,
+    key,
+    preserveOtherParams,
+    location.search,
     navigate,
     location.pathname,
     location.hash,

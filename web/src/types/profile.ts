@@ -18,17 +18,7 @@ export type ProfilesApiResponse = {
 };
 
 export type ProfileState = {
-  editingProfile: Record<string, string | null>;
+  currentProfile: string | null;
   allProfileNames: string[];
   profileFriendlyNames: Map<string, string>;
-  onSelectProfile: (
-    camera: string,
-    section: string,
-    profile: string | null,
-  ) => void;
-  onDeleteProfileSection: (
-    camera: string,
-    section: string,
-    profile: string,
-  ) => void;
 };

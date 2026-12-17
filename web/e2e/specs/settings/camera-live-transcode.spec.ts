@@ -165,7 +165,13 @@ test.describe("live stream order and transcoded streams @medium", () => {
       .poll(() => streamNames(frigateApp.page))
       .toEqual(["Main", "Sub"]);
 
-    await frigateApp.page.getByText("Snapshots", { exact: true }).click();
+    await frigateApp.page
+      .getByRole("link", { name: "Search settings" })
+      .click();
+    await frigateApp.page.getByRole("searchbox").fill("Snapshots");
+    await frigateApp.page
+      .getByRole("link", { name: "Snapshots Camera" })
+      .click();
     await frigateApp.page.getByRole("button", { name: "Save All" }).click();
 
     await expect.poll(() => capture.saved()).not.toBeNull();

@@ -42,6 +42,74 @@
       "profilePrefix": "{{profile}} profile: {{fields}}"
     }
   },
+  "directory": {
+    "search": "Search settings",
+    "placeholder": "Search settings or fields",
+    "quick": "Quick access",
+    "browse": "Browse by topic",
+    "defaults": "Defaults",
+    "destination": "{{name}} {{scope}}",
+    "camera": "Camera",
+    "selectCamera": "Select a camera",
+    "viewDefaults": "View defaults",
+    "editCamera": "Edit for a camera",
+    "matches_zero": "No matching settings. Try a different name or feature.",
+    "matches_one": "{{count}} matching setting",
+    "matches_other": "{{count}} matching settings",
+    "keywords": {
+      "cameraManagement": "add remove edit rename clone enable disable setup camera wizard rtsp password",
+      "masksAndZones": "zone editor privacy motion mask object mask polygon",
+      "uiSettings": "language theme appearance time format dashboard export import preferences browser",
+      "globalRecording": "retention storage keep days video history",
+      "cameraRecording": "retention storage keep days video history",
+      "globalFfmpeg": "hardware acceleration gpu hwaccel decoding",
+      "cameraFfmpeg": "rtsp inputs URL hardware acceleration gpu hwaccel decoding",
+      "systemGo2rtcStreams": "go2rtc rtsp restream streams",
+      "cameraOnvif": "pan tilt zoom ptz tracking",
+      "users": "password account login",
+      "systemDetectorsAndModel": "coral gpu tpu inference yolo",
+      "integrationLpr": "lpr license plates",
+      "cameraLpr": "lpr license plates",
+      "notifications": "push alerts email",
+      "roles": "permissions access"
+    },
+    "cameras": {
+      "title": "Cameras and streams",
+      "summary": "Add cameras, set up streams, and control PTZ."
+    },
+    "detection": {
+      "title": "Detection and zones",
+      "summary": "Choose objects, draw masks, and tune motion."
+    },
+    "recordings": {
+      "title": "Recordings and review",
+      "summary": "Set retention, snapshots, and review rules."
+    },
+    "display": {
+      "title": "Display and live view",
+      "summary": "Customize the interface, playback, and Birdseye."
+    },
+    "alerts": {
+      "title": "Alerts and automation",
+      "summary": "Manage notifications, profiles, triggers, and MQTT."
+    },
+    "intelligence": {
+      "title": "AI and recognition",
+      "summary": "Configure search, faces, plates, and transcription."
+    },
+    "access": {
+      "title": "Users and access",
+      "summary": "Manage accounts, roles, and sign-in options."
+    },
+    "network": {
+      "title": "Network and security",
+      "summary": "Configure connections, TLS, and the reverse proxy."
+    },
+    "maintenance": {
+      "title": "System and maintenance",
+      "summary": "Manage the database, logs, telemetry, and region grids."
+    }
+  },
   "menuDot": {
     "overrideGlobal": "This section overrides the global configuration",
     "overrideProfile": "This section is overridden by the {{profile}} profile",

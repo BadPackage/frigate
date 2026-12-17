@@ -1,117 +1,110 @@
-/**
- * The Settings page section index.
- *
- * This is the single source for which sections exist, what order they appear
- * in, and which group each one belongs to. It lives outside
- * `pages/Settings.tsx` so that callers which only need to link to a section
- * (the command menu) do not pull every settings view into their bundle.
- * `pages/Settings.tsx` maps these keys onto the components that render them.
- */
+// Each row pairs the default and camera editors for one task. Custom editors
+// have no schema section. Keep this data independent of the React views.
+function setting<G extends string | null, C extends string | null>(
+  global: G,
+  camera: C,
+  section?: string,
+) {
+  return { global, camera, section };
+}
 
-export const settingsViewGroups = [
-  {
-    label: "general",
-    views: ["uiSettings"],
-  },
-  {
-    label: "globalConfig",
-    views: [
-      "profiles",
-      "cameraManagement",
-      "globalDetect",
-      "globalObjects",
-      "globalMotion",
-      "globalFfmpeg",
-      "globalRecording",
-      "globalSnapshots",
-      "globalReview",
-      "globalAudioEvents",
-      "globalLivePlayback",
-      "globalTimestampStyle",
-    ],
-  },
-  {
-    label: "cameras",
-    views: [
-      "cameraDetect",
-      "cameraObjects",
-      "cameraMotion",
-      "motionTuner",
-      "cameraFfmpeg",
-      "cameraRecording",
-      "cameraSnapshots",
-      "masksAndZones",
-      "cameraReview",
-      "cameraAudioEvents",
-      "cameraAudioTranscription",
-      "cameraBirdseye",
-      "cameraLivePlayback",
-      "cameraNotifications",
-      "cameraFaceRecognition",
-      "cameraLpr",
-      "cameraOnvif",
-      "cameraMqttConfig",
-      "cameraTimestampStyle",
-    ],
-  },
-  {
-    label: "enrichments",
-    views: [
-      "integrationSemanticSearch",
-      "integrationGenerativeAi",
+export const settingsTopics = {
+  cameras: [
+    setting("cameraManagement", null),
+    setting("systemGo2rtcStreams", null, "go2rtc_streams"),
+    setting("globalFfmpeg", "cameraFfmpeg", "ffmpeg"),
+    setting(null, "cameraOnvif", "onvif"),
+  ],
+  detection: [
+    setting("globalDetect", "cameraDetect", "detect"),
+    setting("globalObjects", "cameraObjects", "objects"),
+    setting("globalMotion", "cameraMotion", "motion"),
+    setting(null, "masksAndZones"),
+    setting(null, "motionTuner"),
+    setting("systemDetectorsAndModel", null, "models"),
+    setting("globalAudioEvents", "cameraAudioEvents", "audio"),
+  ],
+  recordings: [
+    setting("globalRecording", "cameraRecording", "record"),
+    setting("globalSnapshots", "cameraSnapshots", "snapshots"),
+    setting("globalReview", "cameraReview", "review"),
+    setting("mediaSync", null),
+  ],
+  display: [
+    setting("uiSettings", null),
+    setting("globalLivePlayback", "cameraLivePlayback", "live"),
+    setting("systemBirdseye", "cameraBirdseye", "birdseye"),
+    setting("globalTimestampStyle", "cameraTimestampStyle", "timestamp_style"),
+    setting("systemUi", null, "ui"),
+  ],
+  alerts: [
+    setting("notifications", "cameraNotifications", "notifications"),
+    setting("profiles", null),
+    setting(null, "triggers"),
+    setting("systemMqtt", "cameraMqttConfig", "mqtt"),
+  ],
+  intelligence: [
+    setting("integrationSemanticSearch", null, "semantic_search"),
+    setting("integrationGenerativeAi", null, "genai"),
+    setting(
       "integrationFaceRecognition",
-      "integrationLpr",
-      "integrationObjectClassification",
-      "triggers",
+      "cameraFaceRecognition",
+      "face_recognition",
+    ),
+    setting("integrationLpr", "cameraLpr", "lpr"),
+    setting("integrationObjectClassification", null, "classification"),
+    setting(
       "integrationAudioTranscription",
-    ],
-  },
-  {
-    label: "system",
-    views: [
-      "systemGo2rtcStreams",
-      "systemDetectorsAndModel",
-      "systemDatabase",
-      "systemMqtt",
-      "systemBirdseye",
-      "systemTls",
-      "systemAuthentication",
-      "systemNetworking",
-      "systemProxy",
-      "systemUi",
-      "systemLogging",
-      "systemEnvironmentVariables",
-      "systemTelemetry",
-    ],
-  },
-  {
-    label: "users",
-    views: ["users", "roles"],
-  },
-  {
-    label: "notifications",
-    views: ["notifications"],
-  },
-  {
-    label: "maintenance",
-    views: ["mediaSync", "regionGrid"],
-  },
-] as const;
+      "cameraAudioTranscription",
+      "audio_transcription",
+    ),
+  ],
+  access: [
+    setting("users", null),
+    setting("roles", null),
+    setting("systemAuthentication", null, "auth"),
+  ],
+  network: [
+    setting("systemNetworking", null, "networking"),
+    setting("systemTls", null, "tls"),
+    setting("systemProxy", null, "proxy"),
+  ],
+  maintenance: [
+    setting("systemDatabase", null, "database"),
+    setting("systemLogging", null, "logger"),
+    setting("systemEnvironmentVariables", null, "environment_vars"),
+    setting("systemTelemetry", null, "telemetry"),
+    setting(null, "regionGrid"),
+  ],
+};
 
-/** `enrichments` and `debug` are reachable in the UI but have no menu entry. */
-export type SettingsType =
-  | (typeof settingsViewGroups)[number]["views"][number]
-  | "enrichments"
-  | "debug";
+export type SettingsTopic = keyof typeof settingsTopics;
+type Setting = (typeof settingsTopics)[SettingsTopic][number];
+export type SettingsType = NonNullable<Setting["global" | "camera"]>;
+export const topicNames = Object.keys(settingsTopics) as SettingsTopic[];
 
-export const allSettingsViews: SettingsType[] = [
-  ...settingsViewGroups.flatMap((group) => group.views),
-  "enrichments",
-  "debug",
-];
+export const settingsPages = topicNames.flatMap((topic) =>
+  settingsTopics[topic].flatMap((row) =>
+    (["global", "camera"] as const).flatMap((level) => {
+      const key = row[level];
+      if (!key) return [];
+      return [{ key, level, topic, row, section: row.section }];
+    }),
+  ),
+);
 
-/** Sections a viewer may open. Everything else is admin only. */
-export const ALLOWED_VIEWS_FOR_VIEWER: SettingsType[] = [
-  "uiSettings",
-  "notifications",
-];
+export function canOpenSetting(key: SettingsType, isAdmin: boolean) {
+  return isAdmin || key === "uiSettings" || key === "notifications";
+}
+
+export function settingUrl(key: SettingsType, camera?: string) {
+  const params = new URLSearchParams({ page: key });
+  if (camera) params.set("camera", camera);
+  return "/settings?" + params.toString();
+}
+
+export function topicUrl(topic: SettingsTopic, camera?: string) {
+  const params = new URLSearchParams({ topic });
+  if (camera) params.set("camera", camera);
+  return "/settings?" + params.toString();
+}
