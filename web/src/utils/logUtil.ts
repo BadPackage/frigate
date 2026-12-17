@@ -15,7 +15,10 @@ const severities: Record<string, LogSeverity> = {
   ERROR: "error",
 };
 
-function parseLine(logService: LogType, line: string): LogLine | null {
+export function parseLogLine(
+  logService: LogType,
+  line: string,
+): LogLine | null {
   if (line.trim().length === 0) return null;
 
   const match = frigateLine.exec(line);
@@ -56,14 +59,8 @@ function parseLine(logService: LogType, line: string): LogLine | null {
 
   return {
     dateStamp,
-    severity: "unknown" as LogSeverity,
+    severity: "unknown",
     section: "unknown",
     content: rest.replace(/\u200b/g, "\n"),
   };
-}
-
-export function parseLogLines(logService: LogType, logs: string[]) {
-  return logs
-    .map((line) => parseLine(logService, line))
-    .filter((value) => value != null) as LogLine[];
 }

@@ -106,6 +106,12 @@ export class ApiMocker {
       route.fulfill({ json: profile }),
     );
 
+    await this.page.route("**/api/stats/history**", (route) =>
+      route.fulfill({ json: [stats] }),
+    );
+    await this.page.route("**/api/recordings/storage", (route) =>
+      route.fulfill({ json: { front_door: { usage: 1200, bandwidth: 2 } } }),
+    );
     await this.page.route("**/api/stats", (route) =>
       route.fulfill({ json: stats }),
     );
@@ -172,10 +178,16 @@ export class ApiMocker {
     );
 
     await this.page.route("**/api/logs/**", (route) =>
-      route.fulfill({
-        contentType: "text/plain",
-        body: "2026-04-06T10:00:00.000000+00:00  INFO frigate.app: Frigate started\n2026-04-06T10:00:01.000000+00:00  INFO frigate.app: Cameras loaded\n",
-      }),
+      route.request().url().includes("stream=true")
+        ? route.fulfill({ body: "" })
+        : route.fulfill({
+            json: {
+              totalLines: 1,
+              lines: [
+                "2026-04-06T10:00:00.000000+00:00  INFO frigate.app: Frigate started",
+              ],
+            },
+          }),
     );
 
     await this.page.route("**/api/config/raw", (route) =>

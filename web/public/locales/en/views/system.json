@@ -14,6 +14,7 @@
   },
   "title": "System",
   "metrics": "System metrics",
+  "scale": "0 to {{value}}{{unit}}",
   "showAllTabs": "Show all tabs",
   "showLessTabs": "Show less",
   "health": {
@@ -114,6 +115,33 @@
     }
   },
   "logs": {
+    "details": "Log details",
+    "copyMessage": "Copy message",
+    "help": {
+      "title": "Related documentation",
+      "cleanup": "Automatic storage cleanup",
+      "acceleration": "Set up hardware acceleration",
+      "verify": "Verify hardware acceleration",
+      "shm": "Calculate shared memory size"
+    },
+    "services": {
+      "frigate": "Frigate",
+      "http": "HTTP",
+      "stream": "Stream"
+    },
+    "search": "Search loaded logs",
+    "latest": "Jump to latest",
+    "loading": "Loading logs…",
+    "failed": "Could not load logs",
+    "empty": "No matching lines",
+    "ready": "Connecting",
+    "live": "Live",
+    "disconnected": "Disconnected",
+    "paused": "Paused",
+    "older": "Load older",
+    "all": "Include all older lines",
+    "lines_one": "{{count}} line",
+    "lines_other": "{{count}} lines",
     "websocket": {
       "label": "Messages",
       "pause": "Pause",
@@ -142,7 +170,8 @@
       }
     },
     "download": {
-      "label": "Download Logs"
+      "label": "Download Logs",
+      "error": "Could not download logs"
     },
     "copy": {
       "label": "Copy to Clipboard",
@@ -218,6 +247,7 @@
     }
   },
   "storage": {
+    "unavailable": "Storage information unavailable",
     "title": "Storage",
     "overview": "Overview",
     "recordings": {

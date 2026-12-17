@@ -3,7 +3,7 @@ export type LogData = {
   lines: string[];
 };
 
-export type LogSeverity = "info" | "warning" | "error" | "debug";
+export type LogSeverity = "info" | "warning" | "error" | "debug" | "unknown";
 
 export type LogLine = {
   dateStamp: string;

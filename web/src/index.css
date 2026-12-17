@@ -558,3 +558,7 @@ html {
 .react-grid-layout .react-grid-item {
   transition: none !important;
 }
+
+@utility system-card {
+  @apply min-w-0 rounded-xl border border-secondary bg-background_alt p-4;
+}

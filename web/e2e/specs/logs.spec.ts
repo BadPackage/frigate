@@ -230,3 +230,76 @@ test.describe("Logs — mobile @medium @mobile", () => {
     });
   });
 });
+
+test.describe("System and logs navigation @medium", () => {
+  test("reload and Back preserve the active section and log service", async ({
+    frigateApp,
+  }) => {
+    const { page } = frigateApp;
+    await frigateApp.goto("/system#cameras");
+    await page.getByLabel("Select Storage", { exact: true }).click();
+    await expect(page).toHaveURL(/\/system#storage$/);
+    await page.reload();
+    await expect(
+      page.getByLabel("Select Storage", { exact: true }),
+    ).toHaveAttribute("aria-current", "page");
+    await page.getByLabel("Select Logs", { exact: true }).click();
+    await page.getByLabel("Select http", { exact: true }).click();
+    await expect(page).toHaveURL(/\/logs#http$/);
+    await page.reload();
+    await expect(
+      page.getByLabel("Select http", { exact: true }),
+    ).toHaveAttribute("aria-current", "page");
+    await page.goBack();
+    await expect(
+      page.getByLabel("Select frigate", { exact: true }),
+    ).toHaveAttribute("aria-current", "page");
+    await page.goBack();
+    await expect(
+      page.getByLabel("Select Storage", { exact: true }),
+    ).toHaveAttribute("aria-current", "page");
+  });
+
+  test("search and severity changes keep the current stream", async ({
+    frigateApp,
+  }) => {
+    const { page } = frigateApp;
+    let requests = 0;
+    await page.route("**/api/logs/frigate?*", (route) => {
+      requests++;
+      return route.request().url().includes("stream=true")
+        ? route.fulfill({ body: "" })
+        : route.fulfill({
+            json: logsJsonBody([
+              "2026-04-06T10:00:00Z INFO frigate.app: Camera online",
+              "2026-04-06T10:00:01Z ERROR frigate.app: Lost connection",
+            ]),
+          });
+    });
+    await frigateApp.goto("/logs");
+    const search = page.getByRole("searchbox");
+    await expect(page.getByText("Camera online")).toBeVisible();
+    await search.fill("LOST");
+    await expect(page.getByText("Camera online")).toHaveCount(0);
+    await expect(page.getByText("Lost connection")).toBeVisible();
+    await search.clear();
+    await page.getByRole("button", { name: "Error", exact: true }).click();
+    await expect(page.getByText("Camera online")).toHaveCount(0);
+    expect(requests).toBe(2);
+  });
+});
+
+test("Logs show the full message in the details panel @medium", async ({
+  frigateApp,
+}) => {
+  const { page } = frigateApp;
+  await frigateApp.goto("/logs");
+  await page
+    .getByRole("button", { name: "Frigate started", exact: true })
+    .click();
+  const panel = page.getByRole("dialog", { name: "Log details" });
+  await expect(panel.getByText("Frigate started")).toBeVisible();
+  await expect(
+    panel.getByRole("button", { name: "Copy message" }),
+  ).toBeVisible();
+});

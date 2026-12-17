@@ -1,7 +1,8 @@
-import useSWR from "swr";
+import { SystemGraph } from "@/components/graph/SystemGraph";
+
 import { FrigateStats, GpuInfo } from "@/types/stats";
-import { startTransition, useEffect, useMemo, useState } from "react";
-import { useFrigateStats } from "@/api/ws";
+import { useMemo, useState } from "react";
+
 import {
   DetectorCpuThreshold,
   DetectorMemThreshold,
@@ -18,77 +19,18 @@ import {
 } from "@/components/ui/popover";
 import GPUInfoDialog from "@/components/overlay/GPUInfoDialog";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ThresholdBarGraph } from "@/components/graph/SystemGraph";
+
 import { cn } from "@/lib/utils";
 import { useTranslation } from "react-i18next";
 import { CiCircleAlert } from "react-icons/ci";
 
-type GeneralMetricsProps = {
-  lastUpdated: number;
-  setLastUpdated: (last: number) => void;
-  isActive: boolean;
-};
 export default function GeneralMetrics({
-  lastUpdated,
-  setLastUpdated,
-  isActive,
-}: GeneralMetricsProps) {
+  statsHistory,
+}: {
+  statsHistory: FrigateStats[];
+}) {
   const { t } = useTranslation(["views/system"]);
   const [showVainfo, setShowVainfo] = useState(false);
-
-  const { data: initialStats, mutate: refreshStats } = useSWR<FrigateStats[]>(
-    [
-      "stats/history",
-      {
-        keys: "detectors.inference_speed,detectors.cpu,detectors.mem,gpu_usages,processes.cpu,processes.mem,service.last_updated",
-      },
-    ],
-    {
-      revalidateOnFocus: false,
-    },
-  );
-
-  const [statsHistory, setStatsHistory] = useState<FrigateStats[]>([]);
-  const updatedStats = useFrigateStats();
-
-  useEffect(() => {
-    if (initialStats == undefined || initialStats.length == 0) {
-      return;
-    }
-
-    if (statsHistory.length == 0) {
-      startTransition(() => setStatsHistory(initialStats));
-      return;
-    }
-
-    if (!isActive || !updatedStats) {
-      return;
-    }
-
-    if (updatedStats.service.last_updated > lastUpdated) {
-      setStatsHistory([...statsHistory.slice(1), updatedStats]);
-      setLastUpdated(updatedStats.service.last_updated);
-    }
-  }, [
-    initialStats,
-    updatedStats,
-    statsHistory,
-    lastUpdated,
-    setLastUpdated,
-    isActive,
-  ]);
-
-  useEffect(() => {
-    if (isActive && statsHistory.length > 0) {
-      refreshStats().then((freshStats) => {
-        if (freshStats && freshStats.length > 0) {
-          setStatsHistory(freshStats);
-        }
-      });
-    }
-    // only re-fetch when tab becomes active, not on data changes
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isActive]);
 
   const [canGetGpuInfo, gpuType] = useMemo<[boolean, GpuInfo]>(() => {
     let vaCount = 0;
@@ -129,7 +71,7 @@ export default function GeneralMetrics({
           series[key] = { name: key, data: [] };
         }
 
-        series[key].data.push({ x: statsIdx + 1, y: stats.inference_speed });
+        series[key].data.push({ x: statsIdx, y: stats.inference_speed });
       });
     });
     return Object.values(series);
@@ -158,7 +100,7 @@ export default function GeneralMetrics({
 
         if (data != undefined) {
           series[key].data.push({
-            x: statsIdx + 1,
+            x: statsIdx,
             y: data,
           });
         }
@@ -188,7 +130,7 @@ export default function GeneralMetrics({
 
         if (detStats.mem != undefined) {
           series[key].data.push({
-            x: statsIdx + 1,
+            x: statsIdx,
             y: detStats.mem,
           });
         }
@@ -219,7 +161,7 @@ export default function GeneralMetrics({
 
         if (stats.gpu) {
           hasValidGpu = true;
-          series[key].data.push({ x: statsIdx + 1, y: stats.gpu.slice(0, -1) });
+          series[key].data.push({ x: statsIdx, y: stats.gpu.slice(0, -1) });
         }
       });
     });
@@ -253,7 +195,7 @@ export default function GeneralMetrics({
 
         if (stats.mem) {
           hasValidGpu = true;
-          series[key].data.push({ x: statsIdx + 1, y: stats.mem.slice(0, -1) });
+          series[key].data.push({ x: statsIdx, y: stats.mem.slice(0, -1) });
         }
       });
     });
@@ -287,7 +229,7 @@ export default function GeneralMetrics({
 
         if (stats.enc) {
           hasValidGpu = true;
-          series[key].data.push({ x: statsIdx + 1, y: stats.enc.slice(0, -1) });
+          series[key].data.push({ x: statsIdx, y: stats.enc.slice(0, -1) });
         }
       });
     });
@@ -321,7 +263,7 @@ export default function GeneralMetrics({
 
         if (stats.dec) {
           hasValidGpu = true;
-          series[key].data.push({ x: statsIdx + 1, y: stats.dec.slice(0, -1) });
+          series[key].data.push({ x: statsIdx, y: stats.dec.slice(0, -1) });
         }
       });
     });
@@ -355,7 +297,7 @@ export default function GeneralMetrics({
 
         if (stats?.temp !== undefined) {
           hasValidGpu = true;
-          series[key].data.push({ x: statsIdx + 1, y: stats.temp });
+          series[key].data.push({ x: statsIdx, y: stats.temp });
         }
       });
     });
@@ -408,7 +350,7 @@ export default function GeneralMetrics({
 
         if (procStats.cpu != undefined) {
           series[key].data.push({
-            x: statsIdx + 1,
+            x: statsIdx,
             y: procStats.cpu,
           });
         }
@@ -441,7 +383,7 @@ export default function GeneralMetrics({
 
         if (procStats.mem) {
           series[key].data.push({
-            x: statsIdx + 1,
+            x: statsIdx,
             y: procStats.mem,
           });
         }
@@ -458,24 +400,22 @@ export default function GeneralMetrics({
         setShowGpuInfo={setShowVainfo}
       />
 
-      <div className="mt-4 scrollbar-container flex size-full flex-col overflow-y-auto">
+      <div className="scrollbar-container flex size-full flex-col overflow-y-auto">
         <div className="text-sm font-medium text-muted-foreground">
           {t("general.detector.title")}
         </div>
         <div className="mt-4 grid w-full grid-cols-1 gap-2 sm:grid-cols-3">
           {statsHistory.length != 0 ? (
-            <div className="rounded-lg bg-background_alt p-2.5 md:rounded-2xl">
+            <div className="system-card">
               <div className="mb-5">{t("general.detector.inferenceSpeed")}</div>
               {detInferenceTimeSeries.map((series) => (
-                <ThresholdBarGraph
+                <SystemGraph
                   key={series.name}
-                  graphId={`${series.name}-inference`}
                   name={series.name}
                   unit="ms"
                   threshold={InferenceThreshold}
                   updateTimes={updateTimes}
                   data={[series]}
-                  isActive={isActive}
                 />
               ))}
             </div>
@@ -483,7 +423,7 @@ export default function GeneralMetrics({
             <Skeleton className="aspect-video w-full rounded-lg md:rounded-2xl" />
           )}
           {statsHistory.length != 0 ? (
-            <div className="rounded-lg bg-background_alt p-2.5 md:rounded-2xl">
+            <div className="system-card">
               <div className="mb-5 flex flex-row items-center justify-between">
                 {t("general.detector.cpuUsage")}
                 <Popover>
@@ -506,15 +446,13 @@ export default function GeneralMetrics({
                 </Popover>
               </div>
               {detCpuSeries.map((series) => (
-                <ThresholdBarGraph
+                <SystemGraph
                   key={series.name}
-                  graphId={`${series.name}-cpu`}
                   unit="%"
                   name={series.name}
                   threshold={DetectorCpuThreshold}
                   updateTimes={updateTimes}
                   data={[series]}
-                  isActive={isActive}
                 />
               ))}
             </div>
@@ -522,18 +460,16 @@ export default function GeneralMetrics({
             <Skeleton className="aspect-video w-full" />
           )}
           {statsHistory.length != 0 ? (
-            <div className="rounded-lg bg-background_alt p-2.5 md:rounded-2xl">
+            <div className="system-card">
               <div className="mb-5">{t("general.detector.memoryUsage")}</div>
               {detMemSeries.map((series) => (
-                <ThresholdBarGraph
+                <SystemGraph
                   key={series.name}
-                  graphId={`${series.name}-mem`}
                   unit="%"
                   name={series.name}
                   threshold={DetectorMemThreshold}
                   updateTimes={updateTimes}
                   data={[series]}
-                  isActive={isActive}
                 />
               ))}
             </div>
@@ -570,20 +506,18 @@ export default function GeneralMetrics({
               {statsHistory[0]?.gpu_usages && (
                 <>
                   {statsHistory.length != 0 ? (
-                    <div className="rounded-lg bg-background_alt p-2.5 md:rounded-2xl">
+                    <div className="system-card">
                       <div className="mb-5">
                         {t("general.hardwareInfo.gpuUsage")}
                       </div>
                       {gpuSeries.map((series) => (
-                        <ThresholdBarGraph
+                        <SystemGraph
                           key={series.name}
-                          graphId={`${series.name}-gpu`}
                           name={series.name}
                           unit="%"
                           threshold={GPUUsageThreshold}
                           updateTimes={updateTimes}
                           data={[series]}
-                          isActive={isActive}
                         />
                       ))}
                     </div>
@@ -593,20 +527,18 @@ export default function GeneralMetrics({
                   {statsHistory.length != 0 ? (
                     <>
                       {gpuMemSeries && (
-                        <div className="rounded-lg bg-background_alt p-2.5 md:rounded-2xl">
+                        <div className="system-card">
                           <div className="mb-5">
                             {t("general.hardwareInfo.gpuMemory")}
                           </div>
                           {gpuMemSeries.map((series) => (
-                            <ThresholdBarGraph
+                            <SystemGraph
                               key={series.name}
-                              graphId={`${series.name}-mem`}
                               unit="%"
                               name={series.name}
                               threshold={GPUMemThreshold}
                               updateTimes={updateTimes}
                               data={[series]}
-                              isActive={isActive}
                             />
                           ))}
                         </div>
@@ -618,20 +550,18 @@ export default function GeneralMetrics({
                   {statsHistory.length != 0 ? (
                     <>
                       {gpuEncSeries && gpuEncSeries?.length != 0 && (
-                        <div className="rounded-lg bg-background_alt p-2.5 md:rounded-2xl">
+                        <div className="system-card">
                           <div className="mb-5">
                             {t("general.hardwareInfo.gpuEncoder")}
                           </div>
                           {gpuEncSeries.map((series) => (
-                            <ThresholdBarGraph
+                            <SystemGraph
                               key={series.name}
-                              graphId={`${series.name}-enc`}
                               unit="%"
                               name={series.name}
                               threshold={GPUMemThreshold}
                               updateTimes={updateTimes}
                               data={[series]}
-                              isActive={isActive}
                             />
                           ))}
                         </div>
@@ -643,20 +573,18 @@ export default function GeneralMetrics({
                   {statsHistory.length != 0 ? (
                     <>
                       {gpuDecSeries && gpuDecSeries?.length != 0 && (
-                        <div className="rounded-lg bg-background_alt p-2.5 md:rounded-2xl">
+                        <div className="system-card">
                           <div className="mb-5">
                             {t("general.hardwareInfo.gpuDecoder")}
                           </div>
                           {gpuDecSeries.map((series) => (
-                            <ThresholdBarGraph
+                            <SystemGraph
                               key={series.name}
-                              graphId={`${series.name}-dec`}
                               unit="%"
                               name={series.name}
                               threshold={GPUMemThreshold}
                               updateTimes={updateTimes}
                               data={[series]}
-                              isActive={isActive}
                             />
                           ))}
                         </div>
@@ -668,20 +596,18 @@ export default function GeneralMetrics({
                   {statsHistory.length != 0 ? (
                     <>
                       {gpuTempSeries && gpuTempSeries?.length != 0 && (
-                        <div className="rounded-lg bg-background_alt p-2.5 md:rounded-2xl">
+                        <div className="system-card">
                           <div className="mb-5">
                             {t("general.hardwareInfo.gpuTemperature")}
                           </div>
                           {gpuTempSeries.map((series) => (
-                            <ThresholdBarGraph
+                            <SystemGraph
                               key={series.name}
-                              graphId={`${series.name}-temp`}
                               name={series.name}
                               unit="°C"
                               threshold={DetectorTempThreshold}
                               updateTimes={updateTimes}
                               data={[series]}
-                              isActive={isActive}
                             />
                           ))}
                         </div>
@@ -696,51 +622,45 @@ export default function GeneralMetrics({
           </>
         )}
 
-        <div className="mt-4 text-sm font-medium text-muted-foreground">
-          {t("general.otherProcesses.title")}
-        </div>
-        <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
-          {statsHistory.length != 0 ? (
-            <div className="rounded-lg bg-background_alt p-2.5 md:rounded-2xl">
-              <div className="mb-5">
-                {t("general.otherProcesses.processCpuUsage")}
-              </div>
-              {otherProcessCpuSeries.map((series, index) => (
-                <ThresholdBarGraph
-                  key={`other-process-cpu-${index}`}
-                  graphId={`other-process-cpu-${index}`}
-                  unit="%"
-                  threshold={DetectorCpuThreshold}
-                  updateTimes={updateTimes}
-                  data={[series]}
-                  isActive={isActive}
-                />
-              ))}
+        {(otherProcessCpuSeries.length > 0 ||
+          otherProcessMemSeries.length > 0) && (
+          <>
+            <div className="mt-4 text-sm font-medium text-muted-foreground">
+              {t("general.otherProcesses.title")}
             </div>
-          ) : (
-            <Skeleton className="aspect-tall w-full" />
-          )}
-          {statsHistory.length != 0 ? (
-            <div className="rounded-lg bg-background_alt p-2.5 md:rounded-2xl">
-              <div className="mb-5">
-                {t("general.otherProcesses.processMemoryUsage")}
+            <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <div className="system-card">
+                <div className="mb-5">
+                  {t("general.otherProcesses.processCpuUsage")}
+                </div>
+                {otherProcessCpuSeries.map((series, index) => (
+                  <SystemGraph
+                    key={`other-process-cpu-${index}`}
+                    unit="%"
+                    threshold={DetectorCpuThreshold}
+                    updateTimes={updateTimes}
+                    data={[series]}
+                  />
+                ))}
               </div>
-              {otherProcessMemSeries.map((series, index) => (
-                <ThresholdBarGraph
-                  key={`other-process-mem-${index}`}
-                  graphId={`other-process-mem-${index}`}
-                  unit="%"
-                  threshold={DetectorMemThreshold}
-                  updateTimes={updateTimes}
-                  data={[series]}
-                  isActive={isActive}
-                />
-              ))}
+
+              <div className="system-card">
+                <div className="mb-5">
+                  {t("general.otherProcesses.processMemoryUsage")}
+                </div>
+                {otherProcessMemSeries.map((series, index) => (
+                  <SystemGraph
+                    key={`other-process-mem-${index}`}
+                    unit="%"
+                    threshold={DetectorMemThreshold}
+                    updateTimes={updateTimes}
+                    data={[series]}
+                  />
+                ))}
+              </div>
             </div>
-          ) : (
-            <Skeleton className="aspect-tall w-full" />
-          )}
-        </div>
+          </>
+        )}
       </div>
     </>
   );

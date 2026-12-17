@@ -48,7 +48,7 @@ export default function NoticesPane({ filter }: NoticesPaneProps) {
       <div className="text-md font-medium text-primary-variant">
         {t("health.notices.title")}
       </div>
-      <div className="rounded-lg bg-background_alt p-2.5 md:rounded-2xl">
+      <div className="system-card">
         {loading ? (
           <Skeleton className="h-24 w-full" />
         ) : problems.length === 0 ? (
@@ -84,7 +84,7 @@ export default function NoticesPane({ filter }: NoticesPaneProps) {
               </Button>
             )}
           </div>
-          <div className="rounded-lg bg-background_alt p-2.5 md:rounded-2xl">
+          <div className="system-card">
             {shownHidden === undefined ? (
               <Skeleton className="h-10 w-full" />
             ) : shownHidden.length === 0 ? (
