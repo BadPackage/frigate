@@ -1303,15 +1303,8 @@
       "selectPreset": "Selecteren preset",
       "manualPlaceholder": "Voer FFmpeg-argumenten in",
       "presetLabels": {
-        "preset-rpi-64-h264": "Raspberry Pi (H.264)",
-        "preset-rpi-64-h265": "Raspberry Pi (H.265)",
-        "preset-vaapi": "VAAPI (Intel/AMD GPU)",
-        "preset-intel-qsv-h264": "Intel QuickSync (H.264)",
-        "preset-intel-qsv-h265": "Intel QuickSync (H.265)",
+        "preset-vaapi": "VAAPI (AMD GPU)",
         "preset-nvidia": "NVIDIA GPU",
-        "preset-jetson-h264": "NVIDIA Jetson (H.264)",
-        "preset-jetson-h265": "NVIDIA Jetson (H.265)",
-        "preset-rkmpp": "Rockchip RKMPP",
         "preset-http-jpeg-generic": "HTTP JPEG (Generiek)",
         "preset-http-mjpeg-generic": "HTTP MJPEG (Generiek)",
         "preset-http-reolink": "HTTP - Reolink Camera's",
@@ -1637,7 +1630,7 @@
     "faceRecognition": {
       "globalDisabled": "De verrijking voor gezichtsherkenning moet zijn ingeschakeld om gezichtsherkenningsfuncties op deze camera te laten werken.",
       "personNotTracked": "Gezichtsherkenning vereist dat het object 'person' wordt gevolgd. Schakel 'person' in bij Objecten voor deze camera.",
-      "modelSizeLarge": "Het 'large'-model vereist een GPU of NPU voor redelijke prestaties. Gebruik 'small' op systemen met alleen een CPU."
+      "modelSizeLarge": "Het 'large'-model vereist een GPU voor redelijke prestaties. Gebruik 'small' op systemen met alleen een CPU."
     },
     "lpr": {
       "globalDisabled": "De verrijking voor kentekenherkenning moet zijn ingeschakeld om LPR-functies op deze camera te laten werken.",

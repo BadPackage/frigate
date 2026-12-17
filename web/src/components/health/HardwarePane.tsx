@@ -39,12 +39,7 @@ function Card({
   children: React.ReactNode;
 }) {
   return (
-    <div
-      className={cn(
-        "rounded-lg bg-background_alt p-2.5 pb-5 md:rounded-2xl",
-        className,
-      )}
-    >
+    <div className={cn("system-card", className)}>
       <div className="mb-5 flex flex-col">
         <div className="flex items-center gap-3">
           <span>{title}</span>

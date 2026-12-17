@@ -45,32 +45,30 @@ Examples of available modules are:
 - `frigate.app`
 - `frigate.mqtt`
 - `frigate.object_detection.base`
-- `detector.<detector_name>`
+- `frigate.detector.<device>` (for example `frigate.detector.onnx:0`)
 - `watchdog.<camera_name>`
 - `ffmpeg.<camera_name>.<sorted_roles>` NOTE: All FFmpeg logs are sent as `error` level.
 
-#### Go2RTC Logging
+#### Stream server logging
 
-See [the go2rtc docs](https://github.com/AlexxIT/go2rtc?tab=readme-ov-file#module-log) for logging configuration
+The stream server logs as `frigate.stream`. Set it to `debug` to see each connection attempt and the output of the FFmpeg processes it runs:
 
 ```yaml
-go2rtc:
-  streams:
-    # ...
-  log:
-    exec: trace
+logger:
+  logs:
+    frigate.stream: debug
 ```
 
 ### `environment_vars`
 
-This section sets environment variables in the Frigate process for those unable to modify the environment of the container, like within Home Assistant OS. It's meant for process settings such as `LIBVA_DRIVER_NAME` or the TensorFlow thread counts below. Docker users should set environment variables in their `docker run` command (`-e LIBVA_DRIVER_NAME=i965`) or `docker-compose.yml` file (`environment:` section) instead. Values set here are stored in plain text in your config file, so credentials belong in `secrets.yaml`, Docker environment variables, or Docker secrets instead.
+This section sets environment variables in the Frigate process for those unable to modify the environment of the container, like within Home Assistant OS. It's meant for process settings such as `LIBVA_DRIVER_NAME`. Docker users should set environment variables in their `docker run` command (`-e LIBVA_DRIVER_NAME=i965`) or `docker-compose.yml` file (`environment:` section) instead. Values set here are stored in plain text in your config file, so credentials belong in `secrets.yaml`, Docker environment variables, or Docker secrets instead.
 
 Besides `FRIGATE_` names, only these are accepted, and a variable already set in the container environment keeps its container value:
 
 - `LIBVA_DRIVER_NAME` and `HSA_OVERRIDE_GFX_VERSION`
-- `TF_INTRA_OP_PARALLELISM_THREADS`, `TF_INTER_OP_PARALLELISM_THREADS`, `TF_DATASET_THREAD_POOL_SIZE`, and `SHM_MAX_FRAMES`
-- `USE_FP16`, `HF_HUB_OFFLINE`, and `TRANSFORMERS_OFFLINE`
-- `HF_ENDPOINT`, `GITHUB_ENDPOINT`, `GITHUB_RAW_ENDPOINT`, and `TF_KERAS_MOBILENET_V2_WEIGHTS_URL` (an `http://` or `https://` URL)
+- `SHM_MAX_FRAMES`
+- `USE_FP16` and `HF_HUB_OFFLINE`
+- `HF_ENDPOINT`, `GITHUB_ENDPOINT`, and `GITHUB_RAW_ENDPOINT` (an `http://` or `https://` URL)
 
 Any other name is ignored with a warning and must be set in the container environment.
 
@@ -93,35 +91,7 @@ Names prefixed with `FRIGATE_` can also be referenced elsewhere in your configur
 
 ```yaml
 environment_vars:
-  LIBVA_DRIVER_NAME: i965
-```
-
-</TabItem>
-</ConfigTabs>
-
-#### TensorFlow Thread Configuration
-
-If you encounter thread creation errors during classification model training, you can limit TensorFlow's thread usage:
-
-<ConfigTabs>
-<TabItem value="ui">
-
-Navigate to <NavPath path="Settings > System > Environment variables" /> and add the following variables:
-
-| Variable                          | Description                                    |
-| --------------------------------- | ---------------------------------------------- |
-| `TF_INTRA_OP_PARALLELISM_THREADS` | Threads within operations (`0` = use default)  |
-| `TF_INTER_OP_PARALLELISM_THREADS` | Threads between operations (`0` = use default) |
-| `TF_DATASET_THREAD_POOL_SIZE`     | Data pipeline threads (`0` = use default)      |
-
-</TabItem>
-<TabItem value="yaml">
-
-```yaml
-environment_vars:
-  TF_INTRA_OP_PARALLELISM_THREADS: "2" # Threads within operations (0 = use default)
-  TF_INTER_OP_PARALLELISM_THREADS: "2" # Threads between operations (0 = use default)
-  TF_DATASET_THREAD_POOL_SIZE: "2" # Data pipeline threads (0 = use default)
+  LIBVA_DRIVER_NAME: radeonsi
 ```
 
 </TabItem>
@@ -223,7 +193,7 @@ Navigate to <NavPath path="Settings > System > Detection models" /> and, on the 
 
 | Field                                         | Description                          |
 | --------------------------------------------- | ------------------------------------ |
-| **Custom object detector model path**         | Path to the custom model file        |
+| **Custom object detector model path**         | Path to the custom ONNX model file   |
 | **Object detection model input width**        | Model input width (default: 320)     |
 | **Object detection model input height**       | Model input height (default: 320)    |
 | **Advanced > Model Input Tensor Shape**       | Input tensor shape: `nhwc` or `nchw` |
@@ -236,8 +206,8 @@ Navigate to <NavPath path="Settings > System > Detection models" /> and, on the 
 # Optional: model config
 models:
   - devices:
-      - openvino:GPU
-    path: /path/to/model
+      - onnx:0
+    path: /path/to/model.onnx
     width: 320
     height: 320
     input_tensor: "nhwc"
@@ -283,7 +253,7 @@ Some labels have special handling and modifications can disable functionality.
 
 ## Network Configuration
 
-Frigate exposes a few networking options. IPv6 and the listen ports are set in the `networking` configuration (or from the Settings UI); more advanced changes require [customizing the bundled Nginx configuration](#customizing-the-nginx-configuration).
+Frigate exposes a few networking options. IPv6 and the listen ports are set in the `networking` configuration (or from the Settings UI).
 
 ### Enabling IPv6
 
@@ -308,7 +278,7 @@ networking:
 
 ### Listen on different ports
 
-You can change the ports Nginx uses for listening. The internal port (unauthenticated) and external port (authenticated) can be changed independently. You can also specify an IP address using the format `ip:port` if you wish to bind the port to a specific interface. This may be useful for example to prevent exposing the internal port outside the container.
+You can change the ports Frigate's HTTP server listens on. The internal port (unauthenticated) and external port (authenticated) can be changed independently. You can also specify an IP address using the format `ip:port` if you wish to bind the port to a specific interface. This may be useful for example to prevent exposing the internal port outside the container.
 
 <ConfigTabs>
 <TabItem value="ui">
@@ -339,23 +309,9 @@ This setting is for advanced users. For the majority of use cases it's recommend
 
 The internal and external ports must be different port numbers, and Frigate will refuse to start otherwise. Requests arriving on the internal port are treated as authenticated admins, so pointing both at the same port would remove authentication from the external one.
 
-Nginx binds these ports when it starts, so port changes only take effect after Frigate restarts.
+The HTTP server binds these ports when the container starts, so port changes only take effect after the container restarts. Ports below 1024 need the HTTP server to run as root: add `http` to `FRIGATE_ROOT_SERVICES` (see [Running as a non-root user](/configuration/non_root)).
 
 :::
-
-### Customizing the Nginx configuration
-
-More advanced changes to Frigate's internal network configuration can be made by bind mounting your own `nginx.conf` into the container. For example:
-
-```yaml
-services:
-  frigate:
-    container_name: frigate
-    ...
-    volumes:
-      ...
-      - /path/to/your/nginx.conf:/usr/local/nginx/conf/nginx.conf
-```
 
 ## Base path
 
@@ -407,22 +363,9 @@ To do this:
 2. Update the `ffmpeg.path` in your Frigate config to `/config/custom-ffmpeg`.
 3. Restart Frigate and the custom version will be used if the steps above were done correctly.
 
-Both binaries have to be executable by Frigate's unprivileged runtime user, so `chmod 755` them after extracting. go2rtc runs as its own user, so the build must be world-executable for go2rtc to use it (`ffmpeg:` sources, the birdseye restream and transcoded live streams). The startup ownership sweep runs only once, so anything you add to `/config` later keeps whatever ownership and mode you gave it.
+Both binaries have to be executable by Frigate's unprivileged runtime user, so `chmod 755` them after extracting. The startup ownership sweep runs only once, so anything you add to `/config` later keeps whatever ownership and mode you gave it.
 
-There is one exception, and it only affects [`FRIGATE_ROOT_SERVICES`](/configuration/non_root#keeping-individual-services-root) listing `frigate` or `go2rtc`. That mode runs the listed service as root while still handing `/config` to the unprivileged runtime user, so anything running as that user could swap the binary and gain root. A build inside any of Frigate's writable volumes (`/config`, `/media/frigate`, the cache and shm dirs) is ignored by the root service, which uses the bundled one and logs a warning. A service that is not listed keeps using the custom build. Keep the build somewhere root-owned (any absolute `ffmpeg.path` works, so a read-only bind mount such as `/opt/custom-ffmpeg` is enough) if you need both. The default mode and `FRIGATE_RUN_AS_ROOT=true` are unaffected and behave exactly as they always have.
-
-### Custom go2rtc version
-
-Frigate currently includes go2rtc v1.10.0, there may be certain cases where you want to run a different version of go2rtc.
-
-To do this:
-
-1. Download the go2rtc build to the `/config` folder.
-2. Rename the build to `go2rtc`.
-3. Give `go2rtc` execute permission for all users (`chmod 755`). It runs as its own `go2rtc` user, which doesn't own the file, so owner-only execute permission isn't enough.
-4. Restart Frigate and the custom version will be used, you can verify by checking go2rtc logs.
-
-The same exception applies, and again only to [`FRIGATE_ROOT_SERVICES`](/configuration/non_root#keeping-individual-services-root) listing `go2rtc`: the binary is ignored there and the embedded one is used, with a warning in the log. Unlike `ffmpeg.path`, the go2rtc binary location is not configurable, so there is no outside-`/config` alternative. Use `FRIGATE_RUN_AS_ROOT=true` instead if you need both a custom go2rtc build and root. The default mode and the escape hatch both honor `/config/go2rtc` exactly as they always have.
+There is one exception, and it only affects [`FRIGATE_ROOT_SERVICES`](/configuration/non_root#keeping-individual-services-root) listing `frigate`. That mode runs the listed service as root while still handing `/config` to the unprivileged runtime user, so anything running as that user could swap the binary and gain root. A build inside any of Frigate's writable volumes (`/config`, `/media/frigate`, the cache and shm dirs) is ignored by the root service, which uses the bundled one and logs a warning. A service that is not listed keeps using the custom build. Keep the build somewhere root-owned (any absolute `ffmpeg.path` works, so a read-only bind mount such as `/opt/custom-ffmpeg` is enough) if you need both. The default mode and `FRIGATE_RUN_AS_ROOT=true` are unaffected and behave exactly as they always have.
 
 ## Validating your config.yml file updates
 

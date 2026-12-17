@@ -80,18 +80,16 @@ export function CameraStreamingDialog({
   const [forceLowBandwidth, setForceLowBandwidth] = useState(false);
   const [compatibilityMode, setCompatibilityMode] = useState(false);
 
-  // metadata
-
   const isRestreamed = useMemo(
     () => isRestreamedStream(config, streamName),
     [config, streamName],
   );
 
-  // Fetch the go2rtc stream metadata directly when the parent didn't provide it
+  // Fetch the restream metadata directly when the parent didn't provide it
   // so codec/availability detection works regardless of caller
   const { data: fetchedMetadata } = useSWR<LiveStreamMetadata>(
     isRestreamed && streamName && !streamMetadata?.[streamName]
-      ? `go2rtc/streams/${streamName}`
+      ? `restream/streams/${streamName}`
       : null,
     {
       revalidateOnFocus: false,
@@ -120,14 +118,11 @@ export function CameraStreamingDialog({
     [playerMode, isWebRTCAvailable],
   );
 
-  // handlers
-
   useEffect(() => {
     if (!config) {
       return;
     }
 
-    // Get available streams from the config and first stream entry as fallback
     const availableStreams = config?.cameras[camera]?.live?.streams || {};
     const firstStreamEntry = Object.entries(availableStreams)[0]?.[1] || "";
 
@@ -190,7 +185,6 @@ export function CameraStreamingDialog({
       return;
     }
 
-    // Get available streams from the config and first stream entry as fallback
     const availableStreams = config?.cameras[camera]?.live?.streams || {};
     const firstStreamEntry = Object.entries(availableStreams)[0]?.[1] || "";
 

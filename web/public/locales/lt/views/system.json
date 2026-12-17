@@ -68,7 +68,6 @@
     "detector": {
       "title": "Detektoriai",
       "inferenceSpeed": "Detektorių darbo greitis",
-      "temperature": "Detektorių Temperatūra",
       "cpuUsage": "Detektorių CPU Naudojimas",
       "memoryUsage": "Detektorių Atminties Naudojimas",
       "cpuUsageInformation": "CPU vartojimas ruošiant duomenis detektorių modeliams. Ši reikšmė nevertina inference vartojimo, net jei yra naudojamas GPU akseleratorius."
@@ -103,11 +102,7 @@
           "success": "Nukopijuota GPU info į iškarpinę"
         }
       },
-      "npuUsage": "NPU Naudojimas",
-      "npuMemory": "NPU Atmintis",
-      "gpuCompute": "GPU Skaičiavimai / Transformavimas",
-      "gpuTemperature": "GPU Temperatūra",
-      "npuTemperature": "NPU Temperatūra"
+      "gpuTemperature": "GPU Temperatūra"
     },
     "otherProcesses": {
       "title": "Kiti Procesai",

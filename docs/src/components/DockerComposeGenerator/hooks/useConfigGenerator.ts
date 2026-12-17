@@ -119,7 +119,6 @@ export function useConfigGenerator() {
   );
 
   const handleNvidiaGpuCountChange = useCallback((value: string) => {
-    // Only allow digits
     setNvidiaGpuCount(value);
     if (value === "") {
       setNvidiaGpuDeviceId("");

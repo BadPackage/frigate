@@ -9,7 +9,7 @@ import NavPath from "@site/src/components/NavPath";
 
 ## Adding a camera with the Add Camera Wizard
 
-The Add Camera Wizard is the recommended way to add a camera. Click **Add Camera** in <NavPath path="Settings > Global configuration > Camera management" />, or use it from the [setup wizard](../guides/getting_started.md#configuring-frigate) on a new install. The wizard connects to your camera, tests each stream, and writes the camera's configuration for you, including the [go2rtc](go2rtc.md) restream and the live view stream mapping, so a standard setup needs no hand-written YAML.
+The Add Camera Wizard is the recommended way to add a camera. Click **Add Camera** in <NavPath path="Settings > Global configuration > Camera management" />, or use it from the [setup wizard](../guides/getting_started.md#configuring-frigate) on a new install. The wizard connects to your camera, tests each stream, and writes the camera's configuration for you, including the [restream](stream_server.md) and the live view stream mapping, so a standard setup needs no hand-written YAML.
 
 ### Step 1: Name and connection
 
@@ -32,7 +32,7 @@ If no RTSP URLs are found, the credentials may be wrong or the camera may not su
 
 Assign [roles](#setting-up-camera-inputs) to the stream, and use **Add Another Stream** to add the camera's other streams, for example a substream for `detect` alongside the main stream for `record`. At least one stream must have the `detect` role before you can continue.
 
-**Reduce connections to camera** routes that input through the go2rtc restream so Frigate and the live view share a single connection to the camera instead of each opening their own. See [restream](restream.md) for more detail.
+**Reduce connections to camera** routes that input through the restream so Frigate and the live view share a single connection to the camera instead of each opening their own. See [restream](restream.md) for more detail.
 
 ### Step 4: Validation and testing
 
@@ -44,11 +44,11 @@ Connect each stream to get a live preview, an estimated bandwidth figure, and a 
 - Using a restreamed input for the `record` role
 - Brand-specific issues, such as an RTSP stream on a Reolink camera that should use http-flv, or a Dahua/Hikvision substream selected for `detect`
 
-**Use stream compatibility mode** passes the stream through go2rtc's ffmpeg module. Enable it if a stream fails to load after several attempts. Note that this also prevents [two way talk](/configuration/live#two-way-talk) from being detected for that stream.
+**Use stream compatibility mode** reads the stream through FFmpeg (an `ffmpeg:` source). Enable it if a stream fails to load after several attempts.
 
 **Save New Camera** writes the configuration and starts the camera right away. No restart is required.
 
-Other features, including [hardware acceleration](hardware_acceleration_video.md), [two way talk](/configuration/live#two-way-talk), and audio transcoding, is configured after the camera has been added. For camera model specific quirks, see the [camera specific](camera_specific.md) docs.
+Other features, including [hardware acceleration](hardware_acceleration_video.md) and audio transcoding, are configured after the camera has been added. For camera model specific quirks, see the [camera specific](camera_specific.md) docs.
 
 ## Deleting a camera
 
@@ -72,7 +72,7 @@ The camera's processes are stopped and the change takes effect immediately, so n
 
 Two things are not cleaned up for you:
 
-- **go2rtc streams.** Frigate makes a best effort to stop a running [go2rtc](go2rtc.md) stream named after the camera, but stream entries in your config file remain and are recreated on the next restart. Remove them in <NavPath path="Settings > System > go2rtc streams" /> or in your config file.
+- **restreams.** Frigate makes a best effort to stop a running [restream](stream_server.md) named after the camera, but stream entries in your config file remain and are recreated on the next restart. Remove them in <NavPath path="Settings > System > Restreams" /> or in your config file.
 - **Camera groups.** A deleted camera stays listed in any [camera group](#setting-up-camera-groups) that referenced it. The group skips the missing camera, so this is harmless, but you can edit the group to drop the stale entry.
 
 ## Setting Up Camera Inputs
@@ -99,7 +99,7 @@ Navigate to <NavPath path="Settings > Camera configuration > Streams (FFmpeg)" /
 | ----------------- | ------------------------------------------------------------------- |
 | **Camera inputs** | List of input stream definitions (paths and roles) for this camera. |
 
-For each input you can choose its source: select **Restream (go2rtc)** to pick an existing [go2rtc stream](restream.md) from a dropdown (Frigate uses the `rtsp://127.0.0.1:8554/<stream>` path and `preset-rtsp-restream` input args for that input automatically), or **Manual input path** to type the stream URL directly.
+For each input you can choose its source: select **Restream** to pick an existing [restream](restream.md) from a dropdown (Frigate uses the `rtsp://127.0.0.1:8554/<stream>` path and `preset-rtsp-restream` input args for that input automatically), or **Manual input path** to type the stream URL directly.
 
 Navigate to <NavPath path="Settings > Camera configuration > Object detection" />.
 
@@ -255,7 +255,3 @@ camera_groups:
 
 </TabItem>
 </ConfigTabs>
-
-## Two-Way Audio
-
-See the guide [here](/configuration/live/#two-way-talk)

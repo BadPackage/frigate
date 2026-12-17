@@ -19,7 +19,7 @@ ffmpeg:
 
 ### How can I get sound in live view?
 
-Audio is only supported for live view when go2rtc is configured, see [the live docs](../configuration/live.md) for more information.
+Audio is only supported for live view when a restream is configured, see [the live docs](../configuration/live.md) for more information.
 
 ### I can't view recordings in the Web UI.
 
@@ -43,12 +43,12 @@ When this is done correctly, the GPU will do the decoding and scaling which will
 
 Rotation is best done in the camera's firmware settings (usually called rotate, flip, or corridor mode) so the video arrives already rotated and no extra processing is needed. Check there first.
 
-If your camera does not support rotation, go2rtc's ffmpeg module can rotate the stream with the `#rotate` parameter (`90`, `180`, `270`, or `-90`), but this is not recommended: rotation requires transcoding (re-encoding) the video, which significantly increases CPU usage, especially for high resolution streams.
+If your camera does not support rotation, an `ffmpeg:` restream can rotate the stream with an FFmpeg `transpose` filter (`transpose=1` turns it 90° clockwise, `transpose=2` counterclockwise, and `transpose=1,transpose=1` 180°), but this is not recommended. go2rtc's `#rotate` parameter is not supported: rotation requires transcoding (re-encoding) the video, which significantly increases CPU usage, especially for high resolution streams.
 
 ```yaml
-go2rtc:
+restream:
   streams:
-    my_camera: "ffmpeg:rtsp://user:password@192.168.1.10:554/stream#video=h264#hardware#rotate=90"
+    my_camera: "ffmpeg:rtsp://user:password@192.168.1.10:554/stream#video=h264#raw=-vf transpose=1"
 ```
 
 Point the camera's inputs at the restream as described in the [restream docs](/configuration/restream.md), and swap `detect -> width` and `detect -> height` to match the rotated resolution.
@@ -59,7 +59,7 @@ Frigate does not have privacy masks. [Motion masks and object filter masks](../c
 
 Privacy masks are best configured in the camera's firmware settings so the area is blacked out before the video ever leaves the camera and no extra processing is needed. Check there first.
 
-If your camera does not support privacy masks, there is no efficient alternative. Frigate copies the camera's video into recordings and live view without decoding it, so part of the image can't be hidden without transcoding (re-encoding) the stream. This can be done with a custom ffmpeg filter in go2rtc, but it is not recommended. Every masked camera needs a continuous re-encode, which significantly increases CPU usage, especially for high resolution streams.
+If your camera does not support privacy masks, there is no efficient alternative. Frigate copies the camera's video into recordings and live view without decoding it, so part of the image can't be hidden without transcoding (re-encoding) the stream. This can be done with a custom FFmpeg filter in an `ffmpeg:` restream (`#raw=-vf ...`), but it is not recommended. Every masked camera needs a continuous re-encode, which significantly increases CPU usage, especially for high resolution streams.
 
 ### My mjpeg stream or snapshots look green and crazy
 
@@ -128,7 +128,6 @@ docker run -d \
   -e FRIGATE_RTSP_PASSWORD='password' \
   -p 5000:5000 \
   -p 8554:8554 \
-  -p 8555:8555/tcp \
   -p 8555:8555/udp \
   ghcr.io/blakeblackshear/frigate:stable
 ```

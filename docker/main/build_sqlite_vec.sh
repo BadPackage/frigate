@@ -4,20 +4,12 @@ set -euxo pipefail
 
 SQLITE_VEC_VERSION="0.1.9"
 
-source /etc/os-release
-
-if [[ "$VERSION_ID" == "12" ]]; then
-    sed -i '/^Types:/s/deb/& deb-src/' /etc/apt/sources.list.d/debian.sources
-else
-    cp /etc/apt/sources.list /etc/apt/sources.list.d/sources-src.list
-    sed -i 's|deb http|deb-src http|g' /etc/apt/sources.list.d/sources-src.list
-fi
+sed -i '/^Types:/s/deb/& deb-src/' /etc/apt/sources.list.d/debian.sources
 
 apt-get update
 apt-get -yqq build-dep sqlite3 gettext git
 
 mkdir /tmp/sqlite_vec
-# Grab the sqlite_vec source code.
 wget -nv https://github.com/asg017/sqlite-vec/archive/refs/tags/v${SQLITE_VEC_VERSION}.tar.gz
 tar -zxf v${SQLITE_VEC_VERSION}.tar.gz -C /tmp/sqlite_vec
 
@@ -30,9 +22,7 @@ mv sqlite-amalgamation-3450300/* vendor/
 rmdir sqlite-amalgamation-3450300
 rm sqlite-amalgamation.zip
 
-# build loadable module
 make loadable
 
-# install it
 cp dist/vec0.* /usr/local/lib
 

@@ -84,7 +84,6 @@ export default function Step3ThresholdAndActions({
 
   const handleSave = useCallback(() => {
     const formData = form.getValues();
-    // Basic validation
     if (formData.threshold < 0 || formData.threshold > 1) {
       return;
     }

@@ -1,4 +1,3 @@
-// Camera Wizard Types
 export const CAMERA_BRANDS = [
   {
     value: "dahua" as const,
@@ -130,7 +129,6 @@ export type WizardFormData = {
   };
 };
 
-// API Response Types
 export type FfprobeResponse = {
   return_code: number;
   stderr: string | string[];
@@ -158,7 +156,6 @@ export type FfprobeStream = {
   channel_layout?: string;
 };
 
-// Config API Types
 export type CameraConfigData = {
   cameras: {
     [cameraName: string]: {
@@ -187,7 +184,7 @@ export type CameraConfigData = {
       };
     };
   };
-  go2rtc?: {
+  restream?: {
     streams: {
       [streamName: string]: string[];
     };

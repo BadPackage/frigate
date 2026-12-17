@@ -1,4 +1,15 @@
 import * as monaco from "monaco-editor";
+import EditorWorker from "monaco-editor/editor/editor.worker?worker";
+import YamlWorker from "monaco-yaml/yaml.worker?worker";
+
+export function installMonacoWorkers(): void {
+  (
+    globalThis as { MonacoEnvironment?: MonacoEnvironmentWorkers }
+  ).MonacoEnvironment = {
+    getWorker: (_moduleId, label) =>
+      label === "yaml" ? new YamlWorker() : new EditorWorker(),
+  };
+}
 
 /**
  * Options for the `createWebWorker` API that monaco-editor removed in 0.55.

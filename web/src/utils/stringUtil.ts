@@ -36,7 +36,6 @@ export function generateFixedHash(name: string, prefix: string = "id"): string {
     hash >>>= 0;
   }
 
-  // Convert to an 8-character lowercase hex string
   const hashHex = (hash >>> 0).toString(16).padStart(8, "0").toLowerCase();
 
   // Ensure the first character is a letter to avoid an identifier that's purely

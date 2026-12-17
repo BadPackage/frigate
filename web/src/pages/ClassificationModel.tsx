@@ -4,8 +4,6 @@ import ModelSelectionView from "@/views/classification/ModelSelectionView";
 import ModelTrainingView from "@/views/classification/ModelTrainingView";
 
 export default function ClassificationModelPage() {
-  // training
-
   const [model, setModel] = useOverlayState<CustomClassificationModelConfig>(
     "classificationModel",
   );

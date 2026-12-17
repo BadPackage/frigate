@@ -1,4 +1,3 @@
-// Textarea Widget - maps to shadcn/ui Textarea
 import type { WidgetProps } from "@rjsf/utils";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";

@@ -537,26 +537,14 @@
                 "label": "AMD GPU 统计",
                 "description": "如果存在 AMD GPU，则开启 AMD GPU 统计信息收集。"
             },
-            "intel_gpu_stats": {
-                "label": "Intel GPU 统计",
-                "description": "如果存在 Intel GPU，则开启 Intel GPU 统计信息收集。"
-            },
             "network_bandwidth": {
                 "label": "网络带宽",
                 "description": "为摄像头 ffmpeg 进程和检测器开启按进程网络带宽监控（需要权限）。"
-            },
-            "intel_gpu_device": {
-                "label": "Intel GPU 设备",
-                "description": "当系统存在多个 Intel 显卡时，用于将显卡运行数据绑定到指定设备的 PCI 总线地址或 DRM 设备路径（示例：/dev/dri/card1）。"
             }
         },
         "version_check": {
             "label": "版本检查",
             "description": "开启出站检查以检测是否有更新版本的 Frigate 可用。"
-        },
-        "analytics": {
-            "label": "分享匿名使用统计",
-            "description": "每天发送一份匿名使用报告，帮助 Frigate 维护者决定要支持哪些功能。开启前不会发送任何内容。"
         }
     },
     "tls": {
@@ -1517,7 +1505,7 @@
         },
         "devices": {
             "label": "检测硬件",
-            "description": "此模型运行的硬件，格式为 '<detector>' 或 '<detector>:<device>'（例如 'edgetpu:pci:0' 或 'openvino:GPU'）。同一设备列出多次会在其上运行更多推理进程。"
+            "description": "此模型运行的硬件，格式为 '<detector>' 或 '<detector>:<device>'（例如 'onnx:0' 或 'openvino:CPU'）。同一设备列出多次会在其上运行更多推理进程。"
         },
         "path": {
             "label": "自定义目标检测模型路径"

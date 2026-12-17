@@ -120,7 +120,6 @@ export default function MotionSearchView({
     [is24Hour, t],
   );
 
-  // Refs
   const contentRef = useRef<HTMLDivElement | null>(null);
   const mainLayoutRef = useRef<HTMLDivElement | null>(null);
   const timelineRef = useRef<HTMLDivElement | null>(null);
@@ -156,17 +155,14 @@ export default function MotionSearchView({
     refreshOnHourRollover: true,
   });
 
-  // ROI state
   const [polygonPoints, setPolygonPoints] = useState<number[][]>([]);
   const [isDrawingROI, setIsDrawingROI] = useState(true);
 
-  // Search settings
   const [parallelMode, setParallelMode] = useState(false);
   const [threshold, setThreshold] = useState(30);
   const [minArea, setMinArea] = useState(20);
   const [maxResults, setMaxResults] = useState(25);
 
-  // Job state
   const [jobId, setJobId] = useState<string | null>(null);
   const [jobCamera, setJobCamera] = useState<string | null>(null);
   const { payload: jobPayload } =
@@ -178,7 +174,6 @@ export default function MotionSearchView({
     timezone,
   );
 
-  // Search state
   const [isSearching, setIsSearching] = useState(false);
   const [searchResults, setSearchResults] = useState<MotionSearchResult[]>([]);
   const [showSegmentHeatmap, setShowSegmentHeatmap] = useState(false);
@@ -199,12 +194,10 @@ export default function MotionSearchView({
     timezone,
   );
 
-  // Export state
   const [exportMode, setExportMode] = useState<ExportMode>("none");
   const [exportRange, setExportRange] = useState<TimeRange>();
   const [showExportPreview, setShowExportPreview] = useState(false);
 
-  // Timeline state
   const initialStartTime = timeRange.before - 60;
   const [scrubbing, setScrubbing] = useState(false);
   const [currentTime, setCurrentTime] = useState<number>(initialStartTime);
@@ -437,17 +430,14 @@ export default function MotionSearchView({
     }
   }, [searchRange, timeRange]);
 
-  // Video player state
   const [fullResolution, setFullResolution] = useState<VideoResolutionType>({
     width: 0,
     height: 0,
   });
 
-  // Fullscreen
   const { fullscreen, toggleFullscreen, supportsFullScreen } =
     useFullscreen(mainLayoutRef);
 
-  // Timeline zoom settings
   const [zoomSettings, setZoomSettings] = useState({
     segmentDuration: 30,
     timestampSpread: 15,
@@ -485,7 +475,6 @@ export default function MotionSearchView({
     timelineDuration: timeRange.after - timeRange.before,
   });
 
-  // Motion data for timeline
   const { alignStartDateToTimeline, alignEndDateToTimeline } = useTimelineUtils(
     { segmentDuration: zoomSettings.segmentDuration },
   );
@@ -556,7 +545,6 @@ export default function MotionSearchView({
     return activeSegment?.motion_heatmap ?? null;
   }, [currentTime, playbackRecordings, showSegmentHeatmap]);
 
-  // Camera aspect ratio
   const getCameraAspect = useCallback(
     (cam: string) => {
       if (!config) return undefined;
@@ -593,7 +581,6 @@ export default function MotionSearchView({
     return "w-full aspect-video";
   }, [mainCameraAspect]);
 
-  // Container resize observer
   const [{ width: containerWidth, height: containerHeight }] =
     useResizeObserver(mainLayoutRef);
 
@@ -632,7 +619,6 @@ export default function MotionSearchView({
     [chunkedTimeRange],
   );
 
-  // Handle scrubbing
   useEffect(() => {
     if (scrubbing || exportRange) {
       if (
@@ -697,7 +683,6 @@ export default function MotionSearchView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentTime, scrubbing, playerTime]);
 
-  // Manually seek to timestamp
   const manuallySetCurrentTime = useCallback(
     (time: number, play: boolean = false) => {
       if (!currentTimeRange) {
@@ -838,7 +823,6 @@ export default function MotionSearchView({
     setIsSearchDialogOpen(true);
   }, [cancelMotionSearchJob, isSearching, jobCamera, jobId, t, timeRange]);
 
-  // Perform motion search
   const performSearch = useCallback(async () => {
     if (!selectedCamera) {
       toast.error(t("errors.noCamera"));
@@ -964,7 +948,6 @@ export default function MotionSearchView({
     t,
   ]);
 
-  // Monitor job status and update UI when complete
   useEffect(() => {
     if (!jobStatus) {
       return;
@@ -988,7 +971,6 @@ export default function MotionSearchView({
       jobStatus.status === "running"
     ) {
       setSearchMetrics(jobStatus.metrics ?? null);
-      // Stream partial results as they arrive
       if (resultList && resultList.length > 0) {
         setSearchResults(resultList);
       }
@@ -1009,7 +991,6 @@ export default function MotionSearchView({
     }
   }, [jobStatus, jobId, t]);
 
-  // Handle result click
   const handleResultClick = useCallback(
     (result: MotionSearchResult) => {
       if (
@@ -1329,7 +1310,6 @@ export default function MotionSearchView({
           timezone={timezone}
         />
 
-        {/* Header */}
         <div className="relative mb-2 flex h-11 w-full items-center justify-between px-2">
           {isMobile && (
             <Logo className="absolute inset-x-1/2 h-8 -translate-x-1/2" />
@@ -1512,14 +1492,12 @@ export default function MotionSearchView({
           </div>
         )}
 
-        {/* Main Content */}
         <div
           className={cn(
             "flex flex-1 overflow-hidden",
             isDesktop ? "flex-row" : "flex-col gap-2 landscape:flex-row",
           )}
         >
-          {/* Video Player with ROI Canvas */}
           <div
             ref={mainLayoutRef}
             className={cn(
@@ -1553,7 +1531,6 @@ export default function MotionSearchView({
                 aspectRatio: getCameraAspect(selectedCamera),
               }}
             >
-              {/* Video Player */}
               <DynamicVideoPlayer
                 className={grow}
                 camera={selectedCamera}

@@ -412,17 +412,9 @@
                 "label": "Статистика AMD GPU",
                 "description": "Включить сбор статистики AMD GPU, если GPU AMD присутствует."
             },
-            "intel_gpu_stats": {
-                "label": "Статистика Intel GPU",
-                "description": "Включить сбор статистики Intel GPU, если GPU Intel присутствует."
-            },
             "network_bandwidth": {
                 "label": "Пропускная способность сети",
                 "description": "Включить мониторинг сетевой пропускной способности по процессам для FFmpeg камер и детекторов (требуются capabilities)."
-            },
-            "intel_gpu_device": {
-                "label": "Устройство Intel GPU",
-                "description": "Адрес шины PCI или путь к устройству DRM (например, /dev/dri/card1), используемый для закрепления статистики Intel GPU на конкретном устройстве, если их несколько."
             }
         },
         "version_check": {

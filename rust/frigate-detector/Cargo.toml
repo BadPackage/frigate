@@ -1,0 +1,25 @@
+[package]
+name = "frigate-detector"
+description = "Frigate's object detection process, running ONNX models with ONNX Runtime"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+base64 = "0.23"
+frigate-whisper = { path = "../frigate-whisper" }
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
+libc = "0.2"
+memmap2 = "0.9"
+# load-dynamic: each image ships its own libonnxruntime (CPU, CUDA/TensorRT,
+# OpenVINO or ROCm build), found through ORT_DYLIB_PATH. api-24 is the oldest
+# ONNX Runtime the images carry (onnxruntime-openvino 1.24).
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-24", "cuda", "tensorrt", "openvino"] }
+regex = "1"
+rusqlite = { version = "0.44", features = ["bundled", "load_extension"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+tokenizers = { version = "1.0.0", default-features = false, features = ["regex", "convert", "normalizers", "bpe", "unigram", "wordpiece", "wordlevel", "unicode-scripts"] }
+ureq = "3"
+zmq = "0.10"

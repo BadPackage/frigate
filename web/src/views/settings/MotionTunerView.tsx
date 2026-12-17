@@ -84,7 +84,6 @@ export default function MotionTunerView({
         improve_contrast: cameraConfig.motion.improve_contrast,
       });
     }
-    // we know that these deps are correct
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedCamera]);
 

@@ -6,14 +6,15 @@
     "enrichments": "Enrichments Stats - Frigate",
     "logs": {
       "frigate": "Frigate Logs - Frigate",
-      "go2rtc": "Go2RTC Logs - Frigate",
-      "nginx": "Nginx Logs - Frigate",
+      "stream": "Stream Server Logs - Frigate",
+      "http": "HTTP Server Logs - Frigate",
       "websocket": "Messages Logs - Frigate"
     },
     "health": "Health - Frigate"
   },
   "title": "System",
   "metrics": "System metrics",
+  "scale": "0 to {{value}}{{unit}}",
   "showAllTabs": "Show all tabs",
   "showLessTabs": "Show less",
   "health": {
@@ -50,17 +51,16 @@
         "detector_stuck": "Detector {{detector}} was restarted after it stopped responding",
         "model_download_failed": "Downloading {{file}} for {{model}} failed: {{error}}",
         "skipped_detections": "Detection could not keep up and skipped {{pct}}% of frames for over a minute",
-        "ffmpeg_high_cpu": "FFmpeg CPU usage is high ({{cpu}}% average)",
+        "ffmpeg_high_cpu": "Stream CPU usage is high ({{cpu}}% average)",
         "detect_high_cpu": "Detection CPU usage is high ({{cpu}}% average)",
         "shm_too_low": "/dev/shm allocation ({{total}} MB) should be increased to at least {{min}} MB",
         "object_processing_behind": "Tracked object processing could not keep up, so camera frames were dropped. Check CPU utilization, and whether CPU limits or pinning on the container or VM are leaving Frigate too little CPU",
         "failed_login_one": "Failed login attempt for {{user}}",
         "failed_login_other": "Failed login attempts for {{user}}",
-        "update_available": "Frigate {{version}} is available",
-        "analytics_prompt": "Consider sharing anonymous usage statistics to help the developers improve Frigate"
+        "update_available": "Frigate {{version}} is available"
       },
       "streamPrefix": "Stream {{index}}: {{message}}",
-      "streamPrefixRestream": "Stream {{index}} (via go2rtc): {{message}}",
+      "streamPrefixRestream": "Stream {{index}} (via restream): {{message}}",
       "streamProbeFailed": "Stream {{index}} could not be probed: {{error}}",
       "cameraProbeFailed": "Streams could not be probed: {{error}}"
     },
@@ -115,6 +115,33 @@
     }
   },
   "logs": {
+    "details": "Log details",
+    "copyMessage": "Copy message",
+    "help": {
+      "title": "Related documentation",
+      "cleanup": "Automatic storage cleanup",
+      "acceleration": "Set up hardware acceleration",
+      "verify": "Verify hardware acceleration",
+      "shm": "Calculate shared memory size"
+    },
+    "services": {
+      "frigate": "Frigate",
+      "http": "HTTP",
+      "stream": "Stream"
+    },
+    "search": "Search loaded logs",
+    "latest": "Jump to latest",
+    "loading": "Loading logs…",
+    "failed": "Could not load logs",
+    "empty": "No matching lines",
+    "ready": "Connecting",
+    "live": "Live",
+    "disconnected": "Disconnected",
+    "paused": "Paused",
+    "older": "Load older",
+    "all": "Include all older lines",
+    "lines_one": "{{count}} line",
+    "lines_other": "{{count}} lines",
     "websocket": {
       "label": "Messages",
       "pause": "Pause",
@@ -143,7 +170,8 @@
       }
     },
     "download": {
-      "label": "Download Logs"
+      "label": "Download Logs",
+      "error": "Could not download logs"
     },
     "copy": {
       "label": "Copy to Clipboard",
@@ -169,7 +197,6 @@
     "detector": {
       "title": "Detectors",
       "inferenceSpeed": "Detector Inference Speed",
-      "temperature": "Detector Temperature",
       "cpuUsage": "Detector CPU Usage",
       "cpuUsageInformation": "CPU used in preparing input and output data to/from detection models. This value does not measure inference usage, even if using a GPU or accelerator.",
       "memoryUsage": "Detector Memory Usage"
@@ -179,7 +206,6 @@
       "gpuUsage": "GPU Usage",
       "gpuMemory": "GPU Memory",
       "gpuEncoder": "GPU Encoder",
-      "gpuCompute": "GPU Compute / Encode",
       "gpuDecoder": "GPU Decoder",
       "gpuTemperature": "GPU Temperature",
       "gpuInfo": {
@@ -206,24 +232,22 @@
           "success": "Copied GPU info to clipboard"
         }
       },
-      "npuUsage": "NPU Usage",
-      "npuMemory": "NPU Memory",
-      "npuTemperature": "NPU Temperature"
+      "gpus": "GPUs"
     },
     "otherProcesses": {
       "title": "Other Processes",
       "processCpuUsage": "Process CPU Usage",
       "processMemoryUsage": "Process Memory Usage",
       "series": {
-        "go2rtc": "go2rtc",
+        "stream_server": "stream server",
         "recording": "recording",
         "review_segment": "review segment",
-        "embeddings": "embeddings",
-        "audio_detector": "audio detector"
+        "embeddings": "embeddings"
       }
     }
   },
   "storage": {
+    "unavailable": "Storage information unavailable",
     "title": "Storage",
     "overview": "Overview",
     "recordings": {

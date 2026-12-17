@@ -145,8 +145,6 @@ export default function LiveCameraView({
   const [{ width: windowWidth, height: windowHeight }] =
     useResizeObserver(window);
 
-  // supported features
-
   // an absent saved stream means auto
   const [pinnedStream, setPinnedStream, streamNameLoaded, clearPinnedStream] =
     useUserPersistence<string>(`${camera.name}-stream`);
@@ -155,10 +153,7 @@ export default function LiveCameraView({
     userPreferredLiveMode,
     setUserPreferredLiveMode,
     userPreferredLiveModeLoaded,
-  ] = useUserPersistence<LivePlayerMode>(
-    `${camera.name}-preferred-live-mode`,
-    "mse",
-  );
+  ] = useUserPersistence<LivePlayerMode>(`${camera.name}-preferred-live-mode`);
 
   const [forceLowBandwidth, setForceLowBandwidth, forceLowBandwidthLoaded] =
     useUserPersistence<boolean>(`${camera.name}-force-low-bandwidth`, false);
@@ -232,7 +227,7 @@ export default function LiveCameraView({
 
   const { data: cameraMetadata, isLoading: cameraMetadataLoading } =
     useSWR<LiveStreamMetadata>(
-      isRestreamed ? `go2rtc/streams/${streamName}` : null,
+      isRestreamed ? `restream/streams/${streamName}` : null,
       {
         revalidateOnFocus: false,
         revalidateOnReconnect: false,
@@ -265,10 +260,14 @@ export default function LiveCameraView({
     if (!isRestreamed) {
       return "jsmpeg";
     }
-    // jsmpeg is the force low-bandwidth switch, not a technology choice.
+    // With no saved choice, WebRTC once the probe shows it connects: it adds
+    // the least delay. MSE until then and wherever it doesn't. jsmpeg is the
+    // force low-bandwidth switch, not a technology choice.
     const requested =
       !userPreferredLiveMode || userPreferredLiveMode === "jsmpeg"
-        ? "mse"
+        ? isWebRTCAvailable
+          ? "webrtc"
+          : "mse"
         : userPreferredLiveMode;
     if (requested === "webrtc" && !webRTCUsable) {
       return mseSupported ? "mse" : "jsmpeg";
@@ -277,16 +276,13 @@ export default function LiveCameraView({
       return webRTCUsable ? "webrtc" : "jsmpeg";
     }
     return requested;
-  }, [userPreferredLiveMode, webRTCUsable, isRestreamed]);
+  }, [userPreferredLiveMode, webRTCUsable, isWebRTCAvailable, isRestreamed]);
 
   const { twoWayAudio: supports2WayTalk, audioOutput: supportsAudioOutput } =
     useMemo(() => detectCameraAudioFeatures(cameraMetadata), [cameraMetadata]);
 
-  // camera enabled state
   const { payload: enabledState } = useEnabledState(camera.name);
   const cameraEnabled = enabledState === "ON";
-
-  // for audio transcriptions
 
   const { payload: audioTranscriptionState, send: sendTranscription } =
     useAudioTranscriptionState(camera.name);
@@ -304,7 +300,6 @@ export default function LiveCameraView({
 
   useEffect(() => {
     return () => {
-      // disable transcriptions when unmounting
       if (audioTranscriptionState == "ON") sendTranscription("OFF");
     };
   }, [audioTranscriptionState, sendTranscription]);
@@ -415,15 +410,10 @@ export default function LiveCameraView({
     ptzOriginRef.current = null;
   }, [ptzRect, overlaySize, sendPtz]);
 
-  // pip state
-
   useEffect(() => {
     setPip(document.pictureInPictureElement != null);
-    // we know that these deps are correct
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [document.pictureInPictureElement]);
-
-  // playback state
 
   const [audio, setAudio] = useSessionPersistence("liveAudio", false);
 
@@ -547,8 +537,6 @@ export default function LiveCameraView({
 
     return false;
   });
-
-  // layout state
 
   const windowAspectRatio = useMemo(() => {
     return windowWidth / windowHeight;
@@ -940,6 +928,7 @@ export default function LiveCameraView({
                   containerRef={containerRef}
                   setFullResolution={setFullResolution}
                   onError={handleError}
+                  onResetLiveMode={() => setLowBandwidth(false)}
                   onHealthSample={autoSelected ? onHealthSample : undefined}
                   streamAuto={autoSelected}
                   onMicrophoneError={handleMicrophoneError}
@@ -1073,11 +1062,7 @@ function FrigateCameraFeatures({
   const { payload: transcriptionState, send: sendTranscription } =
     useAudioTranscriptionState(camera.name);
 
-  // roles
-
   const isAdmin = useIsAdmin();
-
-  // manual event
 
   const recordingEventIdRef = useRef<string | null>(null);
   const [isRecording, setIsRecording] = useState(false);
@@ -1202,7 +1187,6 @@ function FrigateCameraFeatures({
   }, [camera.name, isRestreamed, preferredLiveMode, t]);
 
   useEffect(() => {
-    // Handle page unload/close (browser close, tab close, refresh, navigation to external site)
     const handleBeforeUnload = () => {
       if (recordingEventIdRef.current) {
         endEventViaBeacon();
@@ -1211,7 +1195,6 @@ function FrigateCameraFeatures({
 
     window.addEventListener("beforeunload", handleBeforeUnload);
 
-    // ensure manual event is stopped when component unmounts
     return () => {
       window.removeEventListener("beforeunload", handleBeforeUnload);
 

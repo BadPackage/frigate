@@ -1330,26 +1330,14 @@
                 "label": "Estatísticas da GPU AMD",
                 "description": "Habilita a coleta de estatísticas da GPU AMD, se houver uma GPU AMD presente."
             },
-            "intel_gpu_stats": {
-                "label": "Estatísticas da GPU Intel",
-                "description": "Habilita a coleta de estatísticas da GPU Intel, se houver uma GPU Intel presente."
-            },
             "network_bandwidth": {
                 "label": "Largura de banda de rede",
                 "description": "Habilita o monitoramento da largura de banda de rede por processo para os processos ffmpeg das câmeras e para os detectores (requer capabilities)."
-            },
-            "intel_gpu_device": {
-                "description": "Endereço do barramento PCI ou caminho do dispositivo DRM (por ex., /dev/dri/card1) usado para fixar as estatísticas da GPU Intel em um dispositivo específico quando houver vários.",
-                "label": "Dispositivo da GPU Intel"
             }
         },
         "version_check": {
             "description": "Habilita uma verificação externa para detectar se há uma versão mais recente do Frigate disponível.",
             "label": "Verificação de versão"
-        },
-        "analytics": {
-            "label": "Compartilhar análises anônimas",
-            "description": "Envie um relatório de uso anônimo por dia para ajudar os mantenedores do Frigate a decidir o que oferecer suporte. Nada é enviado enquanto essa opção estiver desativada."
         }
     },
     "tls": {
@@ -1517,7 +1505,7 @@
         "description": "Modelos de detecção de objetos e o hardware no qual cada um deles é executado. As câmeras selecionam um modelo comparando seu parâmetro `detect.scene` com o cenário definido para o modelo; caso não haja correspondência, utiliza-se o modelo \"padrão\".",
         "devices": {
             "label": "Hardware de detecção",
-            "description": "Hardware em que este modelo é executado, no formato '<detector>' ou '<detector>:<device>' (por exemplo, 'edgetpu:pci:0' ou 'openvino:GPU'). Listar o mesmo dispositivo mais de uma vez executa processos de inferência adicionais nele."
+            "description": "Hardware em que este modelo é executado, no formato '<detector>' ou '<detector>:<device>' (por exemplo, 'onnx:0' ou 'openvino:CPU'). Listar o mesmo dispositivo mais de uma vez executa processos de inferência adicionais nele."
         },
         "path": {
             "label": "Caminho do modelo personalizado do detector de objetos"

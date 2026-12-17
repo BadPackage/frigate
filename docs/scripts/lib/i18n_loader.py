@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 from typing import Any
 
-# Base path for locale files
 WEB_LOCALES = Path(__file__).resolve().parents[3] / "web" / "public" / "locales" / "en"
 
 
@@ -37,7 +36,7 @@ def load_i18n() -> dict[str, Any]:
 
     config_form = settings.get("configForm", {})
 
-    # FFmpeg preset labels (preset-vaapi → "VAAPI (Intel/AMD GPU)")
+    # FFmpeg preset labels (preset-vaapi → "VAAPI (AMD GPU)")
     value_labels.update(
         config_form.get("ffmpegArgs", {}).get("presetLabels", {})
     )
@@ -121,7 +120,7 @@ def get_value_label(
         value: The raw config value (e.g., "preset-vaapi", "tl")
 
     Returns:
-        The human-readable label (e.g., "VAAPI (Intel/AMD GPU)"), or None.
+        The human-readable label (e.g., "VAAPI (AMD GPU)"), or None.
     """
     return i18n.get("value_labels", {}).get(value)
 

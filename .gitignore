@@ -14,7 +14,6 @@ models
 *.db
 *.db-*
 *.csv
-frigate/version.py
 web/build
 web/node_modules
 web/coverage
@@ -32,3 +31,7 @@ docs/src/components/DockerComposeGenerator/config/ports.ts
 # GenAI review prompt tester local data (frames from real cameras)
 testing-scripts/genai-review-examples/*
 !testing-scripts/genai-review-examples/README.md
+!rust/frigate-stream/tests/fixtures/**/*.mp4
+
+# footprint_baseline.py output
+baseline*.json

@@ -1,8 +1,6 @@
 import { useTheme } from "@/context/theme-provider";
 import { generateColors } from "@/utils/colorUtil";
-import { useCallback, useEffect, useMemo } from "react";
-import ApexCharts from "apexcharts";
-import Chart from "react-apexcharts";
+import { useCallback, useMemo } from "react";
 import {
   Table,
   TableBody,
@@ -43,12 +41,10 @@ type StorageRow = {
 };
 
 type CombinedStorageGraphProps = {
-  graphId: string;
   cameraStorage: CameraStorage;
   totalStorage: TotalStorage;
 };
 export function CombinedStorageGraph({
-  graphId,
   cameraStorage,
   totalStorage,
 }: CombinedStorageGraphProps) {
@@ -85,114 +81,10 @@ export function CombinedStorageGraph({
     ];
   }, [cameraStorage, totalStorage, isDark]);
 
-  const series = useMemo(
-    () =>
-      rows.map((row) => ({
-        name: row.name,
-        data: [(row.usage / totalStorage.total) * 100],
-        usage: row.usage,
-        color: row.color,
-      })),
-    [rows, totalStorage.total],
-  );
-
   const hasSubStorage = useMemo(
     () => rows.some((row) => row.streams?.sub),
     [rows],
   );
-
-  const options = useMemo(() => {
-    return {
-      chart: {
-        id: graphId,
-        background: isDark ? "#404040" : "#E5E5E5",
-        selection: {
-          enabled: false,
-        },
-        toolbar: {
-          show: false,
-        },
-        zoom: {
-          enabled: false,
-        },
-        stacked: true,
-        stackType: "100%",
-      },
-      grid: {
-        show: false,
-        padding: {
-          bottom: -45,
-          top: -40,
-          left: -20,
-          right: -20,
-        },
-      },
-      legend: {
-        show: false,
-      },
-      dataLabels: {
-        enabled: false,
-      },
-      plotOptions: {
-        bar: {
-          horizontal: true,
-        },
-      },
-      states: {
-        active: {
-          filter: {
-            type: "none",
-          },
-        },
-        hover: {
-          filter: {
-            type: "none",
-          },
-        },
-      },
-      tooltip: {
-        enabled: false,
-        x: {
-          show: false,
-        },
-        y: {
-          formatter: function (val, opts) {
-            const entry = opts ? series[opts.seriesIndex] : undefined;
-            if (entry) {
-              return `${getUnitSize(entry.usage)} (${(val ?? 0).toFixed(2)}%)`;
-            }
-          },
-        },
-        theme: systemTheme || theme,
-      },
-      xaxis: {
-        axisBorder: {
-          show: false,
-        },
-        axisTicks: {
-          show: false,
-        },
-        labels: {
-          formatter: function (val) {
-            return val + "%";
-          },
-        },
-        min: 0,
-        max: 100,
-      },
-      yaxis: {
-        show: false,
-        min: 0,
-        max: 100,
-      },
-    } as ApexCharts.ApexOptions;
-  }, [graphId, isDark, systemTheme, theme, series]);
-
-  useEffect(() => {
-    ApexCharts.exec(graphId, "updateOptions", options, true, true);
-  }, [graphId, options]);
-
-  // convenience
 
   const getItemTitle = useCallback(
     (name: string) => {
@@ -251,8 +143,17 @@ export function CombinedStorageGraph({
           </div>
         </div>
       </div>
-      <div className="h-5 overflow-hidden rounded-md">
-        <Chart type="bar" options={options} series={series} height="100%" />
+      <div className="flex h-3 overflow-hidden rounded-full">
+        {rows.map((row) => (
+          <div
+            key={row.name}
+            title={getItemTitle(row.name)}
+            style={{
+              backgroundColor: row.color,
+              flexGrow: Math.max(0, row.usage),
+            }}
+          />
+        ))}
       </div>
       <div className="custom-legend">
         <Table>
@@ -336,7 +237,11 @@ export function CombinedStorageGraph({
                     {getStreamSplit(row, "usage")}
                   </TableCell>
                   <TableCell>
-                    {((row.usage / totalStorage.total) * 100).toFixed(2)}%
+                    {(totalStorage.total
+                      ? (row.usage / totalStorage.total) * 100
+                      : 0
+                    ).toFixed(2)}
+                    %
                   </TableCell>
                   <TableCell>
                     {isAggregate ? "—" : `${getUnitSize(row.bandwidth)} / hour`}

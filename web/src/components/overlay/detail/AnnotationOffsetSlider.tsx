@@ -116,7 +116,6 @@ export default function AnnotationOffsetSlider({
         { position: "top-center" },
       );
 
-      // refresh config
       await mutate("config");
     } catch (e: unknown) {
       const err = e as {

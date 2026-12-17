@@ -1,4 +1,3 @@
-// Text Widget - maps to shadcn/ui Input
 import type { WidgetProps } from "@rjsf/utils";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";

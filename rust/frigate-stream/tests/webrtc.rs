@@ -1,0 +1,136 @@
+mod webrtc_peer;
+
+use std::time::{Duration, Instant};
+
+use str0m::format::Codec;
+use str0m::media::KeyframeRequestKind;
+use str0m::{Event, Output};
+use webrtc_peer::{connect, ffmpeg_missing, has_sps, receive, source, source_with_gop};
+
+/// A viewer that lost packets asks for a key frame. The camera sends one
+/// every 10 s here, so only a replay from the latest one answers in time.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_key_frame_request_is_answered_mid_gop() {
+    if ffmpeg_missing() {
+        return;
+    }
+
+    let (mut rtc, socket, _guard) =
+        connect(&source_with_gop("-c:a pcm_alaw -ar 8000 -ac 1", 250), 18558).await;
+    let started = Instant::now();
+    let mut first_video: Option<Instant> = None;
+    let mut requested: Option<Instant> = None;
+    let mut answered: Option<Duration> = None;
+
+    while started.elapsed() < Duration::from_secs(20) && answered.is_none() {
+        let deadline = loop {
+            match rtc.poll_output().unwrap() {
+                Output::Timeout(at) => break at,
+                Output::Transmit(t) => {
+                    socket.send_to(&t.contents, t.destination).await.unwrap();
+                }
+                Output::Event(Event::MediaData(data))
+                    if data.params.spec().codec == Codec::H264 =>
+                {
+                    let first = *first_video.get_or_insert_with(Instant::now);
+
+                    if let Some(at) = requested
+                        && has_sps(&data.data)
+                    {
+                        answered = Some(at.elapsed());
+                    } else if requested.is_none() && first.elapsed() > Duration::from_millis(1500) {
+                        rtc.direct_api()
+                            .stream_rx_by_mid(data.mid, None)
+                            .expect("the video stream")
+                            .request_keyframe(KeyframeRequestKind::Pli);
+                        requested = Some(Instant::now());
+                    }
+                }
+                Output::Event(_) => {}
+            }
+        };
+        receive(&mut rtc, &socket, deadline).await;
+    }
+
+    let answered = answered.expect("no key frame followed the request");
+    assert!(
+        answered < Duration::from_secs(1),
+        "the key frame came {answered:?} after the request"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_viewer_receives_h264_and_g711() {
+    view(&source("-c:a pcm_alaw -ar 8000 -ac 1"), 18556, Codec::PCMA).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn aac_reaches_a_viewer_as_opus() {
+    view(&source("-c:a aac -ar 16000 -ac 1"), 18557, Codec::Opus).await;
+}
+
+async fn view(source: &str, port: u16, audio_codec: Codec) {
+    if ffmpeg_missing() {
+        return;
+    }
+
+    let (mut rtc, socket, _guard) = connect(source, port).await;
+
+    let mut video = (0, false, None);
+    let mut audio = (0, None);
+    let mut audio_span: Option<(Instant, f64, f64)> = None;
+    let started = Instant::now();
+
+    while started.elapsed() < Duration::from_secs(20)
+        && audio_span.is_none_or(|(first, _, _)| first.elapsed() < PLAYED)
+    {
+        let deadline = loop {
+            match rtc.poll_output().unwrap() {
+                Output::Timeout(at) => break at,
+                // once media flows the viewer goes quiet, as browsers mostly
+                // are: the server can't rely on its packets to keep sending
+                Output::Transmit(t) => {
+                    if audio_span.is_none() {
+                        socket.send_to(&t.contents, t.destination).await.unwrap();
+                    }
+                }
+                Output::Event(Event::MediaData(data)) => match data.params.spec().codec {
+                    Codec::H264 => {
+                        video.0 += 1;
+                        if video.0 == 1 {
+                            video.1 = has_sps(&data.data);
+                        }
+                        video.2 = Some(data.params.spec().codec);
+                    }
+                    codec => {
+                        audio.0 += 1;
+                        audio.1 = Some(codec);
+                        let time = data.time.as_seconds();
+                        let span = audio_span.get_or_insert((Instant::now(), time, time));
+                        span.2 = time;
+                    }
+                },
+                Output::Event(_) => {}
+            }
+        };
+        receive(&mut rtc, &socket, deadline).await;
+    }
+
+    let (_, first, last) = audio_span.expect("no audio arrived");
+    let played = PLAYED.as_secs_f64();
+    assert!(
+        last - first > played * 0.75,
+        "{:.2}s of audio arrived in {played}s",
+        last - first
+    );
+    assert!(
+        video.0 as f64 > 25.0 * played * 0.75,
+        "{} video frames arrived in {played}s",
+        video.0
+    );
+    assert!(video.1, "the first frame has no SPS");
+    assert_eq!(video.2, Some(Codec::H264));
+    assert_eq!(audio.1, Some(audio_codec));
+}
+
+const PLAYED: Duration = Duration::from_secs(4);

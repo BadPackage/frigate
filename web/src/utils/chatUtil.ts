@@ -166,7 +166,6 @@ export async function streamChatCompletion(
       if (hadStreamError) break;
     }
 
-    // Flush remaining buffer
     if (!hadStreamError && buffer.trim()) {
       try {
         const data = JSON.parse(buffer.trim()) as StreamChunk;

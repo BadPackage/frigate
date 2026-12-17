@@ -16,7 +16,8 @@ import {
 } from "@/utils/cameraUtil";
 import { probeWebRTCAvailability, resetWebRTCProbe } from "@/utils/webrtcProbe";
 
-const WEBRTC_AUDIO_CODECS = new Set(["OPUS", "PCMA", "PCMU"]);
+// The stream server converts AAC (MPEG4-GENERIC) to Opus for WebRTC viewers.
+const WEBRTC_AUDIO_CODECS = new Set(["OPUS", "PCMA", "PCMU", "MPEG4-GENERIC"]);
 
 type GlobalAvailability = {
   globallyAvailable: boolean;
@@ -86,8 +87,8 @@ function describeGlobalReason(
       return "This browser does not expose RTCPeerConnection.";
     case "not-configured":
       return probeDetail
-        ? `No candidates or ice_servers are set under go2rtc.webrtc, and the probe with go2rtc's defaults failed against ${probeDetail}.`
-        : "No candidates or ice_servers are set under go2rtc.webrtc.";
+        ? `No candidates or ice_servers are set under restream.webrtc, and the probe with the default candidates failed against ${probeDetail}.`
+        : "No candidates or ice_servers are set under restream.webrtc.";
     case "unreachable":
       return `The connectivity probe failed against ${probeDetail ?? "an unknown stream"}.`;
     default:
@@ -95,11 +96,11 @@ function describeGlobalReason(
   }
 }
 
-/** go2rtc config the cached probe result and log messages belong to. */
+/** restream config the cached probe result and log messages belong to. */
 let lastProbeSignature: string | null = null;
 
 /**
- * Browser support, go2rtc config, and a live handshake probe shared by the
+ * Browser support, restream config, and a live handshake probe shared by the
  * page. A failed probe is retried on a later mount or when the page becomes
  * visible again once its cached result has expired.
  */
@@ -115,7 +116,7 @@ export function useWebRTCGloballyAvailable(
   const browserOk = browserSupportsWebRTC();
 
   const configured = useMemo(() => {
-    const webrtc = config?.go2rtc?.webrtc;
+    const webrtc = config?.restream?.webrtc;
     if (!webrtc) return false;
     return (
       (webrtc.candidates?.length ?? 0) > 0 ||
@@ -123,13 +124,13 @@ export function useWebRTCGloballyAvailable(
     );
   }, [config]);
 
-  // go2rtc fills in default candidates at startup when none are set, so only
+  // the stream server fills in default candidates at startup when none are set, so only
   // the probe can tell whether WebRTC works
-  const defaultCandidates = config?.go2rtc?.webrtc?.candidates == null;
+  const defaultCandidates = config?.restream?.webrtc?.candidates == null;
 
   // the stream being viewed is the one most likely to be online
   const testStreams = useMemo(() => {
-    const streams = Object.keys(config?.go2rtc?.streams ?? {});
+    const streams = Object.keys(config?.restream?.streams ?? {});
 
     if (!preferredStream || !streams.includes(preferredStream)) {
       return streams;
@@ -142,7 +143,7 @@ export function useWebRTCGloballyAvailable(
   const [retryToken, setRetryToken] = useState(0);
 
   const iceServers = useMemo(
-    () => webRTCIceServers(config?.go2rtc?.webrtc?.ice_servers),
+    () => webRTCIceServers(config?.restream?.webrtc?.ice_servers),
     [config],
   );
 
@@ -151,9 +152,9 @@ export function useWebRTCGloballyAvailable(
   const probeSignature = useMemo(
     () =>
       JSON.stringify({
-        candidates: config?.go2rtc?.webrtc?.candidates ?? [],
+        candidates: config?.restream?.webrtc?.candidates ?? [],
         iceServers,
-        streams: Object.keys(config?.go2rtc?.streams ?? {}),
+        streams: Object.keys(config?.restream?.streams ?? {}),
       }),
     [config, iceServers],
   );

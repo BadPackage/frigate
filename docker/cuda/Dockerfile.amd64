@@ -1,0 +1,66 @@
+# syntax=docker/dockerfile:1.4
+
+ARG DEBIAN_FRONTEND=noninteractive
+
+FROM wget AS cuda-libs
+ARG DEBIAN_FRONTEND
+
+COPY docker/cuda/requirements-amd64.txt /requirements-cuda.txt
+
+RUN --mount=type=bind,from=uv,source=/uv,target=/usr/local/bin/uv \
+    mkdir -p /cuda-libs/usr/local/lib/nvidia /tmp/nvidia-site \
+    && UV_CACHE_DIR=/tmp/uv-cache \
+        uv pip install --target /tmp/nvidia-site \
+        --python-version 3.14 --python-platform x86_64-manylinux_2_28 \
+        --only-binary :all: --no-deps \
+        -r /requirements-cuda.txt \
+    && find /tmp/nvidia-site/nvidia -type f \( -name '*.so' -o -name '*.so.*' \) \
+        -exec cp -a {} /cuda-libs/usr/local/lib/nvidia/ \; \
+    && find /tmp/nvidia-site/nvidia -type l \( -name '*.so' -o -name '*.so.*' \) \
+        -exec cp -a {} /cuda-libs/usr/local/lib/nvidia/ \; \
+    && chmod -R a+rX /cuda-libs \
+    && rm -rf /tmp/nvidia-site /tmp/uv-python /tmp/uv-cache /requirements-cuda.txt
+
+FROM wget AS cuda-ort
+ARG DEBIAN_FRONTEND
+ARG ORT_GPU_VERSION="1.32.*"
+
+RUN --mount=type=bind,from=uv,source=/uv,target=/usr/local/bin/uv \
+    mkdir -p /cuda-ort/usr/local/lib/onnxruntime /tmp/ort-site \
+    && UV_CACHE_DIR=/tmp/uv-cache \
+        uv pip install --target /tmp/ort-site \
+        --python-version 3.14 --python-platform x86_64-manylinux_2_28 \
+        --only-binary :all: --no-deps \
+        "onnxruntime-gpu==${ORT_GPU_VERSION}" \
+    && cp -a /tmp/ort-site/onnxruntime/capi/libonnxruntime*.so* \
+        /cuda-ort/usr/local/lib/onnxruntime/ \
+    && set -- /cuda-ort/usr/local/lib/onnxruntime/libonnxruntime.so.* \
+    && [ -f "$1" ] \
+    && ln -sf "$(basename "$1")" /cuda-ort/usr/local/lib/onnxruntime/libonnxruntime.so \
+    && chmod -R a+rX /cuda-ort \
+    && rm -rf /tmp/ort-site /tmp/uv-python /tmp/uv-cache
+
+FROM deps AS cuda-runtime
+COPY docker/cuda/detector/rootfs/etc/ld.so.conf.d /etc/ld.so.conf.d
+RUN --mount=type=bind,source=docker/main/assemble_runtime.sh,target=/assemble \
+    echo /usr/local/lib/onnxruntime > /etc/ld.so.conf.d/onnxruntime.conf \
+    && bash /assemble
+
+FROM runtime AS frigate-cuda
+COPY --from=cuda-runtime /runtime/ /
+COPY --from=cuda-libs /cuda-libs/ /
+COPY --from=cuda-ort /cuda-ort/ /
+COPY --from=rootfs / /
+ENV FRIGATE_IMAGE_VARIANT=cuda
+ENV LD_LIBRARY_PATH=/usr/local/lib/nvidia:/usr/local/lib/onnxruntime
+ENV ORT_DYLIB_PATH=/usr/local/lib/onnxruntime/libonnxruntime.so
+
+FROM devcontainer AS devcontainer-cuda
+
+COPY --from=cuda-libs /cuda-libs/ /
+COPY --from=cuda-ort /cuda-ort/ /
+ENV ORT_DYLIB_PATH=/usr/local/lib/onnxruntime/libonnxruntime.so
+COPY docker/cuda/detector/rootfs/etc/ld.so.conf.d /etc/ld.so.conf.d
+RUN rm -rf /usr/local/lib/onnxruntime-openvino \
+    && echo "/usr/local/lib/onnxruntime" > /etc/ld.so.conf.d/onnxruntime.conf \
+    && ldconfig

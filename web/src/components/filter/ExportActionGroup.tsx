@@ -229,7 +229,6 @@ export default function ExportActionGroup({
 
   return (
     <>
-      {/* Delete confirmation dialog */}
       <AlertDialog
         open={deleteDialogOpen}
         onOpenChange={() => setDeleteDialogOpen(!deleteDialogOpen)}
@@ -255,7 +254,6 @@ export default function ExportActionGroup({
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* Remove from case dialog */}
       {context === "case" && (
         <AlertDialog
           open={removeDialogOpen}
@@ -311,7 +309,6 @@ export default function ExportActionGroup({
         </AlertDialog>
       )}
 
-      {/* Case picker dialog */}
       <OptionAndInputDialog
         open={casePickerOpen}
         title={t("caseDialog.title")}
@@ -326,7 +323,6 @@ export default function ExportActionGroup({
         onCreateNew={handleCreateNewCase}
       />
 
-      {/* Action bar */}
       <div className="flex w-full items-center justify-end gap-2">
         <div className="mx-1 flex items-center justify-center text-sm text-muted-foreground">
           <div className="p-1">
@@ -342,7 +338,6 @@ export default function ExportActionGroup({
         </div>
         {isAdmin && (
           <div className="flex items-center gap-1 md:gap-2">
-            {/* Add to Case / Move to Case */}
             <Button
               className="flex items-center gap-2 p-2"
               aria-label={
@@ -363,7 +358,6 @@ export default function ExportActionGroup({
               )}
             </Button>
 
-            {/* Remove from Case (case context only) */}
             {context === "case" && (
               <Button
                 className="flex items-center gap-2 p-2"
@@ -380,7 +374,6 @@ export default function ExportActionGroup({
               </Button>
             )}
 
-            {/* Delete */}
             <Button
               className="flex items-center gap-2 p-2"
               aria-label={t("button.delete", { ns: "common" })}

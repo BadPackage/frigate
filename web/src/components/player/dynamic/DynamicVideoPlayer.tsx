@@ -66,6 +66,7 @@ type DynamicVideoPlayerProps = {
   startTimestamp?: number;
   isScrubbing: boolean;
   hotKeys: boolean;
+  hideControls?: boolean;
   supportsFullscreen: boolean;
   fullscreen: boolean;
   onControllerReady: (controller: DynamicVideoController) => void;
@@ -91,6 +92,7 @@ export default function DynamicVideoPlayer({
   startTimestamp,
   isScrubbing,
   hotKeys,
+  hideControls,
   supportsFullscreen,
   fullscreen,
   onControllerReady,
@@ -115,8 +117,6 @@ export default function DynamicVideoPlayer({
     camera: contextCamera,
     currentTime,
   } = useDetailStream();
-
-  // controlling playback
 
   const playerRef = useRef<HTMLVideoElement | null>(null);
   const [previewController, setPreviewController] =
@@ -153,8 +153,6 @@ export default function DynamicVideoPlayer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [controller]);
 
-  // initial state
-
   const [isLoading, setIsLoading] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
   const loadingTimeoutRef = useRef<NodeJS.Timeout | undefined>(undefined);
@@ -163,8 +161,6 @@ export default function DynamicVideoPlayer({
   // Don't set source until recordings load - we need accurate startPosition
   // to avoid hls.js clamping to video end when startPosition exceeds duration
   const [source, setSource] = useState<HlsSource | undefined>(undefined);
-
-  // start at correct time
 
   useEffect(() => {
     // isLoading/isBuffering only clear on playback progress, which a
@@ -392,8 +388,6 @@ export default function DynamicVideoPlayer({
     },
     [camera, controller, t],
   );
-
-  // state of playback player
 
   const { data: coverage } = useSWR<RecordingCoverage>(
     [`${camera}/recordings/coverage`, recordingParams],
@@ -630,13 +624,14 @@ export default function DynamicVideoPlayer({
     [governor],
   );
   const onBandwidthSample = useCallback(
-    (estimateBps: number, levelBitrateBps?: number) =>
+    (estimateBps: number, levelBitrateBps?: number, demand?: number) =>
       governor.bandwidthSample(
         estimateBps,
         levelBitrateBps,
         // the merged default route leads with the original stream, so
         // its samples measure original-quality sustainability
         effectiveQuality !== "sub",
+        demand,
       ),
     [governor, effectiveQuality],
   );
@@ -826,6 +821,7 @@ export default function DynamicVideoPlayer({
           visible={!(isScrubbing || isLoading || releaseHold)}
           currentSource={source}
           hotKeys={hotKeys}
+          hideControls={hideControls}
           supportsFullscreen={supportsFullscreen}
           fullscreen={fullscreen}
           inpointOffset={inpointOffset}

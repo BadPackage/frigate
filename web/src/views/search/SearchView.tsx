@@ -96,8 +96,6 @@ export default function SearchView({
     { revalidateOnFocus: true },
   );
 
-  // grid
-
   const gridClassName = cn(
     "grid w-full gap-2 px-1 gap-2 lg:gap-4 md:mx-2",
     isMobileOnly && "grid-cols-2",
@@ -112,7 +110,6 @@ export default function SearchView({
     },
   );
 
-  // suggestions values
   const allowedCameras = useAllowedCameras();
 
   const allLabels = useMemo<string[]>(() => {
@@ -222,12 +219,8 @@ export default function SearchView({
     ],
   );
 
-  // detail
-
   const [selectedId, setSelectedId] = useState<string>();
   const [page, setPage] = useState<SearchTab>("snapshot");
-
-  // remove duplicate event ids
 
   const uniqueResults = useMemo(() => {
     if (!searchResults) return [];
@@ -242,15 +235,11 @@ export default function SearchView({
 
   const searchDetail = useMemo(() => {
     if (!selectedId) return undefined;
-    // summary view
     if (defaultView === "summary" && exploreEvents) {
       return exploreEvents.find((r) => r.id === selectedId);
     }
-    // grid view
     return uniqueResults.find((r) => r.id === selectedId);
   }, [selectedId, uniqueResults, exploreEvents, defaultView]);
-
-  // search interaction
 
   const [selectedObjects, setSelectedObjects] = useState<string[]>([]);
   const itemRefs = useRef<(HTMLDivElement | null)[]>([]);
@@ -297,10 +286,7 @@ export default function SearchView({
 
   useEffect(() => {
     setSelectedObjects([]);
-    // unselect items when search term or filter changes
   }, [searchTerm, searchFilter]);
-
-  // confidence score
 
   const zScoreToConfidence = (score: number) => {
     // Normalizing is not needed for similarity searches
@@ -315,7 +301,6 @@ export default function SearchView({
     }
   };
 
-  // clear selected item when search results clear
   useEffect(() => {
     if (!searchResults && !exploreEvents) {
       setSelectedId(undefined);
@@ -326,8 +311,6 @@ export default function SearchView({
     () => searchResults != undefined || searchFilter != undefined,
     [searchResults, searchFilter],
   );
-
-  // keyboard listener
 
   const [inputFocused, setInputFocused] = useState(false);
 
@@ -413,8 +396,6 @@ export default function SearchView({
     contentRef,
   );
 
-  // scroll into view
-
   const [prevSearchDetail, setPrevSearchDetail] = useState<
     SearchResult | undefined
   >();
@@ -478,8 +459,6 @@ export default function SearchView({
     // we only want to scroll when changing the detail pane
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchDetail]);
-
-  // observer for loading more
 
   const observerTarget = useRef<HTMLDivElement>(null);
   const observerRef = useRef<IntersectionObserver | null>(null);

@@ -8,7 +8,6 @@ import { subscribeWsTopic, getWsTopicValue } from "@/api/ws";
  * when one of those specific topics changes — not on every WS update.
  */
 export function usePolygonStates(polygons: Polygon[]) {
-  // Build a stable sorted list of topics we need to watch
   const topics = useMemo(() => {
     const set = new Set<string>();
     polygons.forEach((polygon) => {
@@ -51,9 +50,7 @@ export function usePolygonStates(polygons: Polygon[]) {
 
   const snapshot = useSyncExternalStore(subscribe, getSnapshot);
 
-  // Parse the snapshot into a lookup map
   return useMemo(() => {
-    // Build value map from snapshot
     const valueMap = new Map<string, unknown>();
     snapshot.split("\0").forEach((entry) => {
       const eqIdx = entry.indexOf("=");

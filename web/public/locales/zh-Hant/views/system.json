@@ -68,7 +68,6 @@
     "detector": {
       "title": "偵測器",
       "inferenceSpeed": "偵測器推論速度",
-      "temperature": "偵測器溫度",
       "cpuUsage": "偵測器 CPU 使用率",
       "memoryUsage": "偵測器記憶體使用量",
       "cpuUsageInformation": "用於準備輸入和輸出資料至/從偵測模型的 CPU。此值不衡量推論使用量，即使使用 GPU 或加速器。"
@@ -103,11 +102,7 @@
           "success": "已複製 GPU 資訊至剪貼簿"
         }
       },
-      "npuUsage": "NPU 使用率",
-      "npuMemory": "NPU 記憶體",
-      "gpuCompute": "GPU 計算 / 編碼",
-      "gpuTemperature": "GPU 溫度",
-      "npuTemperature": "NPU 溫度"
+      "gpuTemperature": "GPU 溫度"
     },
     "otherProcesses": {
       "title": "其他處理程序",

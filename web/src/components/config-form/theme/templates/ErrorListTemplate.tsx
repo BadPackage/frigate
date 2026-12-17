@@ -1,4 +1,3 @@
-// Error List Template - displays form-level errors
 import type {
   ErrorListProps,
   RJSFSchema,

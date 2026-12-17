@@ -30,7 +30,6 @@ export function CustomTimeSelector({
   const { t } = useTranslation(["common"]);
   const { data: config } = useSWR<FrigateConfig>("config");
 
-  // times
   const timezoneOffset = useMemo(
     () =>
       config?.ui.timezone
@@ -95,7 +94,6 @@ export function CustomTimeSelector({
     return `${date.getHours().toString().padStart(2, "0")}:${date.getMinutes().toString().padStart(2, "0")}:${date.getSeconds().toString().padStart(2, "0")}`;
   }, [endTime]);
 
-  // calendars
   const [startOpen, setStartOpen] = useState(false);
   const [endOpen, setEndOpen] = useState(false);
 

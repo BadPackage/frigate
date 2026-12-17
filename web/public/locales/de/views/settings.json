@@ -1496,15 +1496,8 @@
       "selectPreset": "Voreinstellung auswählen",
       "manualPlaceholder": "FFmpeg-Argumente eingeben",
       "presetLabels": {
-        "preset-rpi-64-h264": "Raspberry Pi (H.264)",
-        "preset-rpi-64-h265": "Raspberry Pi (H.265)",
-        "preset-vaapi": "VAAPI (Intel/AMD GPU)",
-        "preset-intel-qsv-h264": "Intel QuickSync (H.264)",
-        "preset-intel-qsv-h265": "Intel QuickSync (H.265)",
+        "preset-vaapi": "VAAPI (AMD GPU)",
         "preset-nvidia": "NVIDIA GPU",
-        "preset-jetson-h264": "NVIDIA Jetson (H.264)",
-        "preset-jetson-h265": "NVIDIA Jetson (H.265)",
-        "preset-rkmpp": "Rockchip RKMPP",
         "preset-http-jpeg-generic": "HTTP JPEG (Generic)",
         "preset-http-mjpeg-generic": "HTTP MJPEG (Generic)",
         "preset-http-reolink": "HTTP - Reolink Cameras",
@@ -1519,9 +1512,7 @@
         "preset-record-generic-audio-aac": "Aufnahme (Allgemein + Audio in AAC)",
         "preset-record-mjpeg": "Aufzeichnung – MJPEG-Kameras",
         "preset-record-jpeg": "Aufnahme – JPEG-Kameras",
-        "preset-record-ubiquiti": "Aufzeichnung – Ubiquiti-Kameras",
-        "preset-apple-silicon-h264": "Apple Silicon (H.264)",
-        "preset-apple-silicon-h265": "Apple Silicon (H.265)"
+        "preset-record-ubiquiti": "Aufzeichnung – Ubiquiti-Kameras"
       },
       "sameAsRecord": "Wie Ausgabeargumente der Aufnahme"
     },
@@ -1852,7 +1843,6 @@
       "hardwareAuto": "Automatisch (empfohlen)",
       "hardwareVaapi": "VAAPI",
       "hardwareCuda": "CUDA",
-      "hardwareV4l2m2m": "V4L2 M2M",
       "hardwareDxva2": "DXVA2",
       "hardwareVideotoolbox": "VideoToolbox",
       "addVideoCodec": "Videocodec hinzufügen",
@@ -1905,7 +1895,7 @@
     "faceRecognition": {
       "globalDisabled": "Die Gesichtserkennungserweiterung muss aktiviert sein, damit die Gesichtserkennungsfunktionen bei dieser Kamera funktionieren.",
       "personNotTracked": "Für die Gesichtserkennung muss das Objekt „Person“ verfolgt werden. Aktivieren Sie „Person“ unter „Objekte“ für diese Kamera.",
-      "modelSizeLarge": "Das „große“ Modell erfordert eine GPU oder NPU, um eine angemessene Leistung zu erzielen. Verwenden Sie auf reinen CPU-Systemen die Option „klein“."
+      "modelSizeLarge": "Das „große“ Modell erfordert eine GPU, um eine angemessene Leistung zu erzielen. Verwenden Sie auf reinen CPU-Systemen die Option „klein“."
     },
     "lpr": {
       "globalDisabled": "Die Erweiterung zur Kennzeichenerkennung muss aktiviert sein, damit die LPR-Funktionen bei dieser Kamera funktionieren.",
@@ -2032,8 +2022,7 @@
       "countRecommended_other": "Empfohlen für {{count}} Kameras",
       "unrecognized": "Dieses Modell ist für Hardware konfiguriert, die auf diesem System nicht gefunden wurde: {{devices}}",
       "description": "Die Hardware, auf der dieses Modell die Erkennung ausführt.",
-      "detectorCountDescription": "Wie viele Erkennungsprozesse auf dieser Hardware laufen sollen. Mehr Detektoren bewältigen mehr Kameras, benötigen aber zusätzlichen Gerätespeicher.",
-      "unitsDescription": "Jede Einheit führt ihren eigenen Erkennungsprozess aus. Eine Einheit, die nicht geteilt werden kann, z. B. ein Coral, kann nur von einem Modell verwendet werden."
+      "detectorCountDescription": "Wie viele Erkennungsprozesse auf dieser Hardware laufen sollen. Mehr Detektoren bewältigen mehr Kameras, benötigen aber zusätzlichen Gerätespeicher."
     },
     "scenes": {
       "default": "Standard"
@@ -2042,10 +2031,5 @@
   "notificationTtl": {
     "immediate": "Sofort",
     "reliable": "Zuverlässig"
-  },
-  "analyticsPreview": {
-    "show": "Vorschau des Berichts",
-    "desc": "Frigate sendet diesen Bericht einmal täglich, solange das Teilen aktiviert ist. Er enthält niemals Kameranamen, Zonen, Labels oder Adressen.",
-    "error": "Vorschau konnte nicht erstellt werden"
   }
 }

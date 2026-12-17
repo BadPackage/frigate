@@ -1,4 +1,3 @@
-// ConfigForm - Main RJSF form wrapper component
 import Form from "@rjsf/shadcn";
 import validator from "@rjsf/validator-ajv8";
 import type { FormValidation, RJSFSchema, UiSchema } from "@rjsf/utils";
@@ -19,7 +18,6 @@ type SchemaWithAdditionalProperties = RJSFSchema & {
   additionalProperties: RJSFSchema;
 };
 
-// Runtime guards for schema fragments
 const hasSchemaProperties = (
   schema: RJSFSchema,
 ): schema is SchemaWithProperties =>
@@ -247,12 +245,10 @@ export function ConfigForm({
     "config/validation",
   ]);
 
-  // Determine which fields to hide based on advanced toggle
   const effectiveHiddenFields = useMemo(() => {
     return hiddenFields;
   }, [hiddenFields]);
 
-  // Transform schema and generate uiSchema
   const { schema: transformedSchema, uiSchema: generatedUiSchema } = useMemo(
     () =>
       transformSchema(schema, {
@@ -269,9 +265,7 @@ export function ConfigForm({
     [customUiSchema],
   );
 
-  // Merge generated uiSchema with custom overrides
   const finalUiSchema = useMemo(() => {
-    // Start with generated schema
     const expandedUiSchema = applyUiSchemaPathOverrides(
       generatedUiSchema,
       transformedSchema,
@@ -281,12 +275,10 @@ export function ConfigForm({
       mergeUiSchema(expandedUiSchema, baseUiSchema),
     );
 
-    // Add field groups
     if (fieldGroups) {
       merged["ui:groups"] = fieldGroups;
     }
 
-    // Set submit button options
     merged["ui:submitButtonOptions"] = showSubmit
       ? { norender: false }
       : { norender: true };
@@ -317,7 +309,6 @@ export function ConfigForm({
     hiddenFields,
   ]);
 
-  // Create error transformer for user-friendly error messages
   const errorTransformer = useMemo(() => createErrorTransformer(i18n), [i18n]);
 
   const handleChange = useCallback(
@@ -335,7 +326,6 @@ export function ConfigForm({
     [onSubmit],
   );
 
-  // Extended form context with i18n info
   const extendedFormContext = useMemo(
     () => ({
       ...formContext,

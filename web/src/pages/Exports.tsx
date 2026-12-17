@@ -83,12 +83,8 @@ function Exports() {
     document.title = t("documentTitle");
   }, [t]);
 
-  // Filters
-
   const [exportFilter, setExportFilter, exportSearchParams] =
     useApiFilterArgs<ExportFilter>(EXPORT_FILTER_ARRAY_KEYS);
-
-  // Data
 
   const { data: cases, mutate: updateCases } = useSWR<ExportCase[]>("cases");
 
@@ -284,11 +280,7 @@ function Exports() {
     [updateExports, updateCases],
   );
 
-  // Search
-
   const [search, setSearch] = useState("");
-
-  // Viewing
 
   const [selected, setSelected] = useState<Export>();
   const [selectedCaseId, setSelectedCaseId] = useState<string | undefined>(
@@ -329,12 +321,9 @@ function Exports() {
     return true;
   });
 
-  // Bulk selection
-
   const [selectedExports, setSelectedExports] = useState<Export[]>([]);
   const selectionMode = selectedExports.length > 0;
 
-  // Clear selection when switching views
   useEffect(() => {
     setSelectedExports([]);
   }, [selectedCaseId]);
@@ -376,8 +365,6 @@ function Exports() {
       setSelectedExports([]);
     }
   }, [selectedCaseId, exportsByCase, exports, search, selectedExports]);
-
-  // Modifying
 
   const [deleteClip, setDeleteClip] = useState<DeleteClipType | undefined>();
   const [exportToAssign, setExportToAssign] = useState<Export | undefined>();
@@ -433,8 +420,6 @@ function Exports() {
     },
     [mutate, setDeleteClip, t],
   );
-
-  // Keyboard Listener
 
   const contentRef = useRef<HTMLDivElement | null>(null);
   useKeyboardListener(
@@ -975,8 +960,6 @@ function AllExportsView({
 }: AllExportsViewProps) {
   const { t } = useTranslation(["views/exports"]);
 
-  // Filter
-
   const filteredCases = useMemo(() => {
     if (!search || !cases) {
       return cases || [];
@@ -1364,7 +1347,6 @@ function CaseAddExportDialog({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [isAdding, setIsAdding] = useState(false);
 
-  // Reset dialog state whenever the target case changes or the dialog reopens.
   useEffect(() => {
     setSearch("");
     setSelectedIds([]);

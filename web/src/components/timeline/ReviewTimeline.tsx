@@ -88,7 +88,6 @@ export function ReviewTimeline({
   const exportEndRef = useRef<HTMLDivElement>(null);
   const exportEndTimeRef = useRef<HTMLDivElement>(null);
 
-  // Use provided zoom levels or fallback to empty array
   const zoomLevels = possibleZoomLevels ?? [];
 
   const currentZoomLevelIndex =

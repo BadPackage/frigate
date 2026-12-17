@@ -56,8 +56,7 @@
         "object_processing_behind": "Obrada praćenih objekata nije uspevala da isprati brzinu, pa su kadrovi sa kamere odbačeni. Proverite iskorišćenost procesora i da li ograničenja procesora ili dodeljivanje jezgara na kontejneru ili virtuelnoj mašini ostavljaju premalo procesorske snage za Frigate",
         "failed_login_one": "Neuspešan pokušaj prijave za korisnika {{user}}",
         "failed_login_other": "Neuspešni pokušaji prijave za korisnika {{user}}",
-        "update_available": "Dostupna je verzija Frigate {{version}}",
-        "analytics_prompt": "Razmislite o deljenju anonimne statistike korišćenja kako biste pomogli programerima da unaprede Frigate"
+        "update_available": "Dostupna je verzija Frigate {{version}}"
       },
       "streamPrefix": "Strim {{index}}: {{message}}",
       "streamPrefixRestream": "Strim {{index}} (putem go2rtc): {{message}}",
@@ -169,7 +168,6 @@
     "detector": {
       "title": "Detektori",
       "inferenceSpeed": "Brzina inferencije detektora",
-      "temperature": "Detektor temperature",
       "cpuUsage": "Zauzeće CPU-a detektora",
       "cpuUsageInformation": "Procesor koji se koristi za pripremu ulaznih i izlaznih podataka za modele detekcije i iz njih. Ova vrednost ne meri iskorišćenost same obrade, čak i ako se koristi grafički procesor ili akcelerator.",
       "memoryUsage": "Zauzeće memorije detektora"
@@ -179,7 +177,6 @@
       "gpuUsage": "GPU zauzeće",
       "gpuMemory": "GPU memorija",
       "gpuEncoder": "GPU enkoder",
-      "gpuCompute": "GPU obrada / enkodiranje",
       "gpuDecoder": "GPU dekoder",
       "gpuTemperature": "GPU temperatura",
       "gpuInfo": {
@@ -205,10 +202,7 @@
         "toast": {
           "success": "Informacije o GPU su kopirane u privremenu memoriju"
         }
-      },
-      "npuUsage": "NPU zauzeće",
-      "npuMemory": "NPU memorija",
-      "npuTemperature": "NPU temperatura"
+      }
     },
     "otherProcesses": {
       "title": "Ostali procesi",

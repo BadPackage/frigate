@@ -69,7 +69,6 @@
     "detector": {
       "title": "Detectores",
       "inferenceSpeed": "Velocidade de Inferência do Detector",
-      "temperature": "Detector Temperatura",
       "cpuUsage": "Utilização de CPU de Detecção",
       "memoryUsage": "Utilização de Memória do Detector",
       "cpuUsageInformation": "CPU utilizado para preparar os dados de entrada e saída de/para os modelos de detecção. Esse valor não mede a utilização da inferência, mesmo se estiver usando um GPU ou acelerador."
@@ -104,11 +103,7 @@
           "success": "Informações da GPU copiadas para a área de transferência"
         }
       },
-      "npuUsage": "Uso da NPU",
-      "npuMemory": "Memória da NPU",
-      "gpuTemperature": "Temperatura da GPU",
-      "npuTemperature": "Temperatura da NPU",
-      "gpuCompute": "Computação / codificação da GPU"
+      "gpuTemperature": "Temperatura da GPU"
     },
     "otherProcesses": {
       "title": "Outros processos",
@@ -302,8 +297,7 @@
         "update_available": "O Frigate {{version}} está disponível",
         "ffmpeg_high_cpu": "O uso de CPU do FFmpeg está alto ({{cpu}}% em média)",
         "detect_high_cpu": "O uso de CPU da detecção está alto ({{cpu}}% em média)",
-        "object_processing_behind": "O processamento de objetos rastreados não conseguiu acompanhar o ritmo, resultando no descarte de quadros da câmera. Verifique a utilização da CPU e se há limites de CPU ou restrições de alocação de núcleos (pinning) no contêiner ou na máquina virtual que estejam deixando o Frigate com recursos de processamento insuficientes",
-        "analytics_prompt": "Considere compartilhar estatísticas de uso anônimas para ajudar os desenvolvedores a aprimorar o Frigate"
+        "object_processing_behind": "O processamento de objetos rastreados não conseguiu acompanhar o ritmo, resultando no descarte de quadros da câmera. Verifique a utilização da CPU e se há limites de CPU ou restrições de alocação de núcleos (pinning) no contêiner ou na máquina virtual que estejam deixando o Frigate com recursos de processamento insuficientes"
       },
       "streamPrefix": "Stream {{index}}: {{message}}",
       "streamPrefixRestream": "Stream {{index}} (via go2rtc): {{message}}",

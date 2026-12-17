@@ -43,7 +43,7 @@ If you’re running Frigate via Docker (recommended method), follow these steps:
        ```
      - **Note for `stable` Tag Users**: If your `docker-compose.yml` uses the `stable` tag (e.g., `ghcr.io/blakeblackshear/frigate:stable`), you don’t need to update the tag manually. The `stable` tag always points to the latest stable release after pulling.
    - If using `docker run`:
-     - Pull the image with the appropriate tag (e.g., `0.18.3`, `0.18.3-tensorrt`, or `stable`):
+     - Pull the image with the appropriate tag (e.g., `0.18.3`, `0.18.3-cuda`, or `stable`):
        ```bash
        docker pull ghcr.io/blakeblackshear/frigate:0.18.3
        ```
@@ -91,7 +91,7 @@ For users running Frigate as a Home Assistant App:
 ### Notes
 
 - Ensure your `/config/frigate.yml` is compatible with the new version by reviewing the [Release notes](https://github.com/blakeblackshear/frigate/releases).
-- If using custom hardware (e.g., Coral or GPU), verify that configurations still work, as app updates don’t modify your hardware settings.
+- If using custom hardware (e.g., a GPU), verify that configurations still work, as app updates don’t modify your hardware settings.
 
 ## Rolling Back
 
@@ -109,6 +109,6 @@ If an update causes issues:
 
 - **Container Fails to Start**: Check logs (`docker logs frigate`) for errors.
 - **UI Not Loading**: Ensure ports (e.g., 5000, 8971) are still mapped correctly and the service is running.
-- **Hardware Issues**: Revisit hardware-specific setup (e.g., Coral, GPU) if detection or decoding fails post-update.
+- **Hardware Issues**: Revisit hardware-specific setup (e.g., GPU) if detection or decoding fails post-update.
 
 Common questions are often answered in the [FAQ](https://github.com/blakeblackshear/frigate/discussions), pinned at the top of the support discussions.

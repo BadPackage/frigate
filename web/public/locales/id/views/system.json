@@ -68,7 +68,6 @@
     "detector": {
       "title": "Detektor",
       "inferenceSpeed": "Kecepatan Inferensi Detektor",
-      "temperature": "Suhu Detektor",
       "cpuUsage": "Penggunaan CPU Detektor",
       "cpuUsageInformation": "CPU yang digunakan untuk menyiapkan data input dan output ke/dari model deteksi. Nilai ini tidak mengukur penggunaan inferensi, meskipun menggunakan GPU atau akselerator.",
       "memoryUsage": "Penggunaan Memori Detektor"
@@ -78,7 +77,6 @@
       "gpuUsage": "Penggunaan GPU",
       "gpuMemory": "Memori GPU",
       "gpuEncoder": "Encoder GPU",
-      "gpuCompute": "Komputasi / Enkode GPU",
       "gpuDecoder": "Decoder GPU",
       "gpuTemperature": "Suhu GPU",
       "gpuInfo": {
@@ -104,10 +102,7 @@
         "toast": {
           "success": "Info GPU berhasil disalin ke papan klip"
         }
-      },
-      "npuUsage": "Penggunaan NPU",
-      "npuMemory": "Memori NPU",
-      "npuTemperature": "Suhu NPU"
+      }
     },
     "otherProcesses": {
       "title": "Proses Lainnya",

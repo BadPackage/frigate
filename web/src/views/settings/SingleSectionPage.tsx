@@ -162,7 +162,6 @@ export function SingleSectionPage({
               </div>
             )}
           </div>
-          {/* Desktop: badge inline next to title */}
           <div className="hidden shrink-0 sm:flex sm:flex-wrap sm:items-center sm:gap-2">
             {level === "global" && showOverrideIndicator && (
               <CameraOverridesBadge sectionPath={sectionKey} />
@@ -201,7 +200,6 @@ export function SingleSectionPage({
             )}
           </div>
         </div>
-        {/* Mobile: badge below title/description */}
         <div className="flex flex-wrap items-center gap-2 sm:hidden">
           {level === "global" && showOverrideIndicator && (
             <CameraOverridesBadge sectionPath={sectionKey} />

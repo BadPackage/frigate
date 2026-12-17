@@ -9,7 +9,7 @@ import NavPath from "@site/src/components/NavPath";
 
 Frigate ships with a set of FFmpeg presets to keep your configuration short and readable. Each preset expands to a longer list of FFmpeg arguments at runtime. You can see exactly what every preset expands to in [this file](https://github.com/blakeblackshear/frigate/blob/master/frigate/ffmpeg_presets.py).
 
-In the config file you reference a preset by its name (for example, `preset-vaapi`). In the UI, the same preset is shown with a friendly label (for example, **VAAPI (Intel/AMD GPU)**). Both refer to the same thing: the tables below list the config name alongside the label you'll see in the UI.
+In the config file you reference a preset by its name (for example, `preset-vaapi`). In the UI, the same preset is shown with a friendly label (for example, **VAAPI (AMD GPU)**). Both refer to the same thing: the tables below list the config name alongside the label you'll see in the UI.
 
 ### Hwaccel (Hardware Acceleration) Presets {#hwaccel-presets}
 
@@ -19,17 +19,8 @@ See [the hardware acceleration docs](/configuration/hardware_acceleration_video.
 
 | Preset (YAML config)      | UI Label                | Usage                                         | Notes                                                           |
 | ------------------------- | ----------------------- | --------------------------------------------- | --------------------------------------------------------------- |
-| preset-rpi-64-h264        | Raspberry Pi (H.264)    | 64-bit Raspberry Pi, H.264 stream             |                                                                 |
-| preset-rpi-64-h265        | Raspberry Pi (H.265)    | 64-bit Raspberry Pi, H.265 stream             |                                                                 |
-| preset-apple-silicon-h264 | Apple Silicon (H.264)   | Apple Silicon Mac under lighter, H.264 stream | Needs the `lighter.sh/video` device                             |
-| preset-apple-silicon-h265 | Apple Silicon (H.265)   | Apple Silicon Mac under lighter, H.265 stream | Needs the `lighter.sh/video` device                             |
-| preset-vaapi              | VAAPI (Intel/AMD GPU)   | Intel or AMD GPU via VAAPI                    | Check the hwaccel docs to ensure the correct driver is selected |
-| preset-intel-qsv-h264     | Intel QuickSync (H.264) | Intel QuickSync, H.264 stream                 | If you have issues, use the VAAPI preset instead                |
-| preset-intel-qsv-h265     | Intel QuickSync (H.265) | Intel QuickSync, H.265 stream                 | If you have issues, use the VAAPI preset instead                |
+| preset-vaapi              | VAAPI (AMD GPU)         | AMD GPU via VAAPI                             | Check the hwaccel docs to ensure the correct driver is selected |
 | preset-nvidia             | NVIDIA GPU              | NVIDIA GPU                                    |                                                                 |
-| preset-jetson-h264        | NVIDIA Jetson (H.264)   | NVIDIA Jetson, H.264 stream                   |                                                                 |
-| preset-jetson-h265        | NVIDIA Jetson (H.265)   | NVIDIA Jetson, H.265 stream                   |                                                                 |
-| preset-rkmpp              | Rockchip RKMPP          | Rockchip MPP                                  | Use an image with the `-rk` suffix and run in privileged mode   |
 
 <ConfigTabs>
 <TabItem value="ui">
@@ -66,8 +57,8 @@ See [the camera-specific docs](/configuration/camera_specific.md) for more on no
 | preset-http-reolink              | HTTP - Reolink Cameras                    | Reolink HTTP-FLV stream     | Only for Reolink HTTP, not when restreaming as RTSP                             |
 | preset-rtmp-generic              | RTMP (Generic)                            | RTMP stream                 |                                                                                 |
 | preset-rtsp-generic              | RTSP (Generic)                            | RTSP stream                 | The default when no input args are specified                                    |
-| preset-rtsp-restream             | RTSP - Restream from go2rtc               | RTSP stream from a restream | Use when a go2rtc restream is the source for Frigate                            |
-| preset-rtsp-restream-low-latency | RTSP - Restream from go2rtc (Low Latency) | RTSP stream from a restream | Lowers latency for a go2rtc restream source; may cause issues with some cameras |
+| preset-rtsp-restream             | RTSP - Restream                           | RTSP stream from a restream | Use when a restream is the source for Frigate                            |
+| preset-rtsp-restream-low-latency | RTSP - Restream (Low Latency)             | RTSP stream from a restream | Lowers latency for a restream source; may cause issues with some cameras |
 | preset-rtsp-udp                  | RTSP - UDP                                | RTSP stream over UDP        | Use when the camera only supports UDP                                           |
 | preset-rtsp-blue-iris            | RTSP - Blue Iris                          | Blue Iris RTSP stream       | Use when consuming a stream from Blue Iris                                      |
 
@@ -78,7 +69,7 @@ Be mindful of input arguments when restreaming, because you can end up with a mi
 :::
 
 ```yaml
-go2rtc:
+restream:
   streams:
     reolink_cam: http://192.168.0.139/flv?port=1935&app=bcs&stream=channel0_main.bcs&user=admin&password=password
 

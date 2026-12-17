@@ -2,7 +2,14 @@ import WebRtcPlayer from "./WebRTCPlayer";
 import { CameraConfig } from "@/types/frigateConfig";
 import AutoUpdatingCameraImage from "../camera/AutoUpdatingCameraImage";
 import ActivityIndicator from "../indicators/activity-indicator";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useResizeObserver } from "@/hooks/resize-observer";
 import MSEPlayer from "./MsePlayer";
 import JSMpegPlayer from "./JSMpegPlayer";
@@ -58,6 +65,8 @@ type LivePlayerProps = {
   onMicrophoneError?: (error: TwoWayTalkError) => void;
   onResetLiveMode?: () => void;
   onLiveAspectChange?: (aspectRatio: number | undefined) => void;
+  // whether the stream is playing, as opposed to loading or showing a still
+  onLiveReadyChange?: (ready: boolean) => void;
 };
 
 export default function LivePlayer({
@@ -87,6 +96,7 @@ export default function LivePlayer({
   onMicrophoneError,
   onResetLiveMode,
   onLiveAspectChange,
+  onLiveReadyChange,
 }: LivePlayerProps) {
   const { t } = useTranslation(["components/player"]);
 
@@ -102,8 +112,6 @@ export default function LivePlayer({
   const [overlayDimensions] = useResizeObserver(overlayRef);
   const isCompact =
     overlayDimensions.width > 0 && overlayDimensions.width < 280;
-
-  // stats
 
   const [stats, setStats] = useState<PlayerStatsType>({
     streamType: "-",
@@ -122,8 +130,6 @@ export default function LivePlayer({
     [cameraConfig.live.streams, streamName],
   );
 
-  // camera activity
-
   const {
     enabled: cameraEnabled,
     activeMotion,
@@ -138,8 +144,6 @@ export default function LivePlayer({
       (windowVisible && (activeMotion || activeTracking)),
     [activeMotion, activeTracking, showStillWithoutActivity, windowVisible],
   );
-
-  // camera live state
 
   const [liveReady, setLiveReady] = useState(false);
   const [liveAspect, setLiveAspect] = useState<number | undefined>();
@@ -162,6 +166,10 @@ export default function LivePlayer({
   useEffect(() => {
     onLiveAspectChange?.(liveReady ? liveAspect : undefined);
   }, [liveReady, liveAspect, onLiveAspectChange]);
+
+  useEffect(() => {
+    onLiveReadyChange?.(liveReady);
+  }, [liveReady, onLiveReadyChange]);
 
   // The card can be a different shape than the picture (a bucketed tile, or a
   // still whose detect aspect differs from the stream), so overlays that are
@@ -202,8 +210,6 @@ export default function LivePlayer({
     // live mode won't change
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoLive, cameraActive, liveReady]);
-
-  // camera still state
 
   const stillReloadInterval = useMemo(() => {
     if (!windowVisible || offline || !showStillWithoutActivity) {
@@ -277,7 +283,23 @@ export default function LivePlayer({
     setSwitchFrame(undefined);
   }, []);
 
-  // enabled states
+  // Give a previously working WebRTC stream one more chance after a
+  // longer outage. A failed cold start must not loop through the fallback.
+  const retryStream = useRef<string | undefined>(undefined);
+  const resetLiveMode = useEffectEvent(() => onResetLiveMode?.());
+  useEffect(() => {
+    if (preferredLiveMode !== "jsmpeg" || retryStream.current !== streamName) {
+      retryStream.current = undefined;
+      return;
+    }
+    if (!autoLive || offline || !windowVisible) return;
+
+    const timer = setTimeout(() => {
+      retryStream.current = undefined;
+      resetLiveMode();
+    }, 60000);
+    return () => clearTimeout(timer);
+  }, [autoLive, offline, preferredLiveMode, streamName, windowVisible]);
 
   const [isReEnabling, setIsReEnabling] = useState(false);
   const prevCameraEnabledRef = useRef(cameraEnabled ?? true);
@@ -287,12 +309,10 @@ export default function LivePlayer({
       return;
     }
     if (!prevCameraEnabledRef.current && cameraEnabled) {
-      // Camera enabled
       setLiveReady(false);
       setIsReEnabling(true);
       setKey((prevKey) => prevKey + 1);
     } else if (prevCameraEnabledRef.current && !cameraEnabled) {
-      // Camera disabled
       setLiveReady(false);
       setKey((prevKey) => prevKey + 1);
     }
@@ -328,7 +348,10 @@ export default function LivePlayer({
         iOSCompatFullScreen={iOSCompatFullScreen}
         onPlaying={playerIsPlaying}
         pip={pip}
-        onError={onError}
+        onError={(error) => {
+          if (liveReady) retryStream.current = streamName;
+          onError?.(error);
+        }}
         onHealthSample={onHealthSample}
         onMicrophoneError={onMicrophoneError}
       />

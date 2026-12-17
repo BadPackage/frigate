@@ -38,7 +38,6 @@ import sys
 import tempfile
 from pathlib import Path
 
-# Ensure frigate package is importable
 sys.path.insert(0, str(Path(__file__).resolve().parents[1].parent))
 
 from lib.i18n_loader import load_i18n
@@ -85,11 +84,9 @@ def process_file(
     if not blocks:
         return stats
 
-    # For injection, we need to track replacements
     replacements: list[tuple[int, int, str]] = []
 
     for block in blocks:
-        # Skip non-config YAML blocks
         if block.section_key is None or (
             block.section_key not in ALL_CONFIG_SECTIONS
             and not block.is_camera_level
@@ -104,7 +101,6 @@ def process_file(
 
         stats["config_blocks"] += 1
 
-        # Skip already-wrapped blocks
         if block.inside_config_tabs:
             stats["already_wrapped"] += 1
             if verbose:
@@ -113,7 +109,6 @@ def process_file(
                 )
             continue
 
-        # Generate UI content
         ui_content = generate_ui_content(
             block, schema, i18n, section_configs
         )
@@ -135,7 +130,6 @@ def process_file(
             )
             replacements.append((block.line_start, block.line_end, full_block))
         else:
-            # Preview mode: print to stdout
             print(f"\n{'='*60}")
             print(f"File: {filepath}")
             print(f"Line {block.line_start}: section={block.section_key}, "
@@ -164,7 +158,6 @@ def process_file(
 
         new_content = "\n".join(lines)
 
-        # Ensure imports are present
         new_content = _ensure_imports(new_content)
 
         target = outpath or filepath
@@ -220,7 +213,6 @@ def regenerate_file(
     for tab_block in tab_blocks:
         yaml_block = tab_block.yaml_block
 
-        # Skip non-config blocks
         if yaml_block.section_key is None or (
             yaml_block.section_key not in ALL_CONFIG_SECTIONS
             and not yaml_block.is_camera_level
@@ -232,7 +224,6 @@ def regenerate_file(
                 )
             continue
 
-        # Generate fresh UI content
         new_ui = generate_ui_content(
             yaml_block, schema, i18n, section_configs
         )
@@ -246,7 +237,6 @@ def regenerate_file(
                 )
             continue
 
-        # Compare with existing
         existing_ui = tab_block.ui_content
         if _normalize_whitespace(new_ui) == _normalize_whitespace(existing_ui):
             stats["unchanged"] += 1
@@ -272,7 +262,6 @@ def regenerate_file(
             print(f"{'='*60}")
             _print_diff(existing_ui, new_ui, filepath, tab_block.line_start)
 
-    # Apply replacements
     if not dry_run and replacements:
         lines = content.split("\n")
         for start, end, replacement in reversed(replacements):
@@ -358,7 +347,6 @@ def check_file(
 def _normalize_whitespace(text: str) -> str:
     """Normalize whitespace for comparison (strip lines, collapse blanks)."""
     lines = [line.rstrip() for line in text.strip().splitlines()]
-    # Collapse multiple blank lines into one
     result: list[str] = []
     prev_blank = False
     for line in lines:
@@ -410,7 +398,6 @@ def _ensure_imports(content: str) -> str:
     if not needed_imports:
         return content
 
-    # Insert imports after frontmatter (---)
     insert_idx = 0
     frontmatter_count = 0
     for i, line in enumerate(lines):
@@ -420,7 +407,6 @@ def _ensure_imports(content: str) -> str:
                 insert_idx = i + 1
                 break
 
-    # Add blank line before imports if needed
     import_block = [""] + needed_imports + [""]
     lines[insert_idx:insert_idx] = import_block
 
@@ -503,7 +489,6 @@ def main():
             created_tmpdir = True
         outdir.mkdir(parents=True, exist_ok=True)
 
-    # Build file->outpath mapping
     file_outpaths: dict[Path, Path | None] = {}
     for f in files:
         if outdir is not None:
@@ -515,7 +500,6 @@ def main():
         else:
             file_outpaths[f] = None
 
-    # Load data sources
     print("Loading schema from Pydantic models...", file=sys.stderr)
     schema = load_schema()
     print("Loading i18n translations...", file=sys.stderr)

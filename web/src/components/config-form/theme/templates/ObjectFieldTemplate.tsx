@@ -1,4 +1,3 @@
-// Object Field Template - renders nested object fields with i18n support
 import type { ObjectFieldTemplateProps } from "@rjsf/utils";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -202,7 +201,6 @@ export function ObjectFieldTemplate(props: ObjectFieldTemplateProps) {
 
   const visibleProps = properties.filter((prop) => !isHiddenProp(prop));
 
-  // Check for advanced section grouping
   const advancedProps = visibleProps.filter(
     (p) =>
       (p.content.props as RjsfElementProps).uiSchema?.["ui:options"]
@@ -240,7 +238,6 @@ export function ObjectFieldTemplate(props: ObjectFieldTemplateProps) {
   };
   const hasCustomChildren = Children.count(children) > 0;
 
-  // Get the full translation path from the field path
   const fieldPathId = (
     props as { fieldPathId?: { path?: (string | number)[] } }
   ).fieldPathId;
@@ -320,7 +317,6 @@ export function ObjectFieldTemplate(props: ObjectFieldTemplateProps) {
       return null;
     }
 
-    // Build a lookup: field name → group info
     const fieldToGroup = new Map<
       string,
       { groupKey: string; label: string; items: (typeof properties)[number][] }

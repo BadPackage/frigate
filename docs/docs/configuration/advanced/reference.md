@@ -148,9 +148,10 @@ auth:
       - front_door
       - back_yard
 
-# Optional: object detection models. Defaults to a single model on a CPU detector.
-# NOTE: The default values are for the EdgeTPU detector.
-# Other detectors will require the model config to be set.
+# Optional: object detection models. Defaults to a single model running the
+# bundled YOLOX nano model on the best hardware available.
+# NOTE: The values shown are those of the bundled model, which a model without a
+# path uses. A custom model needs its own values set.
 models:
     # Optional: the camera environment this model is for (default: shown below)
     # Cameras select a model by setting detect -> scene to a matching value, and
@@ -158,34 +159,34 @@ models:
     # Any name made up of letters, numbers, _ and - is valid, such as thermal.
     # Models that use the same model file are combined into one model.
   - scene: default
-    # Required: hardware this model runs on, as <detector> or <detector>:<device>
+    # Required: hardware this model runs on, as onnx or onnx:<device>, where the
+    # device is AUTO, CPU, OpenVINO, Tensorrt or a GPU index such as 0.
     # See https://docs.frigate.video/configuration/object_detectors for the
-    # detectors available and the devices each one accepts. All of a model's
-    # devices must use the same detector. Listing the same device more than once
+    # hardware each image supports. Listing the same device more than once
     # runs additional inference processes on it.
     devices:
-      - edgetpu:pci:0
-    # Required: path to the model (default: automatic based on detector)
-    path: /edgetpu_model.tflite
-    # Required: path to the labelmap (default: shown below)
-    labelmap_path: /labelmap.txt
-    # Required: Object detection model input width (default: shown below)
-    width: 320
-    # Required: Object detection model input height (default: shown below)
-    height: 320
+      - onnx
+    # Optional: path to an ONNX model (default: the bundled model, shown below)
+    path: /yolox_nano.onnx
+    # Required: path to the labelmap
+    labelmap_path: /labelmap/coco-80.txt
+    # Required: Object detection model input width
+    width: 416
+    # Required: Object detection model input height
+    height: 416
     # Required: Object detection model input colorspace
-    # Valid values are rgb, bgr, or yuv. (default: shown below)
-    input_pixel_format: rgb
+    # Valid values are rgb, bgr, or yuv.
+    input_pixel_format: bgr
     # Required: Object detection model input tensor format
-    # Valid values are nhwc, nchw, hwnc, or hwcn (default: shown below)
-    input_tensor: nhwc
+    # Valid values are nhwc, nchw, hwnc, or hwcn
+    input_tensor: nchw
     # Optional: Data type of the model input tensor
-    # Valid values are float, float_denorm, or int (default: shown below)
-    input_dtype: int
-    # Required: Object detection model architecture, used by detectors that support more
-    # than one model type (openvino, onnx, rknn, memryx, axengine, synaptics, and others)
-    # Valid values are ssd, yolox, yolonas, yolo-generic, rfdetr, dfine (default: shown below)
-    model_type: ssd
+    # Valid values are float, float_denorm, or int
+    input_dtype: float_denorm
+    # Required: Object detection model architecture, which decides how the
+    # model's outputs are decoded
+    # Valid values are ssd, yolox, yolonas, yolo-generic, rfdetr, dfine
+    model_type: yolox
     # Required: Label name modifications. These are merged into the standard labelmap.
     labelmap:
       2: vehicle
@@ -214,6 +215,7 @@ audio:
   #  - 1000 - low sensitivity
   min_volume: 500
   # Optional: Number of threads to use for audio detection (default: shown below)
+  # Cameras with the same value share one copy of the audio model.
   num_threads: 2
   # Optional: Types of audio to listen for (default: shown below)
   listen:
@@ -240,7 +242,7 @@ logger:
 
 # Optional: set environment variables
 environment_vars:
-  LIBVA_DRIVER_NAME: i965
+  LIBVA_DRIVER_NAME: radeonsi
 
 # Optional: birdseye configuration
 # NOTE: Can (enabled, mode) be overridden at the camera level
@@ -893,27 +895,49 @@ classification:
         # Optional: Interval to run classification on in seconds (default: shown below)
         interval: None
 
-# Optional: Restream configuration
-# Uses https://github.com/AlexxIT/go2rtc (v1.10.0)
-# NOTE: The default go2rtc API port (1984) must be used,
-#       changing this port for the integrated go2rtc instance is not supported.
-go2rtc:
+# Optional: Restream configuration for the built-in stream server.
+# NOTE: Before 0.19 this section was called go2rtc, and Frigate renames it at startup.
+restream:
+  # Optional: Streams to restream, by name. Sources use go2rtc's syntax:
+  # https://github.com/AlexxIT/go2rtc/tree/v1.10.0#module-streams
+  streams:
+    front_door:
+      - rtsp://user:password@10.0.10.10:554/stream
+  # Optional: RTSP restream settings
+  rtsp:
+    # Optional: Address to listen on (default: shown below)
+    listen: ":8554"
+    # Optional: Credentials required to read the RTSP restream (default: none)
+    username: "{FRIGATE_RTSP_USERNAME}"
+    password: "{FRIGATE_RTSP_PASSWORD}"
+  # Optional: WebRTC settings
+  webrtc:
+    # Optional: Address to listen on (default: shown below)
+    listen: ":8555"
+    # Optional: Addresses to offer to browsers, besides the device's own (default: none, which
+    # offers the host name the browser opened Frigate at on the WebRTC port instead)
+    # NOTE: stun:8555 looks up the public address with the first STUN server in ice_servers.
+    candidates:
+      - 192.168.1.10:8555
+    # Optional: STUN and TURN servers for the web UI and for stun: candidates (default: none)
+    ice_servers:
+      - urls: [stun:stun.example.com:3478]
 
 # Optional: Live stream configuration for WebUI.
 # NOTE: Can be overridden at the camera level
 live:
-  # Optional: Set the streams configured in go2rtc
+  # Optional: Set the restreams
   # that should be used for live view in frigate WebUI. (default: name of camera)
   # NOTE: In most cases this should be set at the camera level only.
   streams:
     main_stream: main_stream_name
     sub_stream: sub_stream_name
-  # Optional: Lower-quality live streams transcoded by go2rtc while someone is watching.
+  # Optional: Lower-quality live streams transcoded while someone is watching.
   # NOTE: Set at the camera level only.
   transcode:
     # Optional: Enable transcoded streams (default: shown below)
     enabled: False
-    # Optional: go2rtc stream to transcode (default: the first live stream)
+    # Optional: restream to transcode (default: the first live stream)
     source: main_stream_name
     # Optional: One transcoded stream per quality (default: shown below)
     qualities:
@@ -1217,9 +1241,6 @@ ui:
 
 # Optional: Telemetry configuration
 telemetry:
-  # Optional: Share one anonymous usage report a day (default: shown below)
-  # NOTE: See https://docs.frigate.video/configuration/advanced/analytics for what is sent
-  analytics: False
   # Optional: Enabled network interfaces for bandwidth stats monitoring (default: empty list, let nethogs search all)
   network_interfaces:
     - eth
@@ -1232,11 +1253,7 @@ telemetry:
   stats:
     # Optional: Enable AMD GPU stats (default: shown below)
     amd_gpu_stats: True
-    # Optional: Enable Intel GPU stats (default: shown below)
-    intel_gpu_stats: True
-    # Optional: Treat GPU as SR-IOV to fix GPU stats (default: shown below)
-    intel_gpu_device: None
-    # Optional: Enable network bandwidth stats monitoring for camera ffmpeg processes, go2rtc, and object detectors. (default: shown below)
+    # Optional: Enable network bandwidth stats monitoring for camera ffmpeg processes, the stream server, and object detectors. (default: shown below)
     # NOTE: The container must either be privileged or have cap_net_admin, cap_net_raw capabilities enabled.
     network_bandwidth: False
   # Optional: Enable the latest version outbound check (default: shown below)

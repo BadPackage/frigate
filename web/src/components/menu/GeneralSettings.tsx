@@ -105,8 +105,6 @@ export default function GeneralSettings({
     [config?.genai],
   );
 
-  // languages
-
   const languages = useMemo(() => {
     // Handle language keys that aren't directly used for translation key
     const specialKeyMap: { [key: string]: string } = {
@@ -125,8 +123,6 @@ export default function GeneralSettings({
       };
     });
   }, [t]);
-
-  // profiles
 
   const allProfileNames = useMemo(
     () => profilesData?.profiles?.map((p) => p.name) ?? [],
@@ -160,8 +156,6 @@ export default function GeneralSettings({
       });
     }
   };
-
-  // settings
 
   const { language, setLanguage } = useLanguage();
   const { theme, colorScheme, setTheme, setColorScheme } = useTheme();

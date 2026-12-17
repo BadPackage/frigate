@@ -375,7 +375,6 @@ export type CloneCategory = {
 };
 
 export const CLONE_CATEGORIES: readonly CloneCategory[] = [
-  // General
   { key: "record", group: "general", defaultOnExisting: true },
   { key: "snapshots", group: "general", defaultOnExisting: true },
   { key: "review", group: "general", defaultOnExisting: true },

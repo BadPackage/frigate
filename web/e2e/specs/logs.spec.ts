@@ -20,8 +20,10 @@ test.describe("Logs — service tabs @medium", () => {
     await frigateApp.page.route(/\/api\/logs\/frigate(\?|$)/, (route) =>
       route.fulfill({
         json: logsJsonBody([
-          "[2026-04-06 10:00:00] INFO: Frigate started",
-          "[2026-04-06 10:00:01] INFO: Cameras loaded",
+          "2026-04-06T10:00:00.000000+00:00  INFO frigate.app: Frigate started",
+          "2026-04-06T10:00:01.000000+00:00  INFO frigate.app: Cameras loaded",
+          "2026-04-06 10:00:01  Traceback (most recent call last):",
+          "2026-04-06 10:00:01.123456  RuntimeError: failed",
         ]),
       }),
     );
@@ -36,20 +38,26 @@ test.describe("Logs — service tabs @medium", () => {
     await expect(frigateApp.page.getByText(/Frigate started/)).toBeVisible({
       timeout: 10_000,
     });
+    await expect(
+      frigateApp.page.getByText("Traceback (most recent call last):"),
+    ).toBeVisible();
+    await expect(
+      frigateApp.page.getByText("RuntimeError: failed"),
+    ).toBeVisible();
   });
 
-  test("switching to go2rtc fires a GET to /logs/go2rtc", async ({
+  test("switching to the stream tab fires a GET to /logs/stream", async ({
     frigateApp,
   }) => {
-    let go2rtcCalled = false;
+    let restreamCalled = false;
     await frigateApp.page.route(/\/api\/logs\/frigate(\?|$)/, (route) =>
       route.fulfill({ json: logsJsonBody(["frigate line"]) }),
     );
-    await frigateApp.page.route(/\/api\/logs\/go2rtc(\?|$)/, (route) => {
+    await frigateApp.page.route(/\/api\/logs\/stream(\?|$)/, (route) => {
       if (!route.request().url().includes("stream=true")) {
-        go2rtcCalled = true;
+        restreamCalled = true;
       }
-      return route.fulfill({ json: logsJsonBody(["go2rtc line"]) });
+      return route.fulfill({ json: logsJsonBody(["stream line"]) });
     });
     await frigateApp.page.route(/\/api\/logs\/.*\?stream=true/, (route) =>
       route.fulfill({ status: 200, body: "" }),
@@ -59,11 +67,11 @@ test.describe("Logs — service tabs @medium", () => {
     await expect(frigateApp.page.getByLabel("Select frigate")).toBeVisible({
       timeout: 5_000,
     });
-    const go2rtcTab = frigateApp.page.getByLabel("Select go2rtc");
-    await expect(go2rtcTab).toBeVisible();
-    await go2rtcTab.click();
-    await expect.poll(() => go2rtcCalled, { timeout: 5_000 }).toBe(true);
-    await expect(go2rtcTab).toHaveAttribute("data-state", "on");
+    const streamTab = frigateApp.page.getByLabel("Select stream");
+    await expect(streamTab).toBeVisible();
+    await streamTab.click();
+    await expect.poll(() => restreamCalled, { timeout: 5_000 }).toBe(true);
+    await expect(streamTab).toHaveAttribute("data-state", "on");
   });
 });
 
@@ -76,8 +84,8 @@ test.describe("Logs — actions @medium", () => {
     await frigateApp.page.route(/\/api\/logs\/frigate(\?|$)/, (route) =>
       route.fulfill({
         json: logsJsonBody([
-          "[2026-04-06 10:00:00] INFO: Frigate started",
-          "[2026-04-06 10:00:01] INFO: Cameras loaded",
+          "2026-04-06T10:00:00.000000+00:00  INFO frigate.app: Frigate started",
+          "2026-04-06T10:00:01.000000+00:00  INFO frigate.app: Cameras loaded",
         ]),
       }),
     );
@@ -145,7 +153,9 @@ test.describe("Logs — streaming @medium", () => {
         return route.fallback();
       }
       return route.fulfill({
-        json: logsJsonBody(["[2026-04-06 10:00:00] INFO: initial batch line"]),
+        json: logsJsonBody([
+          "2026-04-06T10:00:00.000000+00:00  INFO frigate.app: initial batch line",
+        ]),
       });
     });
 
@@ -171,13 +181,13 @@ test.describe("Logs — streaming @medium", () => {
               await new Promise((r) => setTimeout(r, 30));
               controller.enqueue(
                 encoder.encode(
-                  "[2026-04-06 10:00:02] INFO: streamed line one\n",
+                  "2026-04-06T10:00:02.000000+00:00  INFO frigate.app: streamed line one\n",
                 ),
               );
               await new Promise((r) => setTimeout(r, 30));
               controller.enqueue(
                 encoder.encode(
-                  "[2026-04-06 10:00:03] INFO: streamed line two\n",
+                  "2026-04-06T10:00:03.000000+00:00  INFO frigate.app: streamed line two\n",
                 ),
               );
               controller.close();
@@ -219,4 +229,77 @@ test.describe("Logs — mobile @medium @mobile", () => {
       timeout: 5_000,
     });
   });
+});
+
+test.describe("System and logs navigation @medium", () => {
+  test("reload and Back preserve the active section and log service", async ({
+    frigateApp,
+  }) => {
+    const { page } = frigateApp;
+    await frigateApp.goto("/system#cameras");
+    await page.getByLabel("Select Storage", { exact: true }).click();
+    await expect(page).toHaveURL(/\/system#storage$/);
+    await page.reload();
+    await expect(
+      page.getByLabel("Select Storage", { exact: true }),
+    ).toHaveAttribute("aria-current", "page");
+    await page.getByLabel("Select Logs", { exact: true }).click();
+    await page.getByLabel("Select http", { exact: true }).click();
+    await expect(page).toHaveURL(/\/logs#http$/);
+    await page.reload();
+    await expect(
+      page.getByLabel("Select http", { exact: true }),
+    ).toHaveAttribute("aria-current", "page");
+    await page.goBack();
+    await expect(
+      page.getByLabel("Select frigate", { exact: true }),
+    ).toHaveAttribute("aria-current", "page");
+    await page.goBack();
+    await expect(
+      page.getByLabel("Select Storage", { exact: true }),
+    ).toHaveAttribute("aria-current", "page");
+  });
+
+  test("search and severity changes keep the current stream", async ({
+    frigateApp,
+  }) => {
+    const { page } = frigateApp;
+    let requests = 0;
+    await page.route("**/api/logs/frigate?*", (route) => {
+      requests++;
+      return route.request().url().includes("stream=true")
+        ? route.fulfill({ body: "" })
+        : route.fulfill({
+            json: logsJsonBody([
+              "2026-04-06T10:00:00Z INFO frigate.app: Camera online",
+              "2026-04-06T10:00:01Z ERROR frigate.app: Lost connection",
+            ]),
+          });
+    });
+    await frigateApp.goto("/logs");
+    const search = page.getByRole("searchbox");
+    await expect(page.getByText("Camera online")).toBeVisible();
+    await search.fill("LOST");
+    await expect(page.getByText("Camera online")).toHaveCount(0);
+    await expect(page.getByText("Lost connection")).toBeVisible();
+    await search.clear();
+    await page.getByRole("button", { name: "Error", exact: true }).click();
+    await expect(page.getByText("Camera online")).toHaveCount(0);
+    expect(requests).toBe(2);
+  });
+});
+
+test("Logs show the full message in the details panel @medium", async ({
+  frigateApp,
+}) => {
+  const { page } = frigateApp;
+  await frigateApp.goto("/logs");
+  await page
+    .getByRole("button", { name: "Frigate started", exact: true })
+    .click();
+  const panel = page.getByRole("dialog", { name: "Log details" });
+  await expect(panel.getByText("Frigate started")).toBeVisible();
+  await expect(
+    panel.getByRole("button", { name: "Copy message" }),
+  ).toBeVisible();
 });

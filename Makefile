@@ -2,7 +2,7 @@ default_target: local
 
 COMMIT_HASH := $(shell git log -1 --pretty=format:"%h"|tail -1)
 VERSION = 0.19.0
-IMAGE_REPO ?= ghcr.io/blakeblackshear/frigate
+IMAGE_REPO ?= git.freddy.rs/freddy-images/frigate
 GITHUB_REF_NAME ?= $(shell git rev-parse --abbrev-ref HEAD)
 BOARDS= #Initialized empty
 
@@ -13,7 +13,6 @@ build-boards: $(BOARDS:%=build-%)
 push-boards: $(BOARDS:%=push-%)
 
 version:
-	echo 'VERSION = "$(VERSION)-$(COMMIT_HASH)"' > frigate/version.py
 	echo 'VITE_GIT_COMMIT_HASH=$(COMMIT_HASH)' > web/.env
 
 local: version
@@ -52,10 +51,8 @@ run: local
 	docker run --rm --publish=5000:5000 --publish=8971:8971 \
 		--volume=${PWD}/config:/config frigate:latest
 
-run_tests: local
-	docker run --rm --workdir=/opt/frigate --entrypoint= frigate:latest \
-		python3 -u -m frigate.test
-	docker run --rm --workdir=/opt/frigate --entrypoint= frigate:latest \
-		python3 -u -m mypy --config-file frigate/mypy.ini frigate
+run_tests:
+	cd rust && cargo test --locked
+	cd rust && cargo run --locked -p frigate-core -- openapi-spec --check ../docs/static/frigate-api.yaml
 
 .PHONY: run_tests

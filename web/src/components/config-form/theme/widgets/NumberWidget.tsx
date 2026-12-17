@@ -1,4 +1,3 @@
-// Number Widget - Input with number type
 import type { WidgetProps } from "@rjsf/utils";
 import { Input } from "@/components/ui/input";
 

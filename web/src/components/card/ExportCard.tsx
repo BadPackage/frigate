@@ -264,16 +264,12 @@ export function ExportCard({
     setLoading(exportedRecording.thumb_path.length > 0);
   }, [exportedRecording.thumb_path]);
 
-  // selection
-
   const cardRef = useRef<HTMLDivElement | null>(null);
   useContextMenu(cardRef, () => {
     if (!exportedRecording.in_progress && onContextSelect) {
       onContextSelect(exportedRecording);
     }
   });
-
-  // editing name
 
   const [editName, setEditName] = useState<{
     original: string;

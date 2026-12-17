@@ -23,7 +23,7 @@ flowchart LR
     Object --> Recording
 ```
 
-As the diagram shows, all feeds first need to be acquired. Depending on the data source, it may be as simple as using FFmpeg to connect to an RTSP source via TCP or something more involved like connecting to an Apple Homekit camera using go2rtc. A single camera can produce a main (i.e. high resolution) and a sub (i.e. lower resolution) video feed.
+As the diagram shows, all feeds first need to be acquired. Depending on the data source, it may be as simple as using FFmpeg to connect to an RTSP source via TCP or something more involved like connecting to an Apple Homekit camera with the FFmpeg module. A single camera can produce a main (i.e. high resolution) and a sub (i.e. lower resolution) video feed.
 
 Typically, the sub-feed will be decoded to produce full-frame images. As part of this process, the resolution may be downscaled and an image sampling frequency may be imposed (e.g. keep 5 frames per second).
 
@@ -41,9 +41,8 @@ flowchart TD
     SnapStore[(Snapshot<br>store)]
 
     subgraph Acquisition
-        Cam["Camera"] -->|FFmpeg supported| Stream
-        Cam -->|"Other streaming<br>protocols"| go2rtc
-        go2rtc("go2rtc") --> Stream
+        Cam["Camera"] --> Server("Stream server")
+        Server --> Stream
         Stream[Capture main and<br>sub streams] --> |detect stream|Decode(Decode and<br>downscale)
     end
     subgraph Motion

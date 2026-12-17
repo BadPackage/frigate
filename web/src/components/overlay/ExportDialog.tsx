@@ -739,7 +739,6 @@ export function ExportContent({
     [config?.camera_groups, availableCameraIds],
   );
 
-  // Filter the rendered camera cards by the search query
   const filteredCameraActivities = useMemo(() => {
     const query = cameraSearch.trim().toLowerCase();
     if (!query) {
@@ -771,7 +770,6 @@ export function ExportContent({
     }
   }, []);
 
-  // Reset the search and dropdown when leaving the multi-camera tab
   useEffect(() => {
     if (activeTab !== "multi") {
       setCameraSearch("");

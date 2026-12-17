@@ -1,4 +1,3 @@
-// Checkbox Widget - maps to shadcn/ui Checkbox
 import type { WidgetProps } from "@rjsf/utils";
 import { Checkbox } from "@/components/ui/checkbox";
 

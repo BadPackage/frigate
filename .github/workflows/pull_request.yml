@@ -9,9 +9,6 @@ on:
 permissions:
   contents: read
 
-env:
-  DEFAULT_PYTHON: 3.11
-
 jobs:
   web_lint:
     name: Web - Lint
@@ -79,53 +76,39 @@ jobs:
             web/playwright-report/
           retention-days: 7
 
-  python_checks:
+  rust_checks:
     runs-on: ubuntu-latest
-    name: Python Checks
+    name: Rust Checks
+    defaults:
+      run:
+        working-directory: rust
     steps:
       - name: Check out the repository
         uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Set up Python ${{ env.DEFAULT_PYTHON }}
-        uses: actions/setup-python@v7.1.0
-        with:
-          python-version: ${{ env.DEFAULT_PYTHON }}
-      - name: Install requirements
-        run: |
-          python3 -m pip install -U pip
-          python3 -m pip install -r docker/main/requirements-dev.txt
-      - name: Check formatting
-        run: |
-          ruff format --check --diff frigate migrations docker *.py
-      - name: Check lint
-        run: |
-          ruff check frigate migrations docker *.py
-
-  python_tests:
-    runs-on: ubuntu-latest
-    name: Python Tests
-    steps:
-      - name: Check out code
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26.x
-      - name: Install devcontainer cli
-        run: npm install --global @devcontainers/cli
-      - name: Build devcontainer
+      - name: Update the Rust toolchain
+        run: rustup update stable && rustup default stable && rustup component add clippy rustfmt
+      # frigate-stream builds against the FFmpeg the image ships
+      - name: Fetch FFmpeg
+        shell: bash
         env:
-          DOCKER_BUILDKIT: "1"
-        run: devcontainer build --workspace-folder .
-      - name: Start devcontainer
-        run: devcontainer up --workspace-folder .
-      - name: Run mypy in devcontainer
-        run: devcontainer exec --workspace-folder . bash -lc "python3 -u -m mypy --config-file frigate/mypy.ini frigate"
+          TARGETARCH: amd64
+        run: |
+          set -euo pipefail
+          source ../docker/main/fetch_ffmpeg.sh
+          fetch_ffmpeg "$RUNNER_TEMP/ffmpeg.tar.xz"
+          mkdir -p "$RUNNER_TEMP/ffmpeg"
+          tar -xf "$RUNNER_TEMP/ffmpeg.tar.xz" -C "$RUNNER_TEMP/ffmpeg" --strip-components 1 \
+            "${ffmpeg_name}/include" "${ffmpeg_name}/lib" "${ffmpeg_name}/bin/ffmpeg"
+          echo "FFMPEG_DIR=$RUNNER_TEMP/ffmpeg" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$RUNNER_TEMP/ffmpeg/lib" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/ffmpeg/bin" >> "$GITHUB_PATH"
+      - name: Check formatting
+        run: cargo fmt --check
+      - name: Check lint
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - name: Run tests
+        run: cargo test --locked
       - name: Check API spec is up to date
-        run: devcontainer exec --workspace-folder . bash -lc "python3 generate_api_auth_spec.py --check"
-      - name: Check analytics schema is up to date
-        run: devcontainer exec --workspace-folder . bash -lc "python3 generate_analytics_schema.py --check"
-      - name: Run unit tests in devcontainer
-        run: devcontainer exec --workspace-folder . bash -lc "python3 -u -m frigate.test"
+        run: cargo run --locked -p frigate-core -- openapi-spec --check ../docs/static/frigate-api.yaml

@@ -1456,15 +1456,8 @@
       "selectPreset": "Выберите предустановку",
       "manualPlaceholder": "Введите аргументы FFmpeg",
       "presetLabels": {
-        "preset-rpi-64-h264": "Raspberry Pi (H.264)",
-        "preset-rpi-64-h265": "Raspberry Pi (H.265)",
-        "preset-vaapi": "VAAPI (Intel/AMD GPU)",
-        "preset-intel-qsv-h264": "Intel QuickSync (H.264)",
-        "preset-intel-qsv-h265": "Intel QuickSync (H.265)",
+        "preset-vaapi": "VAAPI (AMD GPU)",
         "preset-nvidia": "NVIDIA GPU",
-        "preset-jetson-h264": "NVIDIA Jetson (H.264)",
-        "preset-jetson-h265": "NVIDIA Jetson (H.265)",
-        "preset-rkmpp": "Rockchip RKMPP",
         "preset-http-jpeg-generic": "HTTP JPEG (универсальный)",
         "preset-http-mjpeg-generic": "HTTP MJPEG (универсальный)",
         "preset-http-reolink": "HTTP — камеры Reolink",
@@ -1750,7 +1743,6 @@
       "hardwareAuto": "Автоматический (рекомендуется)",
       "hardwareVaapi": "VAAPI",
       "hardwareCuda": "CUDA",
-      "hardwareV4l2m2m": "V4L2 M2M",
       "hardwareDxva2": "DXVA2",
       "hardwareVideotoolbox": "VideoToolbox",
       "addVideoCodec": "Добавить видеокодек",
@@ -1857,7 +1849,7 @@
     "faceRecognition": {
       "globalDisabled": "Расширение распознавания лиц должно быть включено, чтобы функции распознавания лиц работали на этой камере.",
       "personNotTracked": "Распознавание лиц требует отслеживания объекта «человек». Включите «человек» в объектах для этой камеры.",
-      "modelSizeLarge": "«Большая» модель требует GPU или NPU для обеспечения приемлемой производительности. Используйте слово «small» в системах, поддерживающих только CPU."
+      "modelSizeLarge": "«Большая» модель требует GPU для обеспечения приемлемой производительности. Используйте слово «small» в системах, поддерживающих только CPU."
     },
     "lpr": {
       "globalDisabled": "Для работы функций LPR на этой камере необходимо включить расширение распознавания номерных знаков.",

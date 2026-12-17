@@ -342,7 +342,6 @@ function DialogContentComponent({
     );
   }
 
-  // Snapshot page content
   const snapshotElement = search.has_snapshot ? (
     <ObjectSnapshotTab
       className={isDesktop ? undefined : "mb-4"}
@@ -404,7 +403,6 @@ function DialogContentComponent({
     );
   }
 
-  // mobile
   return (
     <>
       {snapshotElement}
@@ -446,15 +444,11 @@ export default function SearchDetailDialog({
   });
   const apiHost = useApiHost();
 
-  // tabs
-
   const [pageToggle, setPageToggle] = useOptimisticState(
     page,
     setSearchPage,
     100,
   );
-
-  // dialog and mobile page
 
   const [isOpen, setIsOpen] = useState(search != undefined);
   const [isPopoverOpen, setIsPopoverOpen] = useState(false);
@@ -528,8 +522,6 @@ export default function SearchDetailDialog({
   if (!search) {
     return;
   }
-
-  // content
 
   const Overlay = isDesktop ? Dialog : MobilePage;
   const Content = isDesktop ? DialogContent : MobilePageContent;
@@ -705,8 +697,6 @@ function ObjectDetailsTab({
       : null,
   );
 
-  // mutation / revalidation
-
   const mutate = useGlobalMutation();
 
   // Helper to map over SWR cached search results while preserving
@@ -725,11 +715,7 @@ function ObjectDetailsTab({
     [],
   );
 
-  // users
-
   const isAdmin = useIsAdmin();
-
-  // data
 
   const [desc, setDesc] = useState(search?.data.description);
   const [isSubLabelDialogOpen, setIsSubLabelDialogOpen] = useState(false);
@@ -848,7 +834,6 @@ function ObjectDetailsTab({
     }
   }, [search]);
 
-  // Extract current attribute selections grouped by model
   const selectedAttributesByModel = useMemo(() => {
     if (!search || !modelAttributes) {
       return {};
@@ -857,12 +842,10 @@ function ObjectDetailsTab({
     const dataAny = search.data as Record<string, unknown>;
     const selections: Record<string, string | null> = {};
 
-    // Initialize all models with null
     Object.keys(modelAttributes).forEach((modelName) => {
       selections[modelName] = null;
     });
 
-    // Find which attribute is selected for each model
     Object.keys(modelAttributes).forEach((modelName) => {
       const value = dataAny[modelName];
       if (
@@ -876,7 +859,6 @@ function ObjectDetailsTab({
     return selections;
   }, [search, modelAttributes]);
 
-  // Get flat list of selected attributes for display
   const eventAttributes = useMemo(() => {
     return Object.values(selectedAttributesByModel)
       .filter((attr): attr is string => attr !== null)
@@ -1055,8 +1037,6 @@ function ObjectDetailsTab({
     [search, apiHost, mutate, setSearch, t, mapSearchResults, isEventsKey],
   );
 
-  // recognized plate
-
   const handleLPRSave = useCallback(
     (text: string) => {
       if (!search) return;
@@ -1194,8 +1174,6 @@ function ObjectDetailsTab({
     [search, apiHost, mutate, t, mapSearchResults, isEventsKey, setSearch],
   );
 
-  // speech transcription
-
   const onTranscribe = useCallback(() => {
     axios
       .put(`/audio/transcribe`, { event_id: search.id })
@@ -1221,8 +1199,6 @@ function ObjectDetailsTab({
         );
       });
   }, [search, t]);
-
-  // audio transcription processing state
 
   const { payload: audioTranscriptionProcessState } =
     useAudioTranscriptionProcessState();

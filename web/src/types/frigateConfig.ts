@@ -524,7 +524,7 @@ export interface FrigateConfig {
 
   genai: Record<string, GenAIAgentConfig>;
 
-  go2rtc: {
+  restream: {
     streams: Record<string, string | string[]>;
     webrtc: {
       candidates: string[];
@@ -649,11 +649,9 @@ export interface FrigateConfig {
   };
 
   telemetry: {
-    analytics: boolean;
     network_interfaces: string[];
     stats: {
       amd_gpu_stats: boolean;
-      intel_gpu_stats: boolean;
       network_bandwidth: boolean;
     };
     version_check: boolean;

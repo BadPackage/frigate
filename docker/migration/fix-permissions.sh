@@ -6,11 +6,11 @@
 #
 # Wraps the image's fix-ownership helper so there is exactly one
 # implementation of the chown logic. Requires an image that contains the
-# helper (any release that includes non-root support).
+# native frigate-init binary.
 
 set -o errexit -o nounset -o pipefail
 
-IMAGE="${FRIGATE_IMAGE:-ghcr.io/blakeblackshear/frigate:stable}"
+IMAGE="${FRIGATE_IMAGE:-git.freddy.rs/freddy-images/frigate:latest}"
 
 dry_run_flag=""
 if [[ "${1:-}" == "--dry-run" ]]; then
@@ -50,6 +50,5 @@ fi
 docker run --rm \
     -v "${config_dir}:/config" \
     -v "${media_dir}:/media/frigate" \
-    --entrypoint bash \
-    "${IMAGE}" \
-    -c "command -v fix-ownership >/dev/null || { echo '[ERROR] this Frigate image predates non-root support; set FRIGATE_IMAGE to a release that includes it' >&2; exit 1; }; exec fix-ownership ${dry_run_flag} ${puid} ${pgid} /config /media/frigate"
+    --entrypoint /usr/local/bin/frigate-init \
+    "${IMAGE}" fix-ownership ${dry_run_flag} "${puid}" "${pgid}" /config /media/frigate

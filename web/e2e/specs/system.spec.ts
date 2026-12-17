@@ -14,17 +14,6 @@ import {
 import { systemTab } from "../helpers/system-tabs";
 
 async function selectTab(frigateApp: FrigateApp, name: string) {
-  const kebab = frigateApp.page.getByLabel("Show all tabs");
-
-  if (frigateApp.isMobile && (await kebab.isVisible())) {
-    await kebab.click();
-    await frigateApp.page
-      .locator(`[aria-label="Select ${name}" i]:not([inert] *)`)
-      .last()
-      .click();
-    return;
-  }
-
   await systemTab(frigateApp, name).click();
 }
 
@@ -94,8 +83,6 @@ test.describe("System — tabs @medium", () => {
     await expect(frigateApp.page.getByText("0.15.0-test")).toBeVisible();
 
     if (frigateApp.isMobile) {
-      // the "Last refreshed" label is dropped on mobile so the timestamp
-      // clears the centered logo
       await expect(frigateApp.page.getByText(/Last refreshed/)).toHaveCount(0);
       await expect(frigateApp.page.getByText(/Just now|ago/)).toBeVisible();
     } else {
@@ -114,26 +101,9 @@ test.describe("System — tabs @medium", () => {
     );
     await selectTab(frigateApp, "storage");
     await expectTabActive(frigateApp, "storage");
-    // On desktop, tab buttons render text labels so the word "storage"
-    // always appears in #pageRoot after switching. On mobile, tabs are
-    // icon-only, so we verify the general-tab content disappears instead
-    // (the storage tab's metrics section is hidden but general is gone).
-    if (!frigateApp.isMobile) {
-      await expect
-        .poll(
-          async () => (await frigateApp.page.textContent("#pageRoot")) ?? "",
-          { timeout: 10_000 },
-        )
-        .toMatch(/storage|mount|disk|used|free/i);
-    } else {
-      // Mobile: tab activation (data-state "on") already asserted above.
-      // Additionally confirm general tab is no longer the active tab.
-      await expect(systemTab(frigateApp, "general")).toHaveAttribute(
-        "data-state",
-        "off",
-        { timeout: 5_000 },
-      );
-    }
+    await expect(
+      frigateApp.page.getByText("/tmp/cache", { exact: true }),
+    ).toBeVisible();
   });
 
   test("cameras tab renders each configured camera", async ({ frigateApp }) => {
@@ -182,7 +152,6 @@ test.describe("System — RestartDialog @medium", () => {
   );
 
   test("cancelling restart leaves body interactive", async ({ frigateApp }) => {
-    // Migrated from radix-overlay-regressions.spec.ts.
     await frigateApp.goto("/");
 
     const sidebarTriggers = frigateApp.page
@@ -249,33 +218,44 @@ test.describe("System — mobile @medium @mobile", () => {
     await expectTabActive(frigateApp, "storage");
   });
 
-  test("header controls leave the logo uncovered on a narrow phone", async ({
+  test("header and active tabs fit on a narrow phone", async ({
     frigateApp,
   }) => {
+    const { page } = frigateApp;
+    await page.setViewportSize({ width: 320, height: 740 });
     await frigateApp.goto("/system#general");
-    await expect(systemTab(frigateApp, "general")).toHaveAttribute(
-      "data-state",
-      "on",
-      { timeout: 15_000 },
+    const title = page.getByRole("heading", { name: "System", exact: true });
+    const refreshed = page.getByText(/Just now|ago/);
+    await expect(title).toBeVisible();
+    await expect(refreshed).toBeVisible();
+    const box = await title.boundingBox();
+    expect(box!.x + box!.width).toBeLessThan(
+      (await refreshed.boundingBox())!.x,
     );
-    await frigateApp.page.setViewportSize({ width: 320, height: 740 });
-
-    const logo = frigateApp.page.locator("svg.fill-current").first();
-    const kebab = frigateApp.page.getByLabel("Show all tabs");
-    await expect(kebab).toBeVisible();
-    const tabs = kebab.locator("..");
-    const refreshed = frigateApp.page.getByText(/Just now|ago/);
-
-    const logoBox = await logo.boundingBox();
-    const tabsBox = await tabs.boundingBox();
-    const refreshedBox = await refreshed.boundingBox();
-
-    expect(tabsBox!.x + tabsBox!.width).toBeLessThanOrEqual(logoBox!.x + 1);
-    expect(refreshedBox!.x).toBeGreaterThanOrEqual(logoBox!.x + logoBox!.width);
-
-    // the tabs that do not fit stay reachable through the kebab
-    await selectTab(frigateApp, "cameras");
-    await expectTabActive(frigateApp, "cameras");
-    await expect(frigateApp.page.getByLabel("Show less")).toHaveCount(0);
+    for (const name of ["cameras", "logs", "health"]) {
+      await selectTab(frigateApp, name);
+      await expectTabActive(frigateApp, name);
+      await expect(systemTab(frigateApp, name)).toBeInViewport({ ratio: 1 });
+    }
   });
+});
+
+test("System shows current stats before history loads @medium", async ({
+  frigateApp,
+}) => {
+  const { page } = frigateApp;
+  let release!: () => void;
+  const waitForHistory = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/stats/history**", async (route) => {
+    await waitForHistory;
+    await route.fallback();
+  });
+  try {
+    await frigateApp.goto("/system#general");
+    await expect(page.getByText("75.5ms", { exact: true })).toBeVisible();
+  } finally {
+    release();
+  }
 });

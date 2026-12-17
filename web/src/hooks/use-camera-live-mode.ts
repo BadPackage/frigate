@@ -16,13 +16,18 @@ function resolveLiveMode(
   isRestreamed: boolean,
   mseSupported: boolean,
   webRTCAvailable: boolean,
+  webRTCConfirmed: boolean,
   requested: LivePlayerMode | undefined,
 ): LivePlayerMode {
+  // With no choice made, WebRTC once the probe shows it connects: it adds
+  // the least delay. MSE until then and wherever it doesn't.
   let mode: LivePlayerMode;
-  if (!mseSupported) {
-    mode = isRestreamed && webRTCAvailable ? "webrtc" : "jsmpeg";
+  if (!isRestreamed) {
+    mode = "jsmpeg";
+  } else if (webRTCConfirmed || (!mseSupported && webRTCAvailable)) {
+    mode = "webrtc";
   } else {
-    mode = isRestreamed ? "mse" : "jsmpeg";
+    mode = mseSupported ? "mse" : "jsmpeg";
   }
 
   if (requested === "jsmpeg") {
@@ -78,8 +83,11 @@ export default function useCameraLiveMode(
 
   // "checking" counts as usable because the probe re-enters it on every mount,
   // and treating it as unavailable would downgrade a saved WebRTC choice.
-  const webRTCUsableStates = useMemo(() => {
-    const states: { [cameraName: string]: boolean } = {};
+  // Confirmed only once the probe connected: the default switches to WebRTC
+  // on that, not on "checking".
+  const [webRTCUsableStates, webRTCConfirmedStates] = useMemo(() => {
+    const usable: { [cameraName: string]: boolean } = {};
+    const confirmed: { [cameraName: string]: boolean } = {};
     cameras.forEach((camera) => {
       const streamName =
         activeStreams?.[camera.name] ?? Object.values(camera.live.streams)[0];
@@ -88,12 +96,12 @@ export default function useCameraLiveMode(
         globalReason,
         metadata: streamMetadata[streamName],
       });
-      states[camera.name] = available || reason === "checking";
+      usable[camera.name] = available || reason === "checking";
+      confirmed[camera.name] = available;
     });
-    return states;
+    return [usable, confirmed];
   }, [cameras, activeStreams, globallyAvailable, globalReason, streamMetadata]);
 
-  // Compute live mode states
   const [preferredLiveModes, setPreferredLiveModes] = useState<{
     [key: string]: LivePlayerMode;
   }>({});
@@ -132,10 +140,10 @@ export default function useCameraLiveMode(
         !!isRestreamed,
         mseSupported,
         webRTCUsableStates[camera.name] ?? false,
+        webRTCConfirmedStates[camera.name] ?? false,
         preferredModes?.[camera.name],
       );
 
-      // Check each stream for audio support
       if (isRestreamed) {
         Object.values(camera.live.streams).forEach((streamName) => {
           const metadata = streamMetadata[streamName];
@@ -163,6 +171,7 @@ export default function useCameraLiveMode(
     windowVisible,
     streamMetadata,
     webRTCUsableStates,
+    webRTCConfirmedStates,
     preferredModes,
   ]);
 
@@ -184,11 +193,19 @@ export default function useCameraLiveMode(
           !!isRestreamed,
           mseSupported,
           webRTCUsableStates[cameraName] ?? false,
+          webRTCConfirmedStates[cameraName] ?? false,
           preferredModes?.[cameraName],
         ),
       }));
     },
-    [activeStreams, cameras, config, webRTCUsableStates, preferredModes],
+    [
+      activeStreams,
+      cameras,
+      config,
+      webRTCUsableStates,
+      webRTCConfirmedStates,
+      preferredModes,
+    ],
   );
 
   return {

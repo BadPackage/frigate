@@ -121,7 +121,6 @@
   },
   "general": {
     "detector": {
-      "temperature": "Teplota detektoru",
       "title": "Detektory",
       "inferenceSpeed": "Rychlost inference detektoru",
       "memoryUsage": "Využití paměti detektorem",
@@ -154,15 +153,11 @@
           "label": "Zavřít informace o GPU"
         }
       },
-      "npuUsage": "Využití NPU",
-      "npuMemory": "Paměť NPU",
       "gpuUsage": "Využití GPU",
       "gpuMemory": "Paměť GPU",
       "gpuEncoder": "GPU kodér",
       "gpuDecoder": "GPU Dekodér",
-      "gpuCompute": "Výpočty / kódování GPU",
-      "gpuTemperature": "Teplota GPU",
-      "npuTemperature": "Teplota NPU"
+      "gpuTemperature": "Teplota GPU"
     },
     "otherProcesses": {
       "title": "Ostatní procesy",
@@ -317,8 +312,7 @@
         "object_processing_behind": "Zpracování sledovaných objektů nestíhalo, proto byly snímky kamer vynechány. Zkontrolujte využití CPU a zda limity CPU nebo přiřazení jader kontejneru či virtuálního stroje neposkytují Frigate příliš málo výkonu CPU",
         "failed_login_one": "Neúspěšný pokus o přihlášení uživatele {{user}}",
         "failed_login_other": "Neúspěšné pokusy o přihlášení uživatele {{user}}",
-        "update_available": "Je dostupný Frigate {{version}}",
-        "analytics_prompt": "Zvažte sdílení anonymních statistik používání, které pomohou vývojářům zlepšovat Frigate"
+        "update_available": "Je dostupný Frigate {{version}}"
       },
       "streamPrefix": "Stream {{index}}: {{message}}",
       "streamPrefixRestream": "Stream {{index}} (přes go2rtc): {{message}}",

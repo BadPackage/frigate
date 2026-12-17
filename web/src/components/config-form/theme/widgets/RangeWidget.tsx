@@ -1,4 +1,3 @@
-// Range Widget - maps to shadcn/ui Slider
 import type { WidgetProps } from "@rjsf/utils";
 import { Slider } from "@/components/ui/slider";
 import { cn } from "@/lib/utils";

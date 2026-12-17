@@ -91,7 +91,6 @@ export function ObjectPath({
         return `rgb(${typeColor.join(",")})`;
       }
     }
-    // normal path point
     return `rgb(${baseColor.map((c) => Math.max(0, c - 10)).join(",")})`;
   };
 

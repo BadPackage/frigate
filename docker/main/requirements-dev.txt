@@ -1,4 +1,0 @@
-ruff == 0.17.6
-
-# types
-types-peewee == 4.5.*

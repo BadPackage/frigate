@@ -44,10 +44,6 @@
       "gpuMemory": "GPU Belleği",
       "gpuEncoder": "GPU Kodlayıcı",
       "title": "Donanım Bilgisi",
-      "npuUsage": "NPU Kullanımı",
-      "npuMemory": "NPU Belleği",
-      "npuTemperature": "NPU Sıcaklığı",
-      "gpuCompute": "GPU Hesaplama / Kodlama",
       "gpuTemperature": "GPU Sıcaklığı"
     },
     "otherProcesses": {
@@ -67,7 +63,6 @@
       "inferenceSpeed": "Algılayıcı Çıkarım Hızı",
       "memoryUsage": "Algılayıcı Bellek Kullanımı",
       "cpuUsage": "Algılayıcı CPU Kullanımı",
-      "temperature": "Algılayıcı Sıcaklığı",
       "cpuUsageInformation": "Algılama modellerine girdi ve çıktı verilerini hazırlarken kullanılan CPU. Bu değer, bir GPU veya hızlandırıcı kullanılsa bile çıkarım kullanımını ölçmez."
     },
     "title": "Genel"
@@ -302,8 +297,7 @@
         "update_available": "Frigate {{version}} sürümü çıkmış",
         "ffmpeg_high_cpu": "FFmpeg CPU kullanımı yüksek (ortalama %{{cpu}})",
         "detect_high_cpu": "Algılama CPU kullanımı yüksek (ortalama %{{cpu}})",
-        "object_processing_behind": "Takipli nesneler eş zamanlı işlenemediği için kamera kareleri atlandı. CPU kullanımını kontrol edin. Konteyner ya da sanal makine (VM) üzerindeki CPU limitleri veya sabitlemeleri (pinning) de Frigate'e çok az CPU bırakıyor olabilir",
-        "analytics_prompt": "Geliştiricilerin Frigate'i iyileştirmesine yardımcı olmak için anonim kullanım istatistiklerini paylaşmayı düşünebilirsiniz"
+        "object_processing_behind": "Takipli nesneler eş zamanlı işlenemediği için kamera kareleri atlandı. CPU kullanımını kontrol edin. Konteyner ya da sanal makine (VM) üzerindeki CPU limitleri veya sabitlemeleri (pinning) de Frigate'e çok az CPU bırakıyor olabilir"
       },
       "streamPrefix": "{{index}}. yayın: {{message}}",
       "streamPrefixRestream": "{{index}}. Yayın (go2rtc üzerinden): {{message}}",

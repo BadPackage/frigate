@@ -1,19 +1,12 @@
-import { useFrigateStats } from "@/api/ws";
-import { CameraLineGraph } from "@/components/graph/LineGraph";
+import { SystemGraph } from "@/components/graph/SystemGraph";
+
 import CameraInfoDialog from "@/components/overlay/CameraInfoDialog";
 import { ConnectionQualityIndicator } from "@/components/camera/ConnectionQualityIndicator";
 import { EmptyCard } from "@/components/card/EmptyCard";
 import { Skeleton } from "@/components/ui/skeleton";
 import { FrigateConfig } from "@/types/frigateConfig";
 import { FrigateStats } from "@/types/stats";
-import {
-  Fragment,
-  startTransition,
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-} from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { BsFillCameraVideoOffFill } from "react-icons/bs";
 import { MdInfo } from "react-icons/md";
 import {
@@ -27,19 +20,13 @@ import { CameraNameLabel } from "@/components/camera/FriendlyNameLabel";
 import { resolveCameraName } from "@/hooks/use-camera-friendly-name";
 import { isReplayCamera } from "@/utils/cameraUtil";
 
-type CameraMetricsProps = {
-  lastUpdated: number;
-  setLastUpdated: (last: number) => void;
-  isActive: boolean;
-};
 export default function CameraMetrics({
-  lastUpdated,
-  setLastUpdated,
-  isActive,
-}: CameraMetricsProps) {
+  statsHistory,
+}: {
+  statsHistory: FrigateStats[];
+}) {
   const { data: config } = useSWR<FrigateConfig>("config");
   const { t } = useTranslation(["views/system"]);
-  // camera info dialog
 
   const getCameraName = useCallback(
     (cameraId: string) => resolveCameraName(config, cameraId),
@@ -49,70 +36,10 @@ export default function CameraMetrics({
   const [showCameraInfoDialog, setShowCameraInfoDialog] = useState(false);
   const [probeCameraName, setProbeCameraName] = useState<string>();
 
-  // stats
-
-  const { data: initialStats, mutate: refreshStats } = useSWR<FrigateStats[]>(
-    [
-      "stats/history",
-      {
-        keys: "cameras.camera_fps,cameras.detection_fps,cameras.skipped_fps,cameras.ffmpeg_cpu,cameras.capture_cpu,cameras.detect_cpu,cameras.connection_quality,cameras.expected_fps,cameras.reconnects_last_hour,cameras.stalls_last_hour,camera_fps,detection_fps,skipped_fps,service.last_updated",
-      },
-    ],
-    {
-      revalidateOnFocus: false,
-    },
-  );
-
-  const [statsHistory, setStatsHistory] = useState<FrigateStats[]>([]);
-  const updatedStats = useFrigateStats();
-
-  useEffect(() => {
-    if (initialStats == undefined || initialStats.length == 0) {
-      return;
-    }
-
-    if (statsHistory.length == 0) {
-      startTransition(() => setStatsHistory(initialStats));
-      return;
-    }
-
-    if (!isActive || !updatedStats) {
-      return;
-    }
-
-    if (updatedStats.service.last_updated > lastUpdated) {
-      setStatsHistory([...statsHistory.slice(1), updatedStats]);
-      setLastUpdated(updatedStats.service.last_updated);
-    }
-  }, [
-    initialStats,
-    updatedStats,
-    statsHistory,
-    lastUpdated,
-    setLastUpdated,
-    isActive,
-  ]);
-
-  useEffect(() => {
-    if (isActive && statsHistory.length > 0) {
-      refreshStats().then((freshStats) => {
-        if (freshStats && freshStats.length > 0) {
-          setStatsHistory(freshStats);
-        }
-      });
-    }
-    // only re-fetch when tab becomes active, not on data changes
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isActive]);
-
-  // timestamps
-
   const updateTimes = useMemo(
     () => statsHistory.map((stats) => stats.service.last_updated),
     [statsHistory],
   );
-
-  // stats data
 
   const overallFpsSeries = useMemo(() => {
     if (!statsHistory) {
@@ -293,28 +220,26 @@ export default function CameraMetrics({
   }
 
   return (
-    <div className="mt-4 scrollbar-container flex size-full flex-col gap-3 overflow-y-auto">
+    <div className="scrollbar-container flex size-full flex-col gap-3 overflow-y-auto">
       <div className="text-sm font-medium text-muted-foreground">
         {t("cameras.overview")}
       </div>
-      <div className="grid grid-cols-1 md:grid-cols-3">
+      <div className="grid grid-cols-1">
         {statsHistory.length != 0 ? (
-          <div className="rounded-lg bg-background_alt p-2.5 md:rounded-2xl">
+          <div className="system-card">
             <div className="mb-5">{t("cameras.framesAndDetections")}</div>
-            <CameraLineGraph
-              graphId="overall-stats"
+            <SystemGraph
               unit=""
               dataLabels={["camera", "detect", "skipped"]}
               updateTimes={updateTimes}
               data={overallFpsSeries}
-              isActive={isActive}
             />
           </div>
         ) : (
           <Skeleton className="h-32 w-full rounded-lg md:rounded-2xl" />
         )}
       </div>
-      <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
         {config &&
           Object.values(config.cameras)
             .sort((a, b) => a.ui.order - b.ui.order)
@@ -381,36 +306,32 @@ export default function CameraMetrics({
                         className="grid gap-2 sm:grid-cols-2"
                       >
                         {Object.keys(cameraCpuSeries).includes(camera.name) ? (
-                          <div className="rounded-lg bg-background_alt p-2.5 md:rounded-2xl">
+                          <div className="system-card">
                             <div className="mb-5">CPU</div>
-                            <CameraLineGraph
-                              graphId={`${camera.name}-cpu`}
+                            <SystemGraph
                               unit="%"
                               dataLabels={["ffmpeg", "capture", "detect"]}
                               updateTimes={updateTimes}
                               data={Object.values(
                                 cameraCpuSeries[camera.name] || {},
                               )}
-                              isActive={isActive}
                             />
                           </div>
                         ) : (
                           <Skeleton className="aspect-video size-full" />
                         )}
                         {Object.keys(cameraFpsSeries).includes(camera.name) ? (
-                          <div className="rounded-lg bg-background_alt p-2.5 md:rounded-2xl">
+                          <div className="system-card">
                             <div className="mb-5">
                               {t("cameras.framesAndDetections")}
                             </div>
-                            <CameraLineGraph
-                              graphId={`${camera.name}-dps`}
+                            <SystemGraph
                               unit=""
                               dataLabels={["camera", "detect", "skipped"]}
                               updateTimes={updateTimes}
                               data={Object.values(
                                 cameraFpsSeries[camera.name] || {},
                               )}
-                              isActive={isActive}
                             />
                           </div>
                         ) : (

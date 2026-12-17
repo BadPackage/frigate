@@ -3,7 +3,7 @@ export type LogData = {
   lines: string[];
 };
 
-export type LogSeverity = "info" | "warning" | "error" | "debug";
+export type LogSeverity = "info" | "warning" | "error" | "debug" | "unknown";
 
 export type LogLine = {
   dateStamp: string;
@@ -12,7 +12,7 @@ export type LogLine = {
   content: string;
 };
 
-export const logTypes = ["frigate", "go2rtc", "nginx", "websocket"] as const;
+export const logTypes = ["frigate", "stream", "http", "websocket"] as const;
 export type LogType = (typeof logTypes)[number];
 
 export type LogSettingsType = {

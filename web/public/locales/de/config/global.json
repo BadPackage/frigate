@@ -577,26 +577,14 @@
                 "label": "AMD GPU Statistik",
                 "description": "Aktivieren Sie die Erfassung von AMD-GPU-Statistiken, wenn eine AMD-GPU vorhanden ist."
             },
-            "intel_gpu_stats": {
-                "label": "Intel GPU Statistik",
-                "description": "Aktivieren Sie die Erfassung von Intel-GPU-Statistiken, wenn eine Intel-GPU vorhanden ist."
-            },
             "network_bandwidth": {
                 "label": "Netzwerk Bandbreite",
                 "description": "Prozessbezogene Überwachung der Netzwerkbandbreite für Kamera-FFmpeg-Prozesse und Detektoren aktivieren (erfordert entsprechende Funktionen)."
-            },
-            "intel_gpu_device": {
-                "label": "Intel GPU",
-                "description": "PCI-Bus-Adresse oder DRM-Gerätepfad (z. B. /dev/dri/card1), der verwendet wird, um die Intel-GPU-Statistiken einem bestimmten Gerät zuzuordnen, wenn mehrere vorhanden sind."
             }
         },
         "version_check": {
             "label": "Versionscheck",
             "description": "Aktivieren Sie eine Outbound-Prüfung, um festzustellen, ob eine neuere Version von Frigate verfügbar ist."
-        },
-        "analytics": {
-            "description": "Sendet täglich einen anonymen Nutzungsbericht, damit die Frigate-Maintainer entscheiden können, was unterstützt werden soll. Es wird nichts gesendet, solange dies nicht aktiviert ist.",
-            "label": "Anonyme Statistiken teilen"
         }
     },
     "lpr": {
@@ -1517,7 +1505,7 @@
         },
         "devices": {
             "label": "Erkennungshardware",
-            "description": "Hardware, auf der dieses Modell läuft, als '<detector>' oder '<detector>:<device>' (z. B. 'edgetpu:pci:0' oder 'openvino:GPU'). Wird dasselbe Gerät mehrfach aufgeführt, laufen darauf zusätzliche Inferenzprozesse."
+            "description": "Hardware, auf der dieses Modell läuft, als '<detector>' oder '<detector>:<device>' (z. B. 'onnx:0' oder 'openvino:CPU'). Wird dasselbe Gerät mehrfach aufgeführt, laufen darauf zusätzliche Inferenzprozesse."
         },
         "path": {
             "label": "Pfad zum benutzerdefinierten Objekterkennungsmodell"

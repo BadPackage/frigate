@@ -179,7 +179,6 @@ test.describe("Classification — delete model (desktop) @medium", () => {
     await expect(deleteItem).toBeVisible({ timeout: 5_000 });
     await deleteItem.click();
 
-    // Confirm the AlertDialog.
     const alert = frigateApp.page.getByRole("alertdialog");
     await expect(alert).toBeVisible({ timeout: 5_000 });
     await alert

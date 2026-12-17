@@ -305,7 +305,6 @@ export function getEffectiveDefaultsForSection(
       return schemaDefaults;
     }
 
-    // Find the non-null motion config schema
     const motionSchema = anyOfSchemas.find(
       (s) =>
         typeof s === "object" &&

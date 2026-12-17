@@ -1,6 +1,6 @@
 import { cn } from "@/lib/utils";
 import { LogSeverity } from "@/types/log";
-import { ReactNode, useMemo } from "react";
+import { ReactNode } from "react";
 import { isIOS } from "react-device-detect";
 import { AnimatePresence, motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
@@ -52,31 +52,25 @@ type LogChipProps = {
 };
 export function LogChip({ severity, onClickSeverity }: LogChipProps) {
   const { t } = useTranslation(["views/settings"]);
-  const severityClassName = useMemo(() => {
-    switch (severity) {
-      case "info":
-        return "text-primary/60 bg-secondary hover:bg-secondary/60";
-      case "warning":
-        return "text-warning-foreground bg-warning hover:bg-warning/80";
-      case "error":
-        return "text-destructive-foreground bg-destructive hover:bg-destructive/80";
-    }
-  }, [severity]);
-
+  const Tag = onClickSeverity ? "button" : "span";
   return (
-    <div className="min-w-16 lg:min-w-20">
-      <span
-        className={`rounded-md px-1 py-px text-xs smart-capitalize ${onClickSeverity ? "cursor-pointer" : ""} ${severityClassName}`}
-        onClick={(e) => {
-          e.stopPropagation();
-
-          if (onClickSeverity) {
-            onClickSeverity();
-          }
-        }}
-      >
-        {t(`logger.logLevel.${severity}`, { ns: "views/settings" })}
-      </span>
-    </div>
+    <Tag
+      className={cn(
+        "rounded px-1.5 py-0.5 text-xs font-medium",
+        severity === "error"
+          ? "bg-red-500/10 text-red-700 dark:text-red-300"
+          : severity === "warning"
+            ? "bg-amber-500/10 text-amber-800 dark:text-amber-300"
+            : severity === "info"
+              ? "bg-selected/10 text-selected"
+              : "bg-secondary text-muted-foreground",
+      )}
+      onClick={(event) => {
+        event.stopPropagation();
+        onClickSeverity?.();
+      }}
+    >
+      {t(`logger.logLevel.${severity}`)}
+    </Tag>
   );
 }

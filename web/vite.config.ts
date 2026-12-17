@@ -1,11 +1,9 @@
 import path, { resolve } from "path";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
-import monacoEditorPlugin from "vite-plugin-monaco-editor";
 
 const proxyHost = process.env.PROXY_HOST || "localhost:5000";
 
-// https://vitejs.dev/config/
 export default defineConfig({
   server: {
     proxy: {
@@ -43,16 +41,27 @@ export default defineConfig({
       },
     },
   },
-  plugins: [
-    react(),
-    monacoEditorPlugin.default({
-      customWorkers: [{ label: "yaml", entry: "monaco-yaml/yaml.worker" }],
-      languageWorkers: ["editorWorkerService"], // we don't use any of the default languages
-    }),
-  ],
+  plugins: [react()],
   resolve: {
-    alias: {
-      "@": path.resolve(import.meta.dirname, "./src"),
-    },
+    alias: [
+      { find: "@", replacement: path.resolve(import.meta.dirname, "./src") },
+      // monaco-worker-manager (used by monaco-yaml) imports the editor worker
+      // by its old file path, which monaco-editor's exports map no longer
+      // allows since 0.56
+      {
+        find: /^.*\/languages\/features\/(css|html|json|typescript)\/register\.js$/,
+        replacement: path.resolve(
+          import.meta.dirname,
+          "./src/utils/stubs/emptyModule.ts",
+        ),
+      },
+      {
+        find: /^monaco-editor\/esm\/vs\/(.*)$/,
+        replacement: path.resolve(
+          import.meta.dirname,
+          "node_modules/monaco-editor/esm/vs/$1",
+        ),
+      },
+    ],
   },
 });

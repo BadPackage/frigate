@@ -102,7 +102,6 @@ export default function ObjectTrackOverlay({
     };
   }, [videoWidth, videoHeight]);
 
-  // Fetch all event data in a single request (CSV ids)
   const { data: eventsData } = useSWR<Event[]>(
     selectedObjectIds.length > 0
       ? ["event_ids", { ids: selectedObjectIds.join(",") }]
@@ -137,7 +136,6 @@ export default function ObjectTrackOverlay({
   };
 
   const timelineResults = useMemo(() => {
-    // Group timeline entries by source_id
     if (!timelineData) return selectedObjectIds.map(() => []);
 
     const grouped: Record<string, TrackingDetailsSequence[]> = {};
@@ -202,7 +200,6 @@ export default function ObjectTrackOverlay({
     [config, camera],
   );
 
-  // Build per-object data structures
   const objectsData = useMemo<ObjectData[]>(() => {
     if (!eventsData || !Array.isArray(eventsData)) return [];
     if (config?.cameras[camera]?.onvif.autotracking.enabled_in_config)
@@ -213,7 +210,6 @@ export default function ObjectTrackOverlay({
         const eventData = eventsData.find((e) => e.id === objectId);
         const timelineData = timelineResults[index];
 
-        // get saved path points from event
         const savedPathPoints: PathPoint[] =
           eventData?.data?.path_data?.map(
             ([coords, timestamp]: [number[], number]) => ({
@@ -225,7 +221,6 @@ export default function ObjectTrackOverlay({
             }),
           ) || [];
 
-        // timeline points for this object
         const eventSequencePoints: PathPoint[] =
           timelineData
             ?.filter(
@@ -256,7 +251,6 @@ export default function ObjectTrackOverlay({
             point.timestamp <= effectiveCurrentTime + TOLERANCE,
         );
 
-        // Get color for this object
         const label = eventData?.label || "unknown";
         const color = getObjectColor(label, objectId);
 
@@ -312,7 +306,6 @@ export default function ObjectTrackOverlay({
     annotationOffset,
   ]);
 
-  // Collect all zones across all objects
   const allZones = useMemo(() => {
     if (!config?.cameras?.[camera]?.zones) return [];
 
@@ -350,7 +343,6 @@ export default function ObjectTrackOverlay({
           return `rgb(${typeColor.join(",")})`;
         }
       }
-      // Parse and darken base color slightly for path points
       const match = baseColorString.match(/\d+/g);
       if (match) {
         const [r, g, b] = match.map(Number);

@@ -4,7 +4,6 @@ export interface FrigateStats {
   detectors: { [detectorKey: string]: DetectorStats };
   embeddings?: EmbeddingsStats;
   gpu_usages?: { [gpuKey: string]: GpuStats };
-  npu_usages?: { [npuKey: string]: NpuStats };
   processes: { [processKey: string]: ExtraProcessStats };
   service: ServiceStats;
   camera_fps: number;
@@ -45,7 +44,6 @@ export type DetectorStats = {
   detection_start: number;
   inference_speed: number;
   pid: number;
-  temperature?: number;
   cpu?: string;
   mem?: string;
 };
@@ -66,7 +64,7 @@ export type ExtraProcessStats = {
   mem?: string;
 };
 
-export type GpuVendor = "intel" | "amd" | "nvidia" | "rockchip" | "rpi";
+export type GpuVendor = "amd" | "nvidia";
 
 export type GpuStats = {
   vendor?: GpuVendor;
@@ -74,15 +72,7 @@ export type GpuStats = {
   mem: string;
   enc?: string;
   dec?: string;
-  compute?: string;
   pstate?: string;
-  temp?: number;
-  clients?: { [pid: string]: string };
-};
-
-export type NpuStats = {
-  npu: number;
-  mem: string;
   temp?: number;
 };
 

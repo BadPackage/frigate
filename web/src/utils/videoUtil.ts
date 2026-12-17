@@ -45,7 +45,6 @@ export function calculateSeekPosition(
     return undefined;
   }
 
-  // Check if timestamp is within the recordings range
   if (
     timestamp < recordings[0].start_time ||
     timestamp > recordings[recordings.length - 1].end_time

@@ -78,7 +78,6 @@ export const frigateTheme: FrigateTheme = {
     genaiModel: GenAIModelWidget,
     genaiRoles: GenAIRolesWidget,
     inputRoles: InputRolesWidget,
-    // Custom widgets
     switch: SwitchWidget,
     password: PasswordWidget,
     select: SelectWidget,

@@ -46,15 +46,10 @@ export default function LiveBirdseyeView({
   const [{ width: windowWidth, height: windowHeight }] =
     useResizeObserver(window);
 
-  // pip state
-
   useEffect(() => {
     setPip(document.pictureInPictureElement != null);
-    // we know that these deps are correct
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [document.pictureInPictureElement]);
-
-  // playback state
 
   const [pip, setPip] = useState(false);
   const cameraAspectRatio = useMemo(() => {
@@ -128,8 +123,6 @@ export default function LiveBirdseyeView({
 
   const birdseyeLayout = useBirdseyeLayout();
 
-  // Click overlay handling
-
   const playerRef = useRef<HTMLDivElement | null>(null);
   const handleOverlayClick = useCallback(
     (
@@ -154,11 +147,9 @@ export default function LiveBirdseyeView({
       ) {
         const playerRect = playerRef.current.getBoundingClientRect();
 
-        // Calculate coordinates relative to player div, accounting for offset
         const rawX = clientX - playerRect.left;
         const rawY = clientY - playerRect.top;
 
-        // Ensure click is within player bounds
         if (
           rawX < 0 ||
           rawX > playerRect.width ||

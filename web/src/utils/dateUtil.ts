@@ -138,7 +138,6 @@ export const formatUnixTimestampToDateTime = (
   const { timezone, time_format, date_style, time_style, date_format, locale } =
     config;
 
-  // Determine the locale to use
   let localeCode: string;
   let dateFnsLocale: Locale | undefined;
   if (typeof locale === "string") {
@@ -162,7 +161,6 @@ export const formatUnixTimestampToDateTime = (
       let formatted = formatInTimeZone(date, resolvedTimeZone, date_format, {
         locale: dateFnsLocale,
       });
-      // Uppercase AM/PM for 12-hour formats
       if (date_format.includes("a") || date_format.includes("aaa")) {
         formatted = formatted.replace(/am|pm/gi, (match) =>
           i18n.t(`time.${match.toLowerCase()}`, { ns: "common" }).toUpperCase(),
@@ -171,7 +169,6 @@ export const formatUnixTimestampToDateTime = (
       return formatted;
     }
 
-    // DateTime format options
     const options: Intl.DateTimeFormatOptions = {
       dateStyle: date_style,
       timeStyle: time_style,
@@ -214,7 +211,6 @@ export const formatUnixTimestampToDateTime = (
         localeCode,
         dateOptions,
       )} ${date.toLocaleTimeString(localeCode, timeOptions)}`;
-      // Uppercase AM/PM in fallback
       if (options.hour12) {
         fallbackFormatted = fallbackFormatted.replace(/am|pm/gi, (match) =>
           i18n.t(`time.${match.toLowerCase()}`, { ns: "common" }).toUpperCase(),
@@ -396,12 +392,10 @@ export function isCurrentOrPreviousHour(timestamp: number) {
 }
 
 export const convertLocalDateToTimestamp = (dateString: string): number => {
-  // Ensure the date string is in the correct format (8 digits)
   if (!/^\d{8}$/.test(dateString)) {
     return 0;
   }
 
-  // Determine the local date format
   const format = new Intl.DateTimeFormat()
     .formatToParts(new Date())
     .reduce((acc, part) => {
@@ -414,7 +408,6 @@ export const convertLocalDateToTimestamp = (dateString: string): number => {
 
   let day: string, month: string, year: string;
 
-  // Parse the date string according to the detected format
   switch (format) {
     case "DMY":
       [day, month, year] = [
@@ -441,15 +434,12 @@ export const convertLocalDateToTimestamp = (dateString: string): number => {
       return 0;
   }
 
-  // Create a Date object based on the local timezone
   const localDate = new Date(`${year}-${month}-${day}T00:00:00`);
 
-  // Check if the date is valid
   if (isNaN(localDate.getTime())) {
     return 0;
   }
 
-  // Convert local date to UTC timestamp
   const timestamp = localDate.getTime();
 
   return timestamp;

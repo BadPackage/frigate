@@ -65,14 +65,10 @@ export function usePersistedOverlayState<S extends string>(
   const locationRef = useRef(location);
   locationRef.current = location;
 
-  // currently selected value
-
   const overlayStateValue = useMemo<S | undefined>(
     () => location.state && location.state[key],
     [location, key],
   );
-
-  // saved value from previous session
 
   const [persistedValue, setPersistedValue, loaded, deletePersistedValue] =
     usePersistence<S>(key, overlayStateValue);
@@ -124,7 +120,6 @@ export function useUserPersistedOverlayState<S extends string>(
   const locationRef = useRef(location);
   locationRef.current = location;
 
-  // currently selected value from URL state
   const overlayStateValue = useMemo<S | undefined>(
     () => location.state && location.state[key],
     [location, key],
@@ -244,7 +239,6 @@ export function useSearchEffect(
     location.state,
   ]);
 
-  // Reset tracking when param is removed from the URL
   useEffect(() => {
     if (currentParam == null) {
       processedRef.current = null;

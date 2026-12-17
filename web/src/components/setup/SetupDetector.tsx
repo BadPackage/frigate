@@ -1,26 +1,20 @@
 import ActivityIndicator from "@/components/indicators/activity-indicator";
 import { Button } from "@/components/ui/button";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { useDocDomain } from "@/hooks/use-doc-domain";
 import type { DetectionHardware } from "@/types/hardware";
 import { recommendedDetectorCount } from "@/utils/detectionHardware";
 import axios from "axios";
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { LuExternalLink } from "react-icons/lu";
 import { toast } from "sonner";
 import useSWR from "swr";
-
-// these ship no default model, so configuring one without a model leaves the
-// detector unable to start
-const MODEL_REQUIRED_DETECTORS = ["onnx", "tensorrt"];
 
 const CPU_FALLBACK: DetectionHardware[] = [
   {
     key: "cpu",
-    detector: "cpu",
+    detector: "onnx",
     name: "CPU",
-    units: [{ device: "cpu", label: "CPU" }],
+    units: [{ device: "onnx:CPU", label: "CPU" }],
     count: 1,
     unlimited: true,
   },
@@ -40,7 +34,6 @@ export default function SetupDetector({
   onSkip,
 }: SetupDetectorProps) {
   const { t } = useTranslation(["views/setup", "common"]);
-  const { getLocaleDocUrl } = useDocDomain();
 
   const {
     data: hardware,
@@ -62,8 +55,6 @@ export default function SetupDetector({
   const selected =
     options.find((entry) => entry.key === (selectedKey ?? recommendedKey)) ??
     options[0];
-
-  const needsModel = MODEL_REQUIRED_DETECTORS.includes(selected.detector);
 
   const [saving, setSaving] = useState(false);
 
@@ -87,11 +78,6 @@ export default function SetupDetector({
   );
 
   const handleSave = useCallback(async () => {
-    if (needsModel) {
-      onSkip(selected.key);
-      return;
-    }
-
     setSaving(true);
     try {
       await axios.put("config/set", {
@@ -107,7 +93,7 @@ export default function SetupDetector({
     } finally {
       setSaving(false);
     }
-  }, [needsModel, selected, buildDevices, onNext, onSkip, t]);
+  }, [selected, buildDevices, onNext, t]);
 
   if (isLoading) {
     return (
@@ -165,23 +151,6 @@ export default function SetupDetector({
         ))}
       </RadioGroup>
 
-      {needsModel && (
-        <div className="flex flex-col gap-3 rounded-md bg-muted p-3 text-sm">
-          <p>
-            {t("setupWizard.detector.modelRequired", { name: selected.name })}
-          </p>
-          <a
-            href={getLocaleDocUrl("configuration/object_detectors")}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center text-primary"
-          >
-            {t("readTheDocumentation", { ns: "common" })}
-            <LuExternalLink className="ml-2 size-3" />
-          </a>
-        </div>
-      )}
-
       <div className="flex flex-col gap-3 pt-6 sm:flex-row sm:justify-end sm:gap-4">
         <Button type="button" onClick={onBack}>
           {t("setupWizard.actions.back")}
@@ -198,9 +167,7 @@ export default function SetupDetector({
           >
             {saving
               ? t("setupWizard.actions.saving")
-              : needsModel
-                ? t("setupWizard.detector.continueWithout")
-                : t("setupWizard.actions.next")}
+              : t("setupWizard.actions.next")}
           </Button>
         </div>
       </div>

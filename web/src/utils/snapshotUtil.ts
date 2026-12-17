@@ -152,7 +152,6 @@ export async function grabVideoSnapshot(
     context.drawImage(videoElement, 0, 0, width, height);
     const dataUrl = canvas.toDataURL("image/jpeg", 0.9);
 
-    // Convert data URL to blob
     const response = await fetch(dataUrl);
     const blob = await response.blob();
 

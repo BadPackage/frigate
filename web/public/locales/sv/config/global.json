@@ -1314,26 +1314,14 @@
                 "label": "AMD-GPU-statistik",
                 "description": "Aktivera insamling av AMD-GPU-statistik om en AMD-GPU finns."
             },
-            "intel_gpu_stats": {
-                "label": "Intel-GPU-statistik",
-                "description": "Aktivera insamling av Intel-GPU-statistik om en Intel-GPU finns."
-            },
             "network_bandwidth": {
                 "label": "Nätverksbandbredd",
                 "description": "Aktivera övervakning av nätverksbandbredd per process för kamerornas FFmpeg-processer och detektorer (kräver nödvändig systembehörighet)."
-            },
-            "intel_gpu_device": {
-                "label": "Intel-GPU-enhet",
-                "description": "PCI-bussadress eller DRM-enhetssökväg, t.ex. /dev/dri/card1, som används för att koppla Intel-GPU-statistik till en viss enhet när flera finns."
             }
         },
         "version_check": {
             "label": "Versionskontroll",
             "description": "Aktivera en utgående kontroll för att se om en nyare version av Frigate finns tillgänglig."
-        },
-        "analytics": {
-            "label": "Dela anonym analysdata",
-            "description": "Skicka en anonym användningsrapport per dag för att hjälpa Frigates utvecklare avgöra vad som ska stödjas. Ingenting skickas förrän detta är aktiverat."
         }
     },
     "tls": {
@@ -1517,7 +1505,7 @@
         },
         "devices": {
             "label": "Maskinvara för detektering",
-            "description": "Maskinvara som modellen körs på, som '<detector>' eller '<detector>:<device>' (till exempel 'edgetpu:pci:0' eller 'openvino:GPU'). Om samma enhet anges mer än en gång körs ytterligare inferensprocesser på den."
+            "description": "Maskinvara som modellen körs på, som '<detector>' eller '<detector>:<device>' (till exempel 'onnx:0' eller 'openvino:CPU'). Om samma enhet anges mer än en gång körs ytterligare inferensprocesser på den."
         },
         "path": {
             "label": "Sökväg till egen objektdetektormodell"

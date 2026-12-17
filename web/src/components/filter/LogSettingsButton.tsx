@@ -1,5 +1,5 @@
 import { Button } from "../ui/button";
-import { FaCog } from "react-icons/fa";
+import { LuListFilter } from "react-icons/lu";
 import { isMobile } from "react-device-detect";
 import { Drawer, DrawerContent, DrawerTrigger } from "../ui/drawer";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
@@ -30,10 +30,8 @@ export function LogSettingsButton({
       className="flex items-center gap-2"
       aria-label={t("logSettings.label")}
     >
-      <FaCog className="text-secondary-foreground" />
-      <div className="hidden text-primary md:block">
-        {t("menu.settings", { ns: "common" })}
-      </div>
+      <LuListFilter className="text-secondary-foreground" />
+      <div className="hidden text-primary md:block">{t("filter")}</div>
     </Button>
   );
   const content = (
@@ -77,7 +75,7 @@ export function LogSettingsButton({
     return (
       <Drawer>
         <DrawerTrigger asChild>{trigger}</DrawerTrigger>
-        <DrawerContent className="mx-1 max-h-[75dvh] overflow-hidden">
+        <DrawerContent className="mx-1 max-h-[75dvh] overflow-y-auto">
           {content}
         </DrawerContent>
       </Drawer>
@@ -149,14 +147,10 @@ export function GeneralFilterContent({
                       ? [...selectedLabels]
                       : [];
 
-                    // can not deselect the last item
-                    if (updatedLabels.length > 1) {
-                      updatedLabels.splice(
-                        updatedLabels.indexOf(item as LogSeverity),
-                        1,
-                      );
-                      updateLabelFilter(updatedLabels);
-                    }
+                    const remaining = updatedLabels.filter(
+                      (level) => level !== item,
+                    );
+                    updateLabelFilter(remaining.length ? remaining : undefined);
                   }
                 }}
               />

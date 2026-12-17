@@ -123,7 +123,6 @@ export default function TriggerWizardDialog({
     }
   }, [open]);
 
-  // Reset wizard state when opening for a different trigger or when creating new
   useEffect(() => {
     if (open) {
       dispatch({ type: "RESET" });
@@ -139,7 +138,6 @@ export default function TriggerWizardDialog({
   };
 
   const handleStep3Next = (data: Step3FormData) => {
-    // Combine all step data and call the appropriate callback
     const combinedData = {
       ...wizardState.step1Data!,
       ...wizardState.step2Data!,
@@ -159,7 +157,6 @@ export default function TriggerWizardDialog({
         combinedData.friendly_name || "",
       );
     }
-    // Remove handleClose() - let the parent component handle closing after save completes
   };
 
   const handleBack = () => {

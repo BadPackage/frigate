@@ -79,9 +79,9 @@
       "description": "Filesystem path where the Frigate SQLite database file will be stored."
     }
   },
-  "go2rtc": {
-    "label": "go2rtc",
-    "description": "Settings for the integrated go2rtc restreaming service used for live stream relaying and translation."
+  "restream": {
+    "label": "Restream",
+    "description": "Settings for the integrated stream server that restreams cameras for live view over MSE, WebRTC and RTSP. Stream sources use go2rtc's syntax."
   },
   "mqtt": {
     "label": "MQTT",
@@ -226,10 +226,6 @@
   "telemetry": {
     "label": "Telemetry",
     "description": "System telemetry and stats options including GPU and network bandwidth monitoring.",
-    "analytics": {
-      "label": "Share anonymous analytics",
-      "description": "Send one anonymous usage report a day to help the Frigate maintainers decide what to support. Nothing is sent until this is on."
-    },
     "network_interfaces": {
       "label": "Network interfaces",
       "description": "List of network interface name prefixes to monitor for bandwidth statistics."
@@ -241,17 +237,9 @@
         "label": "AMD GPU stats",
         "description": "Enable collection of AMD GPU statistics if an AMD GPU is present."
       },
-      "intel_gpu_stats": {
-        "label": "Intel GPU stats",
-        "description": "Enable collection of Intel GPU statistics if an Intel GPU is present."
-      },
       "network_bandwidth": {
         "label": "Network bandwidth",
         "description": "Enable per-process network bandwidth monitoring for camera ffmpeg processes and detectors (requires capabilities)."
-      },
-      "intel_gpu_device": {
-        "label": "Intel GPU device",
-        "description": "PCI bus address or DRM device path (e.g. /dev/dri/card1) used to pin Intel GPU stats to a specific device when multiple are present."
       }
     },
     "version_check": {
@@ -292,11 +280,11 @@
     },
     "devices": {
       "label": "Detection hardware",
-      "description": "Hardware this model runs on, as '<detector>' or '<detector>:<device>' (for example 'edgetpu:pci:0' or 'openvino:GPU'). Listing the same device more than once runs additional inference processes on it."
+      "description": "Hardware this model runs on, as 'onnx' or 'onnx:<device>' (for example 'onnx:0' for the first GPU or 'onnx:CPU'). Listing the same device more than once runs additional inference processes on it."
     },
     "path": {
       "label": "Custom object detector model path",
-      "description": "Path to a custom detection model file."
+      "description": "Path to a custom ONNX detection model file. Without one, the bundled YOLOX nano model is used."
     },
     "labelmap_path": {
       "label": "Label map for custom object detector",
@@ -332,7 +320,7 @@
     },
     "model_type": {
       "label": "Object Detection Model Type",
-      "description": "Detector model architecture type (ssd, yolox, yolonas, yolo-generic, rfdetr, dfine) used by some detectors for optimization."
+      "description": "Detector model architecture type (ssd, yolox, yolonas, yolo-generic, rfdetr, dfine), which decides how the model's outputs are decoded."
     }
   },
   "genai": {
@@ -528,7 +516,7 @@
     "description": "FFmpeg settings including binary path, args, hwaccel options, and per-role output args.",
     "path": {
       "label": "FFmpeg path",
-      "description": "Path to the FFmpeg binary to use or a version alias (\"7.0\" or \"8.0\")."
+      "description": "Path to the FFmpeg binary to use or a version alias (\"9.1\")."
     },
     "global_args": {
       "label": "FFmpeg global arguments",
@@ -597,21 +585,21 @@
   },
   "live": {
     "label": "Live playback",
-    "description": "Settings to control the jsmpeg live stream resolution and quality. This does not affect restreamed cameras that use go2rtc for live view.",
+    "description": "Settings to control the jsmpeg live stream resolution and quality. This does not affect restreamed cameras.",
     "streams": {
       "label": "Live stream names",
-      "description": "Mapping of configured stream names to restream/go2rtc names used for live playback."
+      "description": "Mapping of configured stream names to the restream names used for live playback."
     },
     "transcode": {
       "label": "Transcoded streams",
-      "description": "Lower-quality live streams transcoded on demand by go2rtc.",
+      "description": "Lower-quality live streams transcoded on demand.",
       "enabled": {
         "label": "Enable transcoded streams",
-        "description": "Add lower-quality live streams that go2rtc transcodes in real time while someone is watching."
+        "description": "Add lower-quality live streams that Frigate transcodes in real time while someone is watching."
       },
       "source": {
         "label": "Source stream",
-        "description": "go2rtc stream to transcode. Defaults to the first live stream."
+        "description": "Restream to transcode. Defaults to the first live stream."
       },
       "qualities": {
         "label": "Qualities",
@@ -1335,7 +1323,7 @@
     },
     "blur_confidence_filter": {
       "label": "Blur confidence filter",
-      "description": "Adjust confidence scores based on image blur to reduce false positives for poor quality faces."
+      "description": "Skip faces too smeared by motion blur to recognize reliably, and leave such faces out of a person's model when the person has sharper ones."
     },
     "device": {
       "label": "Device",

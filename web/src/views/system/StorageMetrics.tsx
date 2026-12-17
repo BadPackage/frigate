@@ -1,7 +1,7 @@
 import { CombinedStorageGraph } from "@/components/graph/CombinedStorageGraph";
 import { StorageGraph } from "@/components/graph/StorageGraph";
 import { CameraStorage, FrigateStats } from "@/types/stats";
-import { useEffect, useMemo } from "react";
+import { useMemo } from "react";
 import {
   Popover,
   PopoverContent,
@@ -22,16 +22,19 @@ import { Link } from "react-router-dom";
 import { useDocDomain } from "@/hooks/use-doc-domain";
 import { LuExternalLink } from "react-icons/lu";
 import { FaExclamationTriangle } from "react-icons/fa";
-import ActivityIndicator from "@/components/indicators/activity-indicator";
+import { Button } from "@/components/ui/button";
 
-type StorageMetricsProps = {
-  setLastUpdated: (last: number) => void;
-};
-export default function StorageMetrics({
-  setLastUpdated,
-}: StorageMetricsProps) {
-  const { data: cameraStorage } = useSWR<CameraStorage>("recordings/storage");
-  const { data: stats } = useSWR<FrigateStats>("stats");
+export default function StorageMetrics() {
+  const {
+    data: cameraStorage,
+    error: storageError,
+    mutate: retryStorage,
+  } = useSWR<CameraStorage>("recordings/storage");
+  const {
+    data: stats,
+    error: statsError,
+    mutate: retryStats,
+  } = useSWR<FrigateStats>("stats");
   const { data: config } = useSWR<FrigateConfig>("config", {
     revalidateOnFocus: false,
   });
@@ -40,7 +43,10 @@ export default function StorageMetrics({
   const { getLocaleDocUrl } = useDocDomain();
 
   const totalStorage = useMemo(() => {
-    if (!cameraStorage || !stats) {
+    if (
+      !cameraStorage ||
+      !stats?.service.storage["/media/frigate/recordings"]
+    ) {
       return undefined;
     }
 
@@ -55,14 +61,6 @@ export default function StorageMetrics({
     );
     return totalStorage;
   }, [cameraStorage, stats]);
-
-  useEffect(() => {
-    if (totalStorage) {
-      setLastUpdated(Math.floor(Date.now() / 1000));
-    }
-  }, [totalStorage, setLastUpdated]);
-
-  // recordings summary
 
   const { data: recordingsSummary } = useSWR<RecordingsSummary>([
     "recordings/summary",
@@ -120,21 +118,38 @@ export default function StorageMetrics({
     };
   }, [stats, config]);
 
-  if (!cameraStorage || !stats || !totalStorage || !config) {
+  const pending = (
+    <div role="status" className="h-10 rounded-lg bg-secondary" />
+  );
+  function unavailable(retry: () => void) {
     return (
-      <div className="flex size-full items-center justify-center">
-        <ActivityIndicator />
+      <div
+        role="alert"
+        className="flex items-center gap-2 text-sm text-muted-foreground"
+      >
+        {t("storage.unavailable")}
+        <Button size="sm" onClick={retry}>
+          {t("button.retry", { ns: "common" })}
+        </Button>
       </div>
     );
   }
+  if (!stats)
+    return statsError ? unavailable(() => void retryStats()) : pending;
+  const cache = stats.service.storage["/tmp/cache"];
+  const shm = stats.service.storage["/dev/shm"];
+  const recordingsPending =
+    storageError || cameraStorage
+      ? unavailable(() => void retryStorage())
+      : pending;
 
   return (
-    <div className="mt-4 scrollbar-container flex size-full flex-col overflow-y-auto">
+    <div className="scrollbar-container flex size-full flex-col overflow-y-auto">
       <div className="text-sm font-medium text-muted-foreground">
         {t("storage.overview")}
       </div>
       <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-3">
-        <div className="flex-col rounded-lg bg-background_alt p-2.5 md:rounded-2xl">
+        <div className="system-card flex-col">
           <div className="mb-5 flex flex-row items-center justify-between">
             {t("storage.recordings.title")}
             <Popover>
@@ -158,11 +173,14 @@ export default function StorageMetrics({
               </PopoverContent>
             </Popover>
           </div>
-          <StorageGraph
-            graphId="general-recordings"
-            used={totalStorage.camera}
-            total={totalStorage.total}
-          />
+          {totalStorage ? (
+            <StorageGraph
+              used={totalStorage.camera}
+              total={totalStorage.total}
+            />
+          ) : (
+            recordingsPending
+          )}
           {earliestDate && (
             <div className="mt-2 text-xs text-primary-variant">
               <span className="font-medium">
@@ -172,15 +190,15 @@ export default function StorageMetrics({
             </div>
           )}
         </div>
-        <div className="flex-col rounded-lg bg-background_alt p-2.5 md:rounded-2xl">
+        <div className="system-card flex-col">
           <div className="mb-5">/tmp/cache</div>
-          <StorageGraph
-            graphId="general-cache"
-            used={stats.service.storage["/tmp/cache"]["used"]}
-            total={stats.service.storage["/tmp/cache"]["total"]}
-          />
+          {cache ? (
+            <StorageGraph used={cache.used} total={cache.total} />
+          ) : (
+            unavailable(() => void retryStats())
+          )}
         </div>
-        <div className="flex-col rounded-lg bg-background_alt p-2.5 md:rounded-2xl">
+        <div className="system-card flex-col">
           <div className="mb-5 flex flex-row items-center justify-between">
             /dev/shm
             <div className="flex flex-row items-center gap-2">
@@ -207,8 +225,7 @@ export default function StorageMetrics({
                   </PopoverContent>
                 </Popover>
               )}
-              {stats.service.storage["/dev/shm"]["total"] <
-                (stats.service.storage["/dev/shm"]["min_shm"] ?? 0) && (
+              {shm && shm.total < (shm.min_shm ?? 0) && (
                 <Popover>
                   <PopoverTrigger asChild>
                     <button
@@ -224,8 +241,8 @@ export default function StorageMetrics({
                   <PopoverContent className="w-80">
                     <div className="space-y-2">
                       {t("storage.shm.warning", {
-                        total: stats.service.storage["/dev/shm"]["total"],
-                        min_shm: stats.service.storage["/dev/shm"]["min_shm"],
+                        total: shm.total,
+                        min_shm: shm.min_shm,
                       })}
                       <div className="mt-2 flex items-center text-primary">
                         <Link
@@ -246,23 +263,24 @@ export default function StorageMetrics({
               )}
             </div>
           </div>
-          <StorageGraph
-            graphId="general-shared-memory"
-            used={stats.service.storage["/dev/shm"]["used"]}
-            total={stats.service.storage["/dev/shm"]["total"]}
-          />
+          {shm ? (
+            <StorageGraph used={shm.used} total={shm.total} />
+          ) : (
+            unavailable(() => void retryStats())
+          )}
         </div>
       </div>
       <div className="mt-4 text-sm font-medium text-muted-foreground">
         {t("storage.cameraStorage.title")}
       </div>
-      <div className="mt-4 bg-background_alt p-2.5 md:rounded-2xl">
-        <CombinedStorageGraph
-          graphId={`single-storage`}
-          cameraStorage={cameraStorage}
-          totalStorage={totalStorage}
-        />
-      </div>
+      {cameraStorage && totalStorage && (
+        <div className="mt-4 system-card">
+          <CombinedStorageGraph
+            cameraStorage={cameraStorage}
+            totalStorage={totalStorage}
+          />
+        </div>
+      )}
     </div>
   );
 }

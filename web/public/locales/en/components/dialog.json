@@ -127,7 +127,7 @@
     "restreaming": {
       "disabled": "Restreaming is not enabled for this camera.",
       "desc": {
-        "title": "Set up go2rtc for additional live view options and audio for this camera."
+        "title": "Set up a restream for additional live view options and audio for this camera."
       }
     },
     "showStats": {

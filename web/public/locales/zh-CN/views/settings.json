@@ -1406,15 +1406,8 @@
       "none": "无",
       "useGlobalSetting": "继承全局设置",
       "presetLabels": {
-        "preset-rpi-64-h264": "树莓派（H.264）",
-        "preset-rpi-64-h265": "树莓派（H.265）",
-        "preset-vaapi": "VAAPI (Intel/AMD GPU)",
-        "preset-intel-qsv-h264": "Intel QuickSync (H.264)",
-        "preset-intel-qsv-h265": "Intel QuickSync (H.265)",
+        "preset-vaapi": "VAAPI (AMD GPU)",
         "preset-nvidia": "NVIDIA GPU",
-        "preset-jetson-h264": "NVIDIA Jetson (H.264)",
-        "preset-jetson-h265": "NVIDIA Jetson (H.265)",
-        "preset-rkmpp": "瑞芯微 RKMPP",
         "preset-http-jpeg-generic": "HTTP JPEG（通用）",
         "preset-http-mjpeg-generic": "HTTP MJPEG（通用）",
         "preset-http-reolink": "HTTP - Reolink 摄像头",
@@ -1429,9 +1422,7 @@
         "preset-record-generic-audio-aac": "录制（通用并将音频转码为 AAC）",
         "preset-record-mjpeg": "录制 - MJPEG 流摄像头",
         "preset-record-jpeg": "录制 - JPEG 流摄像头",
-        "preset-record-ubiquiti": "录制 - 优必飞摄像头",
-        "preset-apple-silicon-h264": "Apple Silicon（H.264）",
-        "preset-apple-silicon-h265": "Apple Silicon（H.265）"
+        "preset-record-ubiquiti": "录制 - 优必飞摄像头"
       },
       "sameAsRecord": "与录制输出参数相同"
     },
@@ -1827,7 +1818,6 @@
       "hardwareAuto": "自动模式（推荐）",
       "hardwareVaapi": "VAAPI",
       "hardwareCuda": "CUDA",
-      "hardwareV4l2m2m": "V4L2 M2M",
       "hardwareDxva2": "DXVA2",
       "hardwareVideotoolbox": "VideoToolbox",
       "addVideoCodec": "添加视频编码器",
@@ -1885,7 +1875,7 @@
     "faceRecognition": {
       "globalDisabled": "必须开启人脸识别增强功能，此摄像头的人脸识别相关功能才能正常使用。",
       "personNotTracked": "人脸识别需要检测到 “人”（person） 后才能工作。请在该摄像头的检测目标设置中添加“人”。",
-      "modelSizeLarge": "大型模型需要 GPU 或 NPU 才能运行正常。仅使用 CPU 的设备请选用小型模型。"
+      "modelSizeLarge": "大型模型需要 GPU 才能运行正常。仅使用 CPU 的设备请选用小型模型。"
     },
     "record": {
       "noRecordRole": "暂无任何视频流已配置录制功能，录制功能将无法正常工作。",
@@ -1985,11 +1975,6 @@
     "overrideProfile": "本节被配置模板 {{profile}} 覆盖",
     "unsaved": "这一部分有未保存的更改"
   },
-  "analyticsPreview": {
-    "show": "预览报告",
-    "desc": "Frigate 在开启分享期间每天发送一次此报告。报告中绝不会包含摄像头名称、区域、标签或地址。",
-    "error": "无法生成预览"
-  },
   "notificationTtl": {
     "immediate": "立即",
     "reliable": "可靠"
@@ -2017,8 +2002,7 @@
       "countRecommended_other": "推荐用于 {{count}} 个摄像头",
       "unrecognized": "此模型配置的硬件在当前系统中未找到：{{devices}}",
       "description": "此模型运行检测所使用的硬件。",
-      "detectorCountDescription": "在此硬件上运行多少个检测进程。检测器越多，能同时处理的摄像头越多，但会占用更多设备内存。",
-      "unitsDescription": "每个单元都会运行自己的检测进程。无法共享的单元（例如 Coral）只能供一个模型使用。"
+      "detectorCountDescription": "在此硬件上运行多少个检测进程。检测器越多，能同时处理的摄像头越多，但会占用更多设备内存。"
     }
   }
 }

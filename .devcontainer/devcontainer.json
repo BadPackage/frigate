@@ -29,11 +29,11 @@
   ],
   "portsAttributes": {
     "8971": {
-      "label": "External NGINX",
+      "label": "External HTTP",
       "onAutoForward": "silent"
     },
     "5000": {
-      "label": "Internal NGINX",
+      "label": "Internal HTTP",
       "onAutoForward": "silent"
     },
     "5001": {
@@ -49,7 +49,7 @@
       "onAutoForward": "silent"
     },
     "8555": {
-      "label": "go2rtc WebRTC",
+      "label": "WebRTC",
       "onAutoForward": "silent"
     }
   },

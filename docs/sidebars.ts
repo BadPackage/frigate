@@ -118,7 +118,7 @@ const sidebars: SidebarsConfig = {
           "configuration/authentication",
           "configuration/notifications",
           "configuration/profiles",
-          "configuration/go2rtc",
+          "configuration/stream_server",
           "configuration/ffmpeg_presets",
           "configuration/pwa",
           "configuration/tls",
@@ -130,12 +130,11 @@ const sidebars: SidebarsConfig = {
         label: "Advanced Configuration",
         items: [
           "configuration/advanced/system",
-          "configuration/advanced/analytics",
           "configuration/advanced/reference",
           {
             type: "link",
-            label: "Go2RTC Configuration Reference",
-            href: "https://github.com/AlexxIT/go2rtc/tree/v1.10.0#configuration",
+            label: "Stream Source Syntax (go2rtc)",
+            href: "https://github.com/AlexxIT/go2rtc/tree/v1.10.0#module-streams",
           } as PropSidebarItemLink,
         ],
       },
@@ -155,14 +154,13 @@ const sidebars: SidebarsConfig = {
         items: frigateHttpApiSidebar,
       },
       "integrations/mqtt",
-      "integrations/homekit",
       "configuration/metrics",
       "integrations/third_party_extensions",
     ],
     Troubleshooting: [
       "troubleshooting/faqs",
       "troubleshooting/common_errors",
-      "troubleshooting/go2rtc",
+      "troubleshooting/stream_server",
       "troubleshooting/recordings",
       "troubleshooting/dummy-camera",
       {
@@ -173,7 +171,7 @@ const sidebars: SidebarsConfig = {
           title: "Troubleshooting Hardware",
           description: "Troubleshooting Problems with Hardware",
         },
-        items: ["troubleshooting/gpu", "troubleshooting/edgetpu"],
+        items: ["troubleshooting/gpu"],
       },
       {
         type: "category",
@@ -186,10 +184,7 @@ const sidebars: SidebarsConfig = {
         items: ["troubleshooting/cpu", "troubleshooting/memory"],
       },
     ],
-    Development: [
-      "development/contributing",
-      "development/contributing-boards",
-    ],
+    Development: ["development/contributing"],
   },
 };
 

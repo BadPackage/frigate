@@ -141,7 +141,6 @@ export default function MotionSearchDialog({
     return cameraConfig.detect.width / cameraConfig.detect.height;
   }, [cameraConfig]);
 
-  // Determine camera aspect ratio category
   const cameraAspect = useMemo(() => {
     if (!aspectRatio) {
       return "normal";

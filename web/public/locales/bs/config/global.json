@@ -1152,17 +1152,9 @@
                 "label": "AMD GPU statistika",
                 "description": "Omogući prikupljanje AMD GPU statistika ako je prisutan AMD GPU."
             },
-            "intel_gpu_stats": {
-                "label": "Intel GPU statistika",
-                "description": "Omogući prikupljanje Intel GPU statistika ako je prisutan Intel GPU."
-            },
             "network_bandwidth": {
                 "label": "Širina pojasa mreže",
                 "description": "Omogući praćenje širine pojasa mreže po procesu za procese kamere ffmpeg i detektore (zahtijeva mogućnosti)."
-            },
-            "intel_gpu_device": {
-                "label": "Intel GPU uređaj",
-                "description": "PCI adresa magistrale ili DRM putanja uređaja (npr. /dev/dri/card1) koja se koristi za vezivanje Intel GPU statistika za određeni uređaj kada je prisutno više njih."
             }
         },
         "version_check": {

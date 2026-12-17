@@ -145,7 +145,6 @@ export function DebugReplayContent({
         </Alert>
       )}
 
-      {/* Time range */}
       <div className="mt-4 flex flex-col gap-2">
         <RadioGroup
           className="mt-2 flex flex-col gap-4"
@@ -173,7 +172,6 @@ export function DebugReplayContent({
         </RadioGroup>
       </div>
 
-      {/* Custom time inputs */}
       {selectedOption === "custom" && (
         <CustomTimeSelector
           latestTime={latestTime}

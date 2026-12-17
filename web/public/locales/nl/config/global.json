@@ -421,17 +421,9 @@
                 "label": "AMD GPU-statistieken",
                 "description": "Verzameling van AMD GPU-statistieken inschakelen indien een AMD GPU aanwezig is."
             },
-            "intel_gpu_stats": {
-                "label": "Intel GPU-statistieken",
-                "description": "Verzameling van Intel GPU-statistieken inschakelen indien een Intel GPU aanwezig is."
-            },
             "network_bandwidth": {
                 "label": "Netwerkbandbreedte",
                 "description": "Per-proces netwerkbandbreedtebewaking voor camera-ffmpeg-processen en detectoren inschakelen (vereist Linux-capabilities)."
-            },
-            "intel_gpu_device": {
-                "label": "Intel GPU-apparaat",
-                "description": "PCI-busadres of DRM-apparaatpad (bijv. /dev/dri/card1) om Intel GPU-statistieken aan een specifiek apparaat te koppelen bij meerdere GPU's."
             }
         },
         "version_check": {
@@ -1469,7 +1461,7 @@
         },
         "devices": {
             "label": "Detectiehardware",
-            "description": "Hardware waarop dit model draait, als '<detector>' of '<detector>:<device>' (bijvoorbeeld 'edgetpu:pci:0' of 'openvino:GPU'). Hetzelfde apparaat meer dan eens opgeven start extra inferentieprocessen erop."
+            "description": "Hardware waarop dit model draait, als '<detector>' of '<detector>:<device>' (bijvoorbeeld 'onnx:0' of 'openvino:CPU'). Hetzelfde apparaat meer dan eens opgeven start extra inferentieprocessen erop."
         },
         "path": {
             "label": "Pad naar aangepast objectdetectiemodel"

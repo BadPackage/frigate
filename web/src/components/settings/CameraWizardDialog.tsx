@@ -93,7 +93,6 @@ export default function CameraWizardDialog({
     shouldNavigateNext: false,
   });
 
-  // Reset wizard when opened
   useEffect(() => {
     if (open) {
       setCurrentStep(0);
@@ -114,10 +113,8 @@ export default function CameraWizardDialog({
   const canProceedToNext = useCallback((): boolean => {
     switch (currentStep) {
       case 0:
-        // Step 1: Can proceed if camera name is set
         return !!state.wizardData.cameraName;
       case 1:
-        // Step 2: Can proceed if at least one stream exists (from probe or manual test)
         return (state.wizardData.streams?.length ?? 0) > 0;
       case 2: {
         // Step 3: requires a detect stream; if PTZ is enabled, also require
@@ -133,7 +130,6 @@ export default function CameraWizardDialog({
         return hasDetect && onvifOk;
       }
       case 3:
-        // Step 4: Always can proceed from final step (save will be handled there)
         return true;
       default:
         return false;
@@ -143,10 +139,8 @@ export default function CameraWizardDialog({
   const handleNext = useCallback(
     (data?: Partial<WizardFormData>) => {
       if (data) {
-        // Atomic update and navigate
         dispatch({ type: "UPDATE_AND_NEXT", payload: data });
       } else {
-        // Just navigate
         if (currentStep < STEPS.length - 1 && canProceedToNext()) {
           setCurrentStep((s) => s + 1);
         }
@@ -161,7 +155,6 @@ export default function CameraWizardDialog({
     }
   };
 
-  // Handle navigation after atomic update
   useEffect(() => {
     if (state.shouldNavigateNext) {
       if (currentStep < STEPS.length - 1 && canProceedToNext()) {
@@ -171,7 +164,6 @@ export default function CameraWizardDialog({
     }
   }, [state.shouldNavigateNext, currentStep, canProceedToNext]);
 
-  // Handle wizard save
   const handleSave = useCallback(
     (wizardData: WizardFormData) => {
       if (!wizardData.cameraName || !wizardData.streams) {
@@ -181,7 +173,6 @@ export default function CameraWizardDialog({
 
       setIsLoading(true);
 
-      // Process camera name and friendly name
       const { finalCameraName, friendlyName } = processCameraName(
         wizardData.cameraName,
       );
@@ -191,7 +182,6 @@ export default function CameraWizardDialog({
         !!wizardData.appleCompatibility &&
         !!hevcRecordingStreamId(wizardData.streams);
 
-      // Convert wizard data to Frigate config format
       const configData: CameraConfigData = {
         cameras: {
           [finalCameraName]: {
@@ -201,12 +191,12 @@ export default function CameraWizardDialog({
               ...(appleCompatibility && { apple_compatibility: true }),
               inputs: wizardData.streams.map((stream, index) => {
                 if (stream.restream) {
-                  const go2rtcStreamName =
+                  const restreamName =
                     wizardData.streams!.length === 1
                       ? finalCameraName
                       : `${finalCameraName}_${index + 1}`;
                   return {
-                    path: `rtsp://127.0.0.1:8554/${go2rtcStreamName}`,
+                    path: `rtsp://127.0.0.1:8554/${restreamName}`,
                     input_args: "preset-rtsp-restream",
                     roles: stream.roles,
                   };
@@ -222,7 +212,6 @@ export default function CameraWizardDialog({
         },
       };
 
-      // Calculate detect dimensions from the detect stream's probed resolution
       const detectStream = wizardData.streams.find((stream) =>
         stream.roles.includes("detect"),
       );
@@ -241,23 +230,21 @@ export default function CameraWizardDialog({
         }
       }
 
-      // Add live.streams configuration for go2rtc streams
       if (wizardData.streams && wizardData.streams.length > 0) {
         configData.cameras[finalCameraName].live = {
           streams: {},
         };
         wizardData.streams.forEach((_, index) => {
-          const go2rtcStreamName =
+          const restreamName =
             wizardData.streams!.length === 1
               ? finalCameraName
               : `${finalCameraName}_${index + 1}`;
           configData.cameras[finalCameraName].live!.streams[
             `Stream ${index + 1}`
-          ] = go2rtcStreamName;
+          ] = restreamName;
         });
       }
 
-      // Write the ONVIF section when PTZ controls are enabled
       if (wizardData.onvif?.enabled && wizardData.onvif.host.trim()) {
         configData.cameras[finalCameraName].onvif = {
           host: wizardData.onvif.host.trim(),
@@ -288,12 +275,10 @@ export default function CameraWizardDialog({
               )?.testResult?.videoCodec,
             });
 
-            // Configure go2rtc streams for all streams
             if (wizardData.streams && wizardData.streams.length > 0) {
               const go2rtcStreams: Record<string, string[]> = {};
 
               wizardData.streams.forEach((stream, index) => {
-                // Use camera name with index suffix for multiple streams
                 const streamName =
                   wizardData.streams!.length === 1
                     ? finalCameraName
@@ -311,32 +296,30 @@ export default function CameraWizardDialog({
                     streamUrl,
                   ];
                 } else {
-                  // Add single stream as normal
                   go2rtcStreams[streamName] = [streamUrl];
                 }
               });
 
               if (Object.keys(go2rtcStreams).length > 0) {
-                // Update frigate go2rtc config for persistence
-                const go2rtcConfigData = {
-                  go2rtc: {
+                const restreamConfigData = {
+                  restream: {
                     streams: go2rtcStreams,
                   },
                 };
 
-                const go2rtcRequestBody = {
+                const restreamRequestBody = {
                   requires_restart: 0,
-                  config_data: go2rtcConfigData,
+                  config_data: restreamConfigData,
                 };
 
                 axios
-                  .put("config/set", go2rtcRequestBody)
+                  .put("config/set", restreamRequestBody)
                   .then(() => {
-                    // also update the running go2rtc instance for immediate effect
+                    // also update the running stream server for immediate effect
                     const updatePromises = Object.entries(go2rtcStreams).map(
                       ([streamName, urls]) =>
                         axios.put(
-                          `go2rtc/streams/${streamName}?src=${encodeURIComponent(urls[0])}`,
+                          `restream/streams/${streamName}?src=${encodeURIComponent(urls[0])}`,
                         ),
                     );
 
@@ -363,7 +346,6 @@ export default function CameraWizardDialog({
                     onClose();
                   });
               } else {
-                // No valid streams found
                 toast.success(
                   t("cameraWizard.save.failure", {
                     cameraName: friendlyName || finalCameraName,

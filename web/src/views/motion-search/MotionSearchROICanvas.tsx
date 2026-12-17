@@ -100,7 +100,6 @@ export default function MotionSearchROICanvas({
     };
   }, [height, stageSize.height, stageSize.width, width]);
 
-  // Convert normalized points to stage coordinates
   const scaledPoints = useMemo(() => {
     return polygonPoints.map((point) => [
       videoRect.x + point[0] * videoRect.width,
@@ -203,7 +202,6 @@ export default function MotionSearchROICanvas({
     return maskCanvas;
   }, [motionHeatmap, showMotionHeatmap, videoRect.height, videoRect.width]);
 
-  // Handle mouse click to add point
   const handleMouseDown = useCallback(
     (e: KonvaEventObject<MouseEvent | TouchEvent>) => {
       if (!isInteractive || !isDrawing) return;
@@ -217,7 +215,6 @@ export default function MotionSearchROICanvas({
 
       const intersection = stage.getIntersection(mousePos);
 
-      // If clicking on first point and we have at least 3 points, close the polygon
       if (polygonPoints.length >= 3 && intersection?.name() === "point-0") {
         setIsDrawing(false);
         return;
@@ -254,7 +251,6 @@ export default function MotionSearchROICanvas({
     ],
   );
 
-  // Handle point drag
   const handlePointDragMove = useCallback(
     (e: KonvaEventObject<MouseEvent | TouchEvent>, index: number) => {
       if (!isInteractive) return;
@@ -292,7 +288,6 @@ export default function MotionSearchROICanvas({
     ],
   );
 
-  // Handle right-click to delete point
   const handleContextMenu = useCallback(
     (e: KonvaEventObject<MouseEvent>, index: number) => {
       if (!isInteractive) return;
@@ -306,7 +301,6 @@ export default function MotionSearchROICanvas({
       const newPoints = polygonPoints.filter((_, i) => i !== index);
       setPolygonPoints(newPoints);
 
-      // If we deleted enough points, go back to drawing mode
       if (newPoints.length < 3) {
         setIsDrawing(true);
       }
@@ -314,7 +308,6 @@ export default function MotionSearchROICanvas({
     [polygonPoints, isDrawing, setPolygonPoints, setIsDrawing, isInteractive],
   );
 
-  // Handle mouse hover on first point
   const handleMouseOverPoint = useCallback(
     (e: KonvaEventObject<MouseEvent | TouchEvent>, index: number) => {
       if (!isInteractive) return;
@@ -360,7 +353,6 @@ export default function MotionSearchROICanvas({
           className="absolute inset-0"
         >
           <Layer>
-            {/* Segment heatmap overlay */}
             {heatmapOverlayCanvas && (
               <Image
                 image={heatmapOverlayCanvas}
@@ -372,7 +364,6 @@ export default function MotionSearchROICanvas({
               />
             )}
 
-            {/* Polygon outline */}
             {scaledPoints.length > 0 && (
               <Line
                 points={flattenedPoints}
@@ -387,7 +378,6 @@ export default function MotionSearchROICanvas({
               />
             )}
 
-            {/* Draw line from last point to cursor when drawing */}
             {isDrawing && scaledPoints.length > 0 && (
               <Line
                 points={flattenedPoints}

@@ -65,13 +65,9 @@ export default function ModelSelectionView({
     },
   );
 
-  // title
-
   useEffect(() => {
     document.title = t("documentTitle");
   }, [t]);
-
-  // data
 
   const classificationConfigs = useMemo(() => {
     if (!config) {
@@ -94,8 +90,6 @@ export default function ModelSelectionView({
       return false;
     });
   }, [classificationConfigs, pageToggle]);
-
-  // new model wizard
 
   const [newModel, setNewModel] = useState(false);
 

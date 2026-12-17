@@ -405,7 +405,6 @@ export default function ProfilesView({
         </p>
       )}
 
-      {/* Active Profile + Add Profile bar */}
       {(hasProfiles || profilesUIEnabled) && (
         <div className="my-4 flex flex-col gap-3 rounded-lg border border-border/70 bg-card/30 p-4 sm:flex-row sm:items-center sm:justify-between">
           {hasProfiles && (
@@ -459,7 +458,6 @@ export default function ProfilesView({
         </div>
       )}
 
-      {/* Profile List */}
       {!hasProfiles ? (
         profilesUIEnabled ? (
           <p className="text-sm text-muted-foreground">
@@ -619,7 +617,6 @@ export default function ProfilesView({
         </div>
       )}
 
-      {/* Add Profile Dialog */}
       <Dialog
         open={addDialogOpen}
         onOpenChange={(open) => {
@@ -689,7 +686,6 @@ export default function ProfilesView({
         </DialogContent>
       </Dialog>
 
-      {/* Delete Profile Confirmation */}
       <AlertDialog
         open={!!deleteProfile}
         onOpenChange={(open) => {
@@ -729,7 +725,6 @@ export default function ProfilesView({
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* Rename Profile Dialog */}
       <Dialog
         open={!!renameProfile}
         onOpenChange={(open) => {

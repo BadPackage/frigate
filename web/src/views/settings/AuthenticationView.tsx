@@ -303,7 +303,6 @@ export default function AuthenticationView({
 
   const onDeleteRole = useCallback(
     async (role: string) => {
-      // Update users assigned to this role to 'viewer'
       const usersToUpdate = users?.filter((user) => user.role === role) || [];
       if (usersToUpdate.length > 0) {
         Promise.all(
@@ -338,7 +337,6 @@ export default function AuthenticationView({
           });
       }
 
-      // Now delete the role from config
       const configBody: ConfigSetBody = {
         requires_restart: 0,
         config_data: {
@@ -402,7 +400,6 @@ export default function AuthenticationView({
     );
   }
 
-  // Users section
   const UsersSection = (
     <>
       <div className="mb-5 flex flex-row items-center justify-between gap-2 md:mr-3">
@@ -606,7 +603,6 @@ export default function AuthenticationView({
     </>
   );
 
-  // Roles section
   const RolesSection = (
     <>
       <div className="mb-5 flex flex-row items-center justify-between gap-2 md:mr-3">

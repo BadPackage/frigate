@@ -1414,15 +1414,8 @@
       "selectPreset": "プリセットを選択",
       "manualPlaceholder": "FFmpeg 引数を入力",
       "presetLabels": {
-        "preset-rpi-64-h264": "Raspberry Pi (H.264)",
-        "preset-rpi-64-h265": "Raspberry Pi (H.265)",
-        "preset-vaapi": "VAAPI (Intel/AMD GPU)",
-        "preset-intel-qsv-h264": "Intel QuickSync (H.264)",
-        "preset-intel-qsv-h265": "Intel QuickSync (H.265)",
+        "preset-vaapi": "VAAPI (AMD GPU)",
         "preset-nvidia": "NVIDIA GPU",
-        "preset-jetson-h264": "NVIDIA Jetson (H.264)",
-        "preset-jetson-h265": "NVIDIA Jetson (H.265)",
-        "preset-rkmpp": "Rockchip RKMPP",
         "preset-http-jpeg-generic": "HTTP JPEG (汎用)",
         "preset-http-mjpeg-generic": "HTTP MJPEG (汎用)",
         "preset-http-reolink": "HTTP - Reolink カメラ",
@@ -1710,7 +1703,6 @@
       "hardwareAuto": "自動 (推奨)",
       "hardwareVaapi": "VAAPI",
       "hardwareCuda": "CUDA",
-      "hardwareV4l2m2m": "V4L2 M2M",
       "hardwareDxva2": "DXVA2",
       "hardwareVideotoolbox": "VideoToolbox",
       "addVideoCodec": "ビデオコーデックを追加",
@@ -1810,7 +1802,7 @@
     "faceRecognition": {
       "globalDisabled": "このカメラで顔認識機能を使うには、顔認識のエンリッチメントを有効にする必要があります。",
       "personNotTracked": "顔認識には「person」オブジェクトの追跡が必要です。このカメラのオブジェクト設定で「person」を有効にしてください。",
-      "modelSizeLarge": "「large」モデルは合理的な性能を発揮するために GPU または NPU が必要です。CPU のみのシステムでは「small」を使用してください。"
+      "modelSizeLarge": "「large」モデルは合理的な性能を発揮するために GPU が必要です。CPU のみのシステムでは「small」を使用してください。"
     },
     "lpr": {
       "globalDisabled": "このカメラで LPR 機能を使うには、ナンバープレート認識のエンリッチメントを有効にする必要があります。",

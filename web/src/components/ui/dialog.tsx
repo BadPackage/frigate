@@ -5,7 +5,6 @@ import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useHistoryBack } from "@/hooks/use-history-back";
 
-// Enhanced Dialog with History Support
 interface HistoryDialogProps extends DialogPrimitive.DialogProps {
   enableHistoryBack?: boolean;
 }
@@ -18,7 +17,6 @@ const Dialog = ({
 }: HistoryDialogProps) => {
   const [internalOpen, setInternalOpen] = React.useState(open || false);
 
-  // Sync internal state with controlled open prop
   React.useEffect(() => {
     if (open !== undefined) {
       setInternalOpen(open);
@@ -33,7 +31,6 @@ const Dialog = ({
     [onOpenChange],
   );
 
-  // Handle browser back button to close dialog
   useHistoryBack({
     enabled: enableHistoryBack,
     open: internalOpen,

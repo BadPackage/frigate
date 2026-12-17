@@ -151,8 +151,6 @@ export default function EventView({
   const { data: config } = useSWR<FrigateConfig>("config");
   const contentRef = useRef<HTMLDivElement | null>(null);
 
-  // review counts
-
   const reviewCounts = useMemo(() => {
     if (!reviewSummary) {
       return { alert: -1, detection: -1, significant_motion: -1 };
@@ -201,8 +199,6 @@ export default function EventView({
       description: t("empty.recordingsDisabled.description"),
     };
   }, [config, severity, t]);
-
-  // review interaction
 
   const [selectedReviews, setSelectedReviews] = useState<ReviewSegment[]>([]);
   const onSelectReview = useCallback(
@@ -336,8 +332,6 @@ export default function EventView({
       setMotionPreviewsCamera(null);
     }
   }, [setMotionPreviewsCamera, severity]);
-
-  // review filter info
 
   const reviewFilterList = useMemo<FilterList>(() => {
     const uniqueLabels = new Set<string>();
@@ -599,8 +593,6 @@ function DetectionReview({
 
   const reviewTimelineRef = useRef<HTMLDivElement>(null);
 
-  // preview
-
   const [previewTime, setPreviewTime] = useState<number>();
 
   const onPreviewTimeUpdate = useCallback(
@@ -616,8 +608,6 @@ function DetectionReview({
     },
     [previewTime, setPreviewTime],
   );
-
-  // timeline interaction
 
   const timelineDuration = useMemo(
     () => timeRange.before - timeRange.after,
@@ -747,7 +737,6 @@ function DetectionReview({
     }
 
     return true;
-    // we know that these deps are correct
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [contentRef.current?.scrollHeight, minimapBounds]);
 
@@ -755,8 +744,6 @@ function DetectionReview({
     () => minimap.map((str) => parseFloat(str)),
     [minimap],
   );
-
-  // existing review item
 
   useEffect(() => {
     if (loading || currentItems == null || itemsToReview == undefined) {
@@ -785,8 +772,6 @@ function DetectionReview({
     // only run when start time changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startTime]);
-
-  // keyboard
 
   useKeyboardListener(
     ["a", "r", "Escape"],
@@ -1047,8 +1032,6 @@ function MotionReview({
 
   const videoPlayersRef = useRef<{ [camera: string]: PreviewController }>({});
 
-  // motion data
-
   const { alignStartDateToTimeline, alignEndDateToTimeline } = useTimelineUtils(
     {
       segmentDuration,
@@ -1076,8 +1059,6 @@ function MotionReview({
       cameras: reviewCamerasParam,
     },
   ]);
-
-  // timeline time
 
   const timeRangeSegments = useMemo(
     () => getChunkedTimeRange(timeRange.after, timeRange.before),
@@ -1120,8 +1101,6 @@ function MotionReview({
   const [scrubbing, setScrubbing] = useState(false);
   const [playing, setPlaying] = useState(false);
 
-  // move to next clip
-
   useEffect(() => {
     if (
       currentTime > currentTimeRange.before + 60 ||
@@ -1145,8 +1124,6 @@ function MotionReview({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentTime, timeRangeSegments]);
 
-  // playback
-
   const [playbackRate, setPlaybackRate] = useState(8);
   const [controlsOpen, setControlsOpen] = useState(false);
   const [dimStrength, setDimStrength] = useState(82);
@@ -1160,7 +1137,6 @@ function MotionReview({
   const [isRegionFilterOpen, setIsRegionFilterOpen] = useState(false);
   const [cropToFilter, setCropToFilter] = useState(true);
 
-  // reset filter when camera changes
   useEffect(() => {
     setMotionFilterCells(new Set());
     setPendingFilterCells(new Set());

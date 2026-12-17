@@ -199,11 +199,7 @@
       "gpuDecoder": "GPU dekooder",
       "gpuTemperature": "GPU temperatuur",
       "gpuEncoder": "GPU kodeerija",
-      "gpuCompute": "GPU arvutus / kodeerimine",
-      "title": "Riistvara info",
-      "npuUsage": "NPU kasutus",
-      "npuMemory": "NPU mälu",
-      "npuTemperature": "NPU temperatuur"
+      "title": "Riistvara info"
     },
     "otherProcesses": {
       "series": {
@@ -219,7 +215,6 @@
       "title": "Detektorid",
       "memoryUsage": "Detektori mälukasutus",
       "cpuUsage": "Detektori CPU kasutus",
-      "temperature": "Detektori temperatuur",
       "inferenceSpeed": "Detektori järelduskiirus",
       "cpuUsageInformation": "Protsessori võimsus, mida kasutatakse tuvastusmudelite sisend- ja väljundandmete ettevalmistamisel. See väärtus ei mõõda järelduste kasutamist isegi siis, kui kasutatakse graafikaprotsessorit või kiirendit."
     }

@@ -14,9 +14,9 @@ const NOW = Math.floor(Date.now() / 1000);
 // the fixture detector runs at 75.5 ms, above the live warning threshold
 const QUIET_STATS = { detectors: { cpu: { inference_speed: 10 } } };
 
-// the fixture has no go2rtc streams, which gives every camera a live view hint
+// the fixture has no restreams, which gives every camera a live view hint
 const RESTREAMED = {
-  go2rtc: {
+  restream: {
     streams: {
       front_door: ["rtsp://x"],
       backyard: ["rtsp://x"],
@@ -207,8 +207,8 @@ test.describe("System — Health tab @medium", () => {
 
   const ACKNOWLEDGED_NOTICE = {
     ...EVENT_NOTICE,
-    id: "detector_stuck:coral",
-    params: { detector: "coral" },
+    id: "detector_stuck:onnx:0",
+    params: { detector: "onnx:0" },
     acknowledged_at: NOW - 60,
   };
   const MUTED_NOTICE = { ...ERROR_NOTICE, muted_at: NOW - 120 };
@@ -241,7 +241,7 @@ test.describe("System — Health tab @medium", () => {
     await frigateApp.page.keyboard.press("Escape");
 
     const acknowledged = frigateApp.page.getByTestId(
-      "health-problem-notice:detector_stuck:coral",
+      "health-problem-notice:detector_stuck:onnx:0",
     );
     await expect(acknowledged).toBeVisible({ timeout: 15_000 });
     await expect(acknowledged).toContainText("Acknowledged");
@@ -510,10 +510,10 @@ test.describe("System — Health hardware pane @medium", () => {
     frigateApp,
   }) => {
     await frigateApp.installDefaults({
-      config: { models: [{ scene: "default", devices: ["openvino:GPU"] }] },
+      config: { models: [{ scene: "default", devices: ["onnx:0"] }] },
       stats: {
         ...QUIET_STATS,
-        detectors: { "openvino:GPU": { inference_speed: 12.3 } },
+        detectors: { "onnx:0": { inference_speed: 12.3 } },
       },
     });
     await frigateApp.goto("/system#health");
@@ -527,7 +527,17 @@ test.describe("System — Health hardware pane @medium", () => {
     frigateApp,
   }) => {
     await frigateApp.installDefaults({
-      config: { models: [{ scene: "default", devices: ["hailo"] }] },
+      config: { models: [{ scene: "default", devices: ["onnx:0"] }] },
+      hardware: [
+        {
+          key: "cpu",
+          detector: "onnx",
+          name: "CPU",
+          units: [{ device: "onnx:CPU", label: "CPU" }],
+          count: 1,
+          unlimited: true,
+        },
+      ],
       stats: QUIET_STATS,
     });
     await frigateApp.goto("/system#health");
@@ -536,17 +546,17 @@ test.describe("System — Health hardware pane @medium", () => {
     await expect(row).toHaveAttribute("data-state", "error", {
       timeout: 15_000,
     });
-    await expect(row).toContainText("hailo was not found on this system");
+    await expect(row).toContainText("onnx:0 was not found on this system");
   });
 
   test("a generic device the probe cannot enumerate is judged by its runtime", async ({
     frigateApp,
   }) => {
     await frigateApp.installDefaults({
-      config: { models: [{ scene: "default", devices: ["openvino:AUTO"] }] },
+      config: { models: [{ scene: "default", devices: ["onnx:AUTO"] }] },
       stats: {
         ...QUIET_STATS,
-        detectors: { "openvino:AUTO": { inference_speed: 12 } },
+        detectors: { "onnx:AUTO": { inference_speed: 12 } },
       },
     });
     await frigateApp.goto("/system#health");
@@ -576,10 +586,10 @@ test.describe("System — Health hardware pane @medium", () => {
 
   test("detection row warns on slow inference", async ({ frigateApp }) => {
     await frigateApp.installDefaults({
-      config: { models: [{ scene: "default", devices: ["openvino:GPU"] }] },
+      config: { models: [{ scene: "default", devices: ["onnx:0"] }] },
       stats: {
         ...QUIET_STATS,
-        detectors: { "openvino:GPU": { inference_speed: 60 } },
+        detectors: { "onnx:0": { inference_speed: 60 } },
       },
     });
     await frigateApp.goto("/system#health");
@@ -672,8 +682,8 @@ test.describe("System — Health hardware pane @medium", () => {
   test("explicit GPU that loaded on CUDA is ok despite the probe", async ({
     frigateApp,
   }) => {
-    // the fixture probes an Intel GPU only; ONNX Runtime still puts a GPU
-    // request on CUDA when that image has it
+    // ONNX Runtime puts a GPU request on CUDA when that image has it, which
+    // the probed NVIDIA GPU confirms
     await frigateApp.installDefaults({
       config: { face_recognition: { enabled: true, device: "GPU" } },
       stats: {
@@ -856,24 +866,24 @@ test.describe("System — Health notices sources @medium", () => {
     ).toBeVisible({ timeout: 15_000 });
   });
 
-  test("a camera without a go2rtc stream gets a live view hint", async ({
+  test("a camera without a restream gets a live view hint", async ({
     frigateApp,
   }) => {
     await frigateApp.installDefaults({
-      config: { go2rtc: { streams: { front_door: ["rtsp://x"] } } },
+      config: { restream: { streams: { front_door: ["rtsp://x"] } } },
       stats: QUIET_STATS,
     });
     await frigateApp.goto("/system#health");
 
     const row = frigateApp.page.getByTestId(
-      "health-problem-config:live:no-go2rtc-stream:camera.backyard",
+      "health-problem-config:live:no-restream:camera.backyard",
     );
     await expect(row).toBeVisible({ timeout: 15_000 });
     await expect(row).toHaveAttribute("data-severity", "info");
     await expect(row).toContainText("lower frame rate and no audio");
     await expect(
       frigateApp.page.getByTestId(
-        "health-problem-config:live:no-go2rtc-stream:camera.front_door",
+        "health-problem-config:live:no-restream:camera.front_door",
       ),
     ).toHaveCount(0);
   });
@@ -1073,6 +1083,45 @@ test.describe("System — Health notices sources @medium", () => {
     });
     await expect(
       frigateApp.page.getByText("The AAC audio codec is required"),
+    ).toHaveCount(0);
+  });
+
+  test("a high resolution stream is left to the detect resolution notice", async ({
+    frigateApp,
+  }) => {
+    await frigateApp.installDefaults({
+      ffprobe: {
+        backyard: [
+          {
+            return_code: 0,
+            stderr: "",
+            stdout: {
+              streams: [
+                {
+                  codec_type: "video",
+                  codec_name: "h264",
+                  width: 2560,
+                  height: 1920,
+                },
+                { codec_type: "audio", codec_name: "aac" },
+              ],
+            },
+          },
+        ],
+      },
+      stats: QUIET_STATS,
+    });
+    await frigateApp.goto("/system#health");
+
+    await frigateApp.page
+      .getByRole("button", { name: "Run stream checks" })
+      .click();
+
+    await expect(frigateApp.page.getByText(/^Checked/)).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(
+      frigateApp.page.getByText("may cause increased resource usage."),
     ).toHaveCount(0);
   });
 

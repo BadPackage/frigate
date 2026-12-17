@@ -78,13 +78,10 @@ export default function NotificationsSettingsExtras({
   ]);
   const { getLocaleDocUrl } = useDocDomain();
 
-  // roles
   const isAdmin = useIsAdmin();
 
-  // status bar
   const { addMessage, removeMessage } = useContext(StatusBarMessagesContext)!;
 
-  // config
   const { data: config } = useSWR<FrigateConfig>("config", {
     revalidateOnFocus: false,
   });
@@ -117,7 +114,6 @@ export default function NotificationsSettingsExtras({
 
   const { send: sendTestNotification } = useNotificationTest();
 
-  // notification state
   const [registration, setRegistration] =
     useState<ServiceWorkerRegistration | null>();
   const [cameraSelectionTouched, setCameraSelectionTouched] = useState(false);
@@ -142,7 +138,6 @@ export default function NotificationsSettingsExtras({
       });
   }, []);
 
-  // form
   const formSchema = z.object({
     allEnabled: z.boolean(),
     email: z.string(),
@@ -276,7 +271,6 @@ export default function NotificationsSettingsExtras({
     formContext.onFormDataChange(nextData as ConfigSectionData);
   }, [config, formContext, watchAllEnabled, watchEmail]);
 
-  // camera selection overrides
   const baselineCameraSelection = useMemo(() => {
     if (!config) {
       return [] as string[];

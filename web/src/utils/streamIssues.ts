@@ -251,9 +251,9 @@ export function getStreamIssues(
 }
 
 /**
- * For an input that points at a go2rtc restream, find the camera URL behind
+ * For an input that points at a restream, find the camera URL behind
  * it. Returns undefined when the path is not a restream or the stream is not
- * in the go2rtc config. The /config response redacts credentials in these
+ * in the restream config. The /config response redacts credentials in these
  * sources, so the URL is only good for pattern matching.
  */
 export function resolveRestreamSource(

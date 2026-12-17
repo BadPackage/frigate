@@ -28,8 +28,6 @@ export default function SearchThumbnail({
   const { data: config } = useSWR<FrigateConfig>("config");
   const [imgRef, imgLoaded, onImgLoad] = useImageLoaded();
 
-  // interactions
-
   useContextMenu(imgRef, () => {
     onClick(searchResult, true, false);
   });

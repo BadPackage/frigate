@@ -58,7 +58,6 @@ export default function useStats(stats: FrigateStats | undefined) {
       );
     }
 
-    // check detectors for high inference speeds
     Object.entries(memoizedStats["detectors"]).forEach(([key, det]) => {
       if (det["inference_speed"] > InferenceThreshold.error) {
         problems.push(
@@ -85,13 +84,11 @@ export default function useStats(stats: FrigateStats | undefined) {
       }
     });
 
-    // check for offline cameras
     Object.entries(memoizedStats["cameras"]).forEach(([name, cam]) => {
       if (!config) {
         return;
       }
 
-      // Skip replay cameras
       if (isReplayCamera(name)) {
         return;
       }
@@ -110,9 +107,7 @@ export default function useStats(stats: FrigateStats | undefined) {
       }
     });
 
-    // check for skipped detections
     Object.entries(memoizedStats["cameras"]).forEach(([name, cam]) => {
-      // Skip replay cameras
       if (isReplayCamera(name)) {
         return;
       }
@@ -136,7 +131,6 @@ export default function useStats(stats: FrigateStats | undefined) {
       }
     });
 
-    // Add message if debug replay is active
     if (replayActive) {
       problems.push(
         problem(

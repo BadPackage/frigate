@@ -49,8 +49,6 @@ export function GenAISummaryDialog({
 }: GenAISummaryDialogProps) {
   const { t } = useTranslation(["views/explore"]);
 
-  // data
-
   const aiAnalysis = useMemo(() => review?.data?.metadata, [review]);
   const aiThreatLevel = useMemo(() => {
     if (
@@ -87,8 +85,6 @@ export function GenAISummaryDialog({
 
     return concerns || t("label.none", { ns: "common" });
   }, [aiAnalysis, t]);
-
-  // layout
 
   const [open, setOpen] = useState(false);
   const Overlay = isDesktop ? Dialog : Drawer;

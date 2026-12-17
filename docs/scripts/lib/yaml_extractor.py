@@ -48,7 +48,6 @@ def extract_yaml_blocks(content: str) -> list[YamlBlock]:
         elif "</ConfigTabs>" in line:
             in_config_tabs = False
 
-        # Look for YAML fence opening
         fence_match = re.match(r"^```yaml\s*(\{[^}]*\})?\s*$", line)
         if fence_match:
             highlight = fence_match.group(1)
@@ -56,7 +55,6 @@ def extract_yaml_blocks(content: str) -> list[YamlBlock]:
             yaml_lines: list[str] = []
             i += 1
 
-            # Collect until closing fence
             while i < len(lines) and not lines[i].startswith("```"):
                 yaml_lines.append(lines[i])
                 i += 1
@@ -64,12 +62,10 @@ def extract_yaml_blocks(content: str) -> list[YamlBlock]:
             end_line = i + 1  # 1-based, inclusive of closing fence
             raw = "\n".join(yaml_lines)
 
-            # Check for inline comments
             has_comments = any(
                 re.search(r"#\s*(<-|[A-Za-z])", yl) for yl in yaml_lines
             )
 
-            # Parse YAML
             try:
                 parsed = yaml.safe_load(raw)
             except yaml.YAMLError:
@@ -80,7 +76,6 @@ def extract_yaml_blocks(content: str) -> list[YamlBlock]:
                 i += 1
                 continue
 
-            # Detect config section and level
             config_keys = list(parsed.keys())
             section_key = None
             is_camera = False
@@ -160,7 +155,6 @@ def extract_config_tabs_blocks(content: str) -> list[ConfigTabsBlock]:
 
         block_start = i  # 0-based
 
-        # Find </ConfigTabs>
         j = i + 1
         while j < len(lines) and "</ConfigTabs>" not in lines[j]:
             j += 1
@@ -180,7 +174,6 @@ def extract_config_tabs_blocks(content: str) -> list[ConfigTabsBlock]:
         )
         ui_content = ui_match.group(1).strip() if ui_match else ""
 
-        # Extract YAML block from inside the yaml TabItem
         yaml_tab_match = re.search(
             r'<TabItem\s+value="yaml">\s*\n(.*?)\n\s*</TabItem>',
             block_text,
