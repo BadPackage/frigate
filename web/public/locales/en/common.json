@@ -171,7 +171,7 @@
   },
   "menu": {
     "system": "System",
-    "systemOverview": "Health, Metrics, and Logs",
+    "systemOverview": "System Status",
     "configuration": "Configuration",
     "systemLogs": "Logs",
     "profiles": "Profiles",

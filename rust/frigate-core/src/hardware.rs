@@ -2,7 +2,7 @@
 //! Driver libraries load only in a short-lived `frigate-core gpu-probe` child.
 use libloading::Library;
 use serde_json::{Value, json};
-use std::ffi::{CStr, c_char, c_void};
+use std::ffi::{CStr, c_char, c_int, c_void};
 use std::io::Read;
 use std::os::fd::AsRawFd;
 use std::process::{Command, ExitCode, Stdio};
@@ -38,11 +38,30 @@ struct Utilization {
 pub struct Nvidia {
     pub name: String,
     pub driver: String,
+    pub cuda_compute: String,
+    pub vbios: String,
     pub stats: Value,
 }
 
-pub fn nvidia() -> Result<Vec<Nvidia>> {
-    let Value::Array(devices) = probe("nvidia")? else {
+fn serialize_nvidia_devices(devices: Vec<Nvidia>) -> Value {
+    Value::Array(
+        devices
+            .into_iter()
+            .map(|d| {
+                json!({
+                    "name": d.name,
+                    "driver": d.driver,
+                    "cuda_compute": d.cuda_compute,
+                    "vbios": d.vbios,
+                    "stats": d.stats,
+                })
+            })
+            .collect(),
+    )
+}
+
+fn parse_nvidia_devices(value: Value) -> Result<Vec<Nvidia>> {
+    let Value::Array(devices) = value else {
         return Err("invalid probe output".into());
     };
     Ok(devices
@@ -50,9 +69,15 @@ pub fn nvidia() -> Result<Vec<Nvidia>> {
         .map(|d| Nvidia {
             name: d["name"].as_str().unwrap_or_default().to_string(),
             driver: d["driver"].as_str().unwrap_or_default().to_string(),
+            cuda_compute: d["cuda_compute"].as_str().unwrap_or("N/A").to_string(),
+            vbios: d["vbios"].as_str().unwrap_or("N/A").to_string(),
             stats: d["stats"].clone(),
         })
         .collect())
+}
+
+pub fn nvidia() -> Result<Vec<Nvidia>> {
+    parse_nvidia_devices(probe("nvidia")?)
 }
 
 pub fn va_info() -> Result<String> {
@@ -105,12 +130,7 @@ fn probe(kind: &str) -> Result<Value> {
 
 pub fn run_probe(kind: Option<&str>) -> ExitCode {
     let result = match kind {
-        Some("nvidia") => nvidia_local().map(|devices| {
-            devices
-                .into_iter()
-                .map(|d| json!({"name": d.name, "driver": d.driver, "stats": d.stats}))
-                .collect()
-        }),
+        Some("nvidia") => nvidia_local().map(serialize_nvidia_devices),
         Some("vainfo") => va_info_local().map(Value::String),
         _ => return ExitCode::FAILURE,
     };
@@ -182,9 +202,37 @@ fn nvidia_local() -> Result<Vec<Nvidia>> {
             } else {
                 "N/A".into()
             };
+            let mut major: c_int = 0;
+            let mut minor: c_int = 0;
+            let cuda_compute = if let Ok(query) =
+                lib.get::<unsafe extern "C" fn(Handle, *mut c_int, *mut c_int) -> i32>(
+                    b"nvmlDeviceGetCudaComputeCapability",
+                )
+                && query(dev, &mut major, &mut minor) == 0
+            {
+                format!("{major}.{minor}")
+            } else {
+                "N/A".into()
+            };
+            let mut vbios_buf = [0 as c_char; 128];
+            let vbios = if let Ok(query) = lib
+                .get::<unsafe extern "C" fn(Handle, *mut c_char, u32) -> i32>(
+                    b"nvmlDeviceGetVbiosVersion",
+                )
+                && query(dev, vbios_buf.as_mut_ptr(), vbios_buf.len() as u32) == 0
+            {
+                *vbios_buf.last_mut().unwrap() = 0;
+                CStr::from_ptr(vbios_buf.as_ptr())
+                    .to_string_lossy()
+                    .into_owned()
+            } else {
+                "N/A".into()
+            };
             devices.push(Nvidia {
                 name: CStr::from_ptr(buf.as_ptr()).to_string_lossy().into_owned(),
                 driver: driver.clone(),
+                cuda_compute,
+                vbios,
                 stats: json!({
                     "vendor": "nvidia",
                     "gpu": pct(rates.gpu),
@@ -313,5 +361,30 @@ fn probe_va(path: &std::path::Path) -> Result<String> {
             }
         }
         Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nvidia_probe_roundtrip_preserves_compute_and_vbios() {
+        let input = vec![Nvidia {
+            name: "NVIDIA GeForce RTX 4090".into(),
+            driver: "550.54.14".into(),
+            cuda_compute: "8.9".into(),
+            vbios: "95.02.3C.00.01".into(),
+            stats: json!({ "vendor": "nvidia", "gpu": "12%" }),
+        }];
+
+        let wire = serialize_nvidia_devices(input);
+        let parsed = parse_nvidia_devices(wire).expect("valid probe array");
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].name, "NVIDIA GeForce RTX 4090");
+        assert_eq!(parsed[0].driver, "550.54.14");
+        assert_eq!(parsed[0].cuda_compute, "8.9");
+        assert_eq!(parsed[0].vbios, "95.02.3C.00.01");
+        assert_eq!(parsed[0].stats["gpu"], json!("12%"));
     }
 }

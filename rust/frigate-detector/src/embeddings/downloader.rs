@@ -252,7 +252,7 @@ pub fn face_embedding_urls(model_size: &str) -> (String, String, String, HashMap
                 "{hf}/immich-app/buffalo_s/resolve/0ff1751885575e62e084dff70549ce24a11fa5dc/recognition/model.onnx"
             ),
         )]);
-        (file, "mobilefacenet".to_string(), "CPU".to_string(), urls)
+        (file, "mobilefacenet".to_string(), "AUTO".to_string(), urls)
     }
 }
 

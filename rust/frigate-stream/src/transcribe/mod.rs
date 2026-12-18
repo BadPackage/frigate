@@ -30,7 +30,7 @@ pub struct TranscriptionConfig {
     pub backend: BackendKind,
     #[serde(default = "auto")]
     pub language: String,
-    #[serde(default = "cpu")]
+    #[serde(default = "default_device")]
     pub device: String,
     pub model_dir: PathBuf,
     #[serde(default)]
@@ -66,8 +66,8 @@ fn auto() -> String {
     "auto".into()
 }
 
-fn cpu() -> String {
-    "CPU".into()
+fn default_device() -> String {
+    "AUTO".into()
 }
 
 fn default_timeout() -> f64 {
@@ -729,7 +729,7 @@ mod tests {
         let config = TranscriptionConfig {
             backend: BackendKind::Zipformer,
             language: auto(),
-            device: cpu(),
+            device: default_device(),
             model_dir: PathBuf::from("/nowhere"),
             enrichment_socket: None,
             genai: None,
@@ -875,7 +875,7 @@ mod tests {
 
         assert_eq!(config.backend, BackendKind::Genai);
         assert_eq!(config.language, "auto");
-        assert_eq!(config.device, "CPU");
+        assert_eq!(config.device, "AUTO");
         assert_eq!(config.enrichment_socket, None);
         let genai = config.genai.unwrap();
         assert_eq!(genai.timeout, 120.0);

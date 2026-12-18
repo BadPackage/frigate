@@ -7,11 +7,15 @@ use crate::stats::IngestSnapshot;
 
 /// How much later than at the start of the session the camera may send its
 /// pictures, by its own sender reports, before the session is replaced. The
-/// start is the median of the first reports, so one odd report can't set it.
-const MAX_LEAD_GROWTH: f64 = 1.5;
-const BASELINE_REPORTS: usize = 5;
-const LAGGING_REPORTS: u32 = 3;
-const MIN_SESSION_MS: u64 = 60_000;
+/// start is the median of the first steady reports, and ratchets down if a
+/// cached startup GOP drains after the baseline was set.
+const MAX_LEAD_GROWTH: f64 = 0.8;
+const BASELINE_SETTLE_MS: u64 = 2_000;
+const BASELINE_REPORTS: usize = 3;
+const LAGGING_REPORTS: u32 = 2;
+const IMPROVING_REPORTS: usize = 3;
+const BASELINE_IMPROVE_MARGIN: f64 = 0.1;
+const MIN_SESSION_MS: u64 = 20_000;
 
 #[derive(Default)]
 pub(super) struct Timing {
@@ -19,6 +23,7 @@ pub(super) struct Timing {
     last: Option<(Instant, f64)>,
     first_report: Option<(Instant, u64)>,
     leads: Vec<f64>,
+    lower_leads: Vec<f64>,
     baseline: Option<f64>,
     growth: f64,
     lagging_reports: u32,
@@ -68,20 +73,33 @@ impl Timing {
             s.report_lead_ms = Some(millis(lead));
             match self.baseline {
                 Some(baseline) => {
-                    self.growth = lead - baseline;
+                    if lead < baseline - BASELINE_IMPROVE_MARGIN {
+                        self.lower_leads.push(lead);
+                        if self.lower_leads.len() >= IMPROVING_REPORTS {
+                            self.lower_leads.sort_by(f64::total_cmp);
+                            self.baseline = Some(self.lower_leads[self.lower_leads.len() / 2]);
+                            self.lower_leads.clear();
+                        }
+                    } else {
+                        self.lower_leads.clear();
+                    }
+
+                    let active_baseline = self.baseline.unwrap_or(baseline);
+                    self.growth = lead - active_baseline;
                     if self.growth > MAX_LEAD_GROWTH {
                         self.lagging_reports += 1;
                     } else {
                         self.lagging_reports = 0;
                     }
                 }
-                None => {
+                None if s.elapsed_ms >= BASELINE_SETTLE_MS => {
                     self.leads.push(lead);
                     if self.leads.len() == BASELINE_REPORTS {
                         self.leads.sort_by(f64::total_cmp);
                         self.baseline = Some(self.leads[BASELINE_REPORTS / 2]);
                     }
                 }
+                None => {}
             }
         }
         if ntp != 0 {
@@ -163,11 +181,29 @@ mod tests {
 
     #[test]
     fn a_camera_queueing_pictures_is_behind() {
-        let late = |i: u32| if i < 5 { 0.2 } else { 0.2 + f64::from(i - 4) };
-        assert_eq!(session(late, 6).behind(), None);
-        assert_eq!(session(late, 8).behind(), None);
-        let behind = session(late, 9).behind().unwrap();
-        assert!((behind - 4.0).abs() < 1e-9, "{behind}");
+        // Report 0 is at t=0s (skipped by settle window). Reports 1..=3 establish
+        // baseline 0.2s. Report 4 has growth 1.0s (1st lagging), report 5 has
+        // growth 2.0s (2nd lagging) at t=50s >= MIN_SESSION_MS.
+        let late = |i: u32| if i < 4 { 0.2 } else { 0.2 + f64::from(i - 3) };
+        assert_eq!(session(late, 5).behind(), None);
+        let behind = session(late, 6).behind().unwrap();
+        assert!((behind - 2.0).abs() < 1e-9, "{behind}");
+    }
+
+    #[test]
+    fn startup_gop_burst_does_not_mask_later_delay() {
+        // Reports 1..=3 see a 2.0 s startup burst, then reports 4..=6 settle to
+        // 0.1 s (ratcheting baseline down to 0.1 s). Reports 7..=8 lag at 1.2 s
+        // (+1.1 s over settled baseline), which must trigger even though 1.2 s
+        // is below the initial 2.0 s burst.
+        let burst_then_lag = |i: u32| match i {
+            0..=3 => 2.0,
+            4..=6 => 0.1,
+            _ => 1.2,
+        };
+        assert_eq!(session(burst_then_lag, 8).behind(), None);
+        let behind = session(burst_then_lag, 9).behind().unwrap();
+        assert!((behind - 1.1).abs() < 1e-9, "{behind}");
     }
 
     #[test]
@@ -175,9 +211,12 @@ mod tests {
         // An odd first report, then steady video 3 s behind the reports.
         let odd_first = |i: u32| if i == 0 { -5.0 } else { 3.0 };
         assert_eq!(session(odd_first, 100).behind(), None);
-        // Two odd reports in a row later on.
-        let odd_later = |i: u32| if (20..22).contains(&i) { 9.0 } else { 0.1 };
+        // One odd report later on.
+        let odd_later = |i: u32| if i == 20 { 9.0 } else { 0.1 };
         assert_eq!(session(odd_later, 100).behind(), None);
+        // One odd low report does not pull the baseline down.
+        let odd_low = |i: u32| if i == 20 { -5.0 } else { 0.1 };
+        assert_eq!(session(odd_low, 100).behind(), None);
     }
 
     #[test]

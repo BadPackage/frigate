@@ -178,7 +178,7 @@ fn trains_and_predicts_through_the_engine() {
         loaded,
         ClassifyLoadResult {
             classes: 3,
-            device: "CPU".to_string()
+            device: "AUTO".to_string()
         }
     );
 

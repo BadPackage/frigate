@@ -510,6 +510,8 @@ fn migrate_019_0(root: &mut Map<String, Value>) {
     root.insert("version".to_string(), json!(CURRENT_CONFIG_VERSION));
 }
 
+const IMPLICIT_LEGACY_CPU: &str = "__implicit_cpu__";
+
 fn migrate_models(root: &mut Map<String, Value>) -> bool {
     if !root.contains_key("detectors") && !root.contains_key("model") {
         return false;
@@ -546,7 +548,11 @@ fn migrate_models(root: &mut Map<String, Value>) -> bool {
         }
     }
     if devices.is_empty() {
-        devices.push("cpu".to_string());
+        // Distinguish an implicit legacy CPU default from an explicit
+        // `type: cpu` detector so `migrate_onnx_detectors` still strips
+        // incompatible legacy default model fields while rewriting implicit
+        // defaults to `onnx` (AUTO) and explicit CPU selections to `onnx:CPU`.
+        devices.push(IMPLICIT_LEGACY_CPU.to_string());
     }
 
     let mut entry = match model {
@@ -578,15 +584,28 @@ fn migrate_onnx_detectors(root: &mut Map<String, Value>) -> bool {
         let mut had_legacy_dev = false;
         if let Some(Value::Array(devs)) = mobj.get_mut("devices") {
             for d in devs.iter_mut() {
-                if let Some(s) = d.as_str()
-                    && (s == "cpu"
-                        || s.starts_with("cpu:")
-                        || s == "openvino"
-                        || s.starts_with("openvino:"))
-                {
-                    *d = json!("onnx:CPU");
-                    had_legacy_dev = true;
-                    changed = true;
+                if let Some(s) = d.as_str() {
+                    if s == IMPLICIT_LEGACY_CPU {
+                        *d = json!("onnx");
+                        had_legacy_dev = true;
+                        changed = true;
+                    } else if s == "cpu" || s.starts_with("cpu:") {
+                        *d = json!("onnx:CPU");
+                        had_legacy_dev = true;
+                        changed = true;
+                    } else if let Some(dev) = s.strip_prefix("openvino:") {
+                        *d = if dev.eq_ignore_ascii_case("CPU") {
+                            json!("onnx:CPU")
+                        } else {
+                            json!("onnx")
+                        };
+                        had_legacy_dev = true;
+                        changed = true;
+                    } else if s == "openvino" {
+                        *d = json!("onnx");
+                        had_legacy_dev = true;
+                        changed = true;
+                    }
                 }
             }
         }
@@ -687,5 +706,74 @@ cameras:
             json!("front")
         );
         assert!(val["cameras"]["front"]["motion"]["mask"]["motion_mask_0"].is_object());
+    }
+
+    #[test]
+    fn legacy_model_without_detectors_drops_tflite_path_and_sets_onnx() {
+        let legacy = r#"
+version: "0.14"
+model:
+  path: /cpu_model.tflite
+  width: 320
+  height: 320
+  input_tensor: nhwc
+  input_pixel_format: rgb
+  model_type: ssd
+"#;
+        let mut val: Value = serde_saphyr::from_str(legacy).unwrap();
+        assert!(migrate_yaml_value(&mut val));
+        assert_eq!(val["models"][0]["devices"], json!(["onnx"]));
+        assert!(val["models"][0].get("path").is_none());
+        assert!(val["models"][0].get("width").is_none());
+        assert!(val["models"][0].get("height").is_none());
+        assert!(val["models"][0].get("input_tensor").is_none());
+        assert!(val["models"][0].get("input_pixel_format").is_none());
+        assert!(val["models"][0].get("model_type").is_none());
+    }
+
+    #[test]
+    fn legacy_custom_onnx_model_without_detectors_retains_path() {
+        let legacy = r#"
+version: "0.14"
+model:
+  path: /config/models/custom.onnx
+  width: 640
+  height: 640
+"#;
+        let mut val: Value = serde_saphyr::from_str(legacy).unwrap();
+        assert!(migrate_yaml_value(&mut val));
+        assert_eq!(val["models"][0]["devices"], json!(["onnx"]));
+        assert_eq!(
+            val["models"][0]["path"],
+            json!("/config/models/custom.onnx")
+        );
+        assert_eq!(val["models"][0]["width"], json!(640));
+        assert_eq!(val["models"][0]["height"], json!(640));
+    }
+
+    #[test]
+    fn explicit_cpu_and_openvino_detectors_preserve_cpu_preference() {
+        let legacy = r#"
+version: "0.14"
+detectors:
+  cpu1:
+    type: cpu
+    num_threads: 4
+  ov_cpu:
+    type: openvino
+    device: CPU
+  ov_gpu:
+    type: openvino
+    device: GPU
+model:
+  path: /cpu_model.tflite
+"#;
+        let mut val: Value = serde_saphyr::from_str(legacy).unwrap();
+        assert!(migrate_yaml_value(&mut val));
+        assert_eq!(
+            val["models"][0]["devices"],
+            json!(["onnx:CPU", "onnx:CPU", "onnx"])
+        );
+        assert!(val["models"][0].get("path").is_none());
     }
 }

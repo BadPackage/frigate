@@ -528,9 +528,17 @@ impl WebUi {
         }
     }
 
-    async fn find(&self, url_path: &str) -> Option<PathBuf> {
+    async fn find(&self, url_path: &str, hashed: bool) -> Option<PathBuf> {
         let relative = url_path.trim_start_matches('/');
         let base = self.root.join(relative);
+        // Never cache the SPA shell under a missing build asset's URL.
+        if hashed {
+            return tokio::fs::metadata(&base)
+                .await
+                .ok()?
+                .is_file()
+                .then_some(base);
+        }
         let mut candidates = Vec::new();
 
         if !url_path.ends_with('/') {
@@ -587,8 +595,13 @@ impl WebUi {
         url_path: &str,
         ingress: &str,
     ) -> Response<Body> {
-        let Some(path) = self.find(url_path).await else {
-            return body::status(StatusCode::NOT_FOUND);
+        let hashed = url_path.starts_with("/assets/") || is_hashed_manifest(url_path);
+        let Some(path) = self.find(url_path, hashed).await else {
+            let mut response = body::status(StatusCode::NOT_FOUND);
+            response
+                .headers_mut()
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            return response;
         };
 
         let name = path
@@ -596,7 +609,6 @@ impl WebUi {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         let content_type = content_type(&name);
-        let hashed = url_path.starts_with("/assets/") || is_hashed_manifest(url_path);
         let (cache_control, expires) = if hashed {
             ("public", Some(365 * 24 * 3600))
         } else if url_path.starts_with("/locales/") {

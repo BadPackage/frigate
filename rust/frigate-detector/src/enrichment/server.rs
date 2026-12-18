@@ -185,7 +185,7 @@ fn dispatch(
             wav_bytes,
         } => {
             let wav = read_payload(stream, wav_bytes, "WAV")?;
-            let device = non_empty_or(device, "CPU");
+            let device = non_empty_or(device, "AUTO");
             let model_size = non_empty_or(model_size, "small");
             respond(
                 registry.whisper.transcribe_wav(WhisperWavRequest {
@@ -220,7 +220,7 @@ fn dispatch(
                 .map(|b| f32::from_le_bytes(*b))
                 .collect();
             let prompt = prompt.unwrap_or_default();
-            let device = non_empty_or(device, "CPU");
+            let device = non_empty_or(device, "AUTO");
             let model_size = non_empty_or(model_size, "auto");
             respond(
                 registry

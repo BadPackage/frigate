@@ -798,21 +798,30 @@ async fn vainfo(headers: HeaderMap) -> Response {
     Json(res).into_response()
 }
 
+fn format_nvinfo(devices: Vec<crate::hardware::Nvidia>) -> Value {
+    let mut out = Map::new();
+    for (index, device) in devices.into_iter().enumerate() {
+        out.insert(
+            index.to_string(),
+            json!({
+                "name": device.name,
+                "driver": device.driver,
+                "cuda_compute": device.cuda_compute,
+                "vbios": device.vbios,
+            }),
+        );
+    }
+    Value::Object(out)
+}
+
 async fn nvinfo(headers: HeaderMap) -> Response {
     if let Err(resp) = require_authenticated(&headers) {
         return resp;
     }
     let res = tokio::task::spawn_blocking(|| {
-        let mut out = Map::new();
-        if let Ok(devices) = crate::hardware::nvidia() {
-            for (index, device) in devices.into_iter().enumerate() {
-                out.insert(
-                    index.to_string(),
-                    json!({"name":device.name,"driver":device.driver}),
-                );
-            }
-        }
-        Value::Object(out)
+        crate::hardware::nvidia()
+            .map(format_nvinfo)
+            .unwrap_or_else(|_| json!({}))
     })
     .await
     .unwrap_or_else(|_| json!({}));
@@ -1750,4 +1759,31 @@ async fn get_timeline_hourly(
         "hours": Value::Object(hours),
     }))
     .into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn format_nvinfo_includes_all_four_fields() {
+        let body = format_nvinfo(vec![crate::hardware::Nvidia {
+            name: "NVIDIA RTX A2000".into(),
+            driver: "550.90.07".into(),
+            cuda_compute: "8.6".into(),
+            vbios: "94.06.26.00.12".into(),
+            stats: json!({}),
+        }]);
+        assert_eq!(
+            body,
+            json!({
+                "0": {
+                    "name": "NVIDIA RTX A2000",
+                    "driver": "550.90.07",
+                    "cuda_compute": "8.6",
+                    "vbios": "94.06.26.00.12",
+                }
+            })
+        );
+    }
 }

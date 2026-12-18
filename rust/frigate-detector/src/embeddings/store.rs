@@ -186,11 +186,7 @@ impl EmbeddingsService {
         {
             return dev.clone();
         }
-        if self.config.model_size == "large" {
-            "GPU".to_string()
-        } else {
-            "CPU".to_string()
-        }
+        "AUTO".to_string()
     }
 
     fn ensure_loaded(&self) -> Result<LoadedModels, String> {
@@ -247,7 +243,7 @@ impl EmbeddingsService {
                 let text_res = self.semantic.load(
                     SemanticKind::JinaV1Text,
                     text_model_path.clone(),
-                    "CPU".to_string(),
+                    self.vision_device(),
                     Some(tok_path),
                     None,
                 )?;

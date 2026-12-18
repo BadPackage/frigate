@@ -130,7 +130,7 @@ test.describe("Navigation — settings menu (desktop) @critical", () => {
 
   const TARGETS = [
     { label: "Settings", url: /\/settings/ },
-    { label: "Health, Metrics, and Logs", url: /\/system/ },
+    { label: "System Status", url: /\/system/ },
     { label: "Configuration Editor", url: /\/config/ },
   ];
 

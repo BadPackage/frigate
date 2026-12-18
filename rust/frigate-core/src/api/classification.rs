@@ -811,7 +811,7 @@ fn train_classification_model(
             "dataset_dir": dataset_dir,
             "model_dir": model_dir,
             "backbone_path": CLASSIFICATION_BACKBONE_PATH,
-            "device": "CPU",
+            "device": "AUTO",
         }),
         std::time::Duration::from_secs(3600),
     )?;
