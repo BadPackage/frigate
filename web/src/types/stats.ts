@@ -10,6 +10,7 @@ export interface FrigateStats {
   process_fps: number;
   skipped_fps: number;
   detection_fps: number;
+  dropped_fps?: number;
 }
 
 export type CameraStats = {
@@ -43,6 +44,15 @@ export type CpuStats = {
 export type DetectorStats = {
   detection_start: number;
   inference_speed: number;
+  provider?: string | null;
+  rss_mib?: number | null;
+  latency?: {
+    samples: number;
+    p50_ms: number;
+    p95_ms: number;
+    p99_ms: number;
+    queue_p95_ms: number;
+  } | null;
   pid: number;
   cpu?: string;
   mem?: string;
@@ -68,6 +78,9 @@ export type GpuVendor = "amd" | "nvidia";
 
 export type GpuStats = {
   vendor?: GpuVendor;
+  vram_used_mib?: number;
+  vram_total_mib?: number;
+  vram_percent?: number;
   gpu: string;
   mem: string;
   enc?: string;

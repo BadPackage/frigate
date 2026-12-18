@@ -8,7 +8,7 @@ const historyLimit = 80;
 
 const historyKeys: Record<string, string> = {
   general:
-    "detectors.inference_speed,detectors.cpu,detectors.mem,gpu_usages,processes.cpu,processes.mem,service.last_updated",
+    "detectors,skipped_fps,dropped_fps,gpu_usages,processes.cpu,processes.mem,service.last_updated",
   cameras:
     "cameras.camera_fps,cameras.detection_fps,cameras.skipped_fps,cameras.ffmpeg_cpu,cameras.capture_cpu,cameras.detect_cpu,cameras.connection_quality,cameras.expected_fps,cameras.reconnects_last_hour,cameras.stalls_last_hour,camera_fps,detection_fps,skipped_fps,service.last_updated",
   enrichments: "embeddings,service.last_updated",

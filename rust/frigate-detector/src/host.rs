@@ -149,10 +149,69 @@ pub struct CameraStats {
 
 pub type SharedStats = Arc<Mutex<HashMap<String, CameraStats>>>;
 
-/// Write the stats file Frigate reads: this process's pid and the stats of
-/// each camera. Written whole and renamed, so readers never see half.
-pub fn write_stats(path: &Path, stats: &HashMap<String, CameraStats>) -> std::io::Result<()> {
-    let body = serde_json::json!({ "pid": std::process::id(), "cameras": stats });
+/// Keep the stats writer independent of the engine lock, even during a stall.
+#[derive(Default)]
+pub struct RunnerMetrics {
+    samples: Mutex<VecDeque<(Duration, Duration)>>,
+}
+
+impl RunnerMetrics {
+    const WINDOW: usize = 256;
+
+    fn record(&self, inference: Duration, wait: Duration) {
+        let mut samples = self.samples.lock().unwrap_or_else(|p| p.into_inner());
+        if samples.len() == Self::WINDOW {
+            samples.pop_front();
+        }
+        samples.push_back((inference, wait));
+    }
+
+    fn snapshot(&self) -> Option<serde_json::Value> {
+        let (mut inference, mut wait): (Vec<_>, Vec<_>) = self
+            .samples
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .iter()
+            .copied()
+            .unzip();
+        let n = inference.len();
+        if n == 0 {
+            return None;
+        }
+        inference.sort_unstable();
+        wait.sort_unstable();
+        // Nearest rank, in milliseconds with the same precision as inference_speed.
+        let percentile = |values: &[Duration], p: usize| {
+            let value = values[(n * p).div_ceil(100) - 1];
+            (value.as_secs_f64() * 100_000.0).round() / 100.0
+        };
+        Some(serde_json::json!({
+            "samples": n,
+            "p50_ms": percentile(&inference, 50),
+            "p95_ms": percentile(&inference, 95),
+            "p99_ms": percentile(&inference, 99),
+            "queue_p95_ms": percentile(&wait, 95),
+        }))
+    }
+}
+
+/// Write one atomic snapshot with the detector PID, camera and runner stats.
+pub fn write_stats(
+    path: &Path,
+    stats: &HashMap<String, CameraStats>,
+    runners: &HashMap<String, (String, Arc<RunnerMetrics>)>,
+) -> std::io::Result<()> {
+    let detectors: serde_json::Map<_, _> = runners
+        .iter()
+        .map(|(name, (provider, metrics))| {
+            (
+                name.clone(),
+                serde_json::json!({"provider":provider, "latency":metrics.snapshot()}),
+            )
+        })
+        .collect();
+    let body =
+        serde_json::json!({ "pid": std::process::id(), "cameras": stats, "detectors": detectors });
     let tmp = path.with_extension("tmp");
     std::fs::write(&tmp, body.to_string())?;
     std::fs::rename(&tmp, path)
@@ -253,6 +312,7 @@ impl PtzMetrics {
 }
 
 pub struct EngineDetector {
+    metrics: Arc<RunnerMetrics>,
     engine: Arc<Mutex<(Engine, Stats)>>,
     labels: HashMap<i64, String>,
     camera: String,
@@ -265,10 +325,15 @@ pub struct EngineDetector {
 }
 
 impl EngineDetector {
-    pub fn new(engine: Arc<Mutex<(Engine, Stats)>>, setup: &CameraSetup) -> Self {
+    pub fn new(
+        engine: Arc<Mutex<(Engine, Stats)>>,
+        metrics: Arc<RunnerMetrics>,
+        setup: &CameraSetup,
+    ) -> Self {
         let c = &setup.config;
         Self {
             engine,
+            metrics,
             labels: setup
                 .labelmap
                 .iter()
@@ -304,14 +369,18 @@ impl RegionDetector for EngineDetector {
         };
 
         let rows = {
+            let queued = Instant::now();
             let mut guard = self.engine.lock().unwrap_or_else(|p| p.into_inner());
+            let wait = queued.elapsed();
             let (engine, stats) = &mut *guard;
             stats.start(monotonic());
             let started = Instant::now();
 
             match engine.detect(&tensor) {
                 Ok(rows) => {
-                    stats.finish(started.elapsed().as_secs_f64());
+                    let inference = started.elapsed();
+                    stats.finish(inference.as_secs_f64());
+                    self.metrics.record(inference, wait);
                     rows
                 }
                 Err(e) => {
@@ -1134,4 +1203,27 @@ mod tests {
         assert!(empty.resolve_runner("").is_err());
         assert!(empty.resolve_runner("gpu0").is_err());
     }
+}
+
+#[test]
+fn runner_metrics_use_nearest_rank_and_discard_old_samples() {
+    let metrics = RunnerMetrics::default();
+    assert!(metrics.snapshot().is_none());
+    for i in 1..=100 {
+        metrics.record(
+            Duration::from_millis(i),
+            Duration::from_millis(2 * (101 - i)),
+        );
+    }
+    assert_eq!(
+        metrics.snapshot().unwrap(),
+        serde_json::json!({"samples":100,"p50_ms":50.0,"p95_ms":95.0,"p99_ms":99.0,"queue_p95_ms":190.0})
+    );
+    for _ in 0..RunnerMetrics::WINDOW {
+        metrics.record(Duration::from_micros(1230), Duration::ZERO);
+    }
+    let snapshot = metrics.snapshot().unwrap();
+    assert_eq!(snapshot["samples"], RunnerMetrics::WINDOW);
+    assert_eq!(snapshot["p99_ms"], 1.23);
+    assert_eq!(snapshot["queue_p95_ms"], 0.0);
 }

@@ -38,7 +38,13 @@ export const DetectorCpuThreshold = {
   error: 50,
 } as Threshold;
 
+// One resident process hosts all detection runners and enrichments.
 export const DetectorMemThreshold = {
+  warning: 50,
+  error: 80,
+} as Threshold;
+
+export const ProcessMemThreshold = {
   warning: 20,
   error: 50,
 } as Threshold;

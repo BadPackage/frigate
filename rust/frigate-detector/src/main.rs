@@ -17,7 +17,9 @@ use std::time::{Duration, Instant};
 use frigate_detector::config::{Config, ServerConfig};
 use frigate_detector::engine::{Engine, init_runtime};
 use frigate_detector::enrichment::{EnrichmentRegistry, EnrichmentServer};
-use frigate_detector::host::{Command, DetectorFactory, EngineDetector, Host, write_stats};
+use frigate_detector::host::{
+    Command, DetectorFactory, EngineDetector, Host, RunnerMetrics, write_stats,
+};
 use frigate_detector::maintainer::MaintainerHandle;
 use frigate_detector::shm::Stats;
 use frigate_detector::state::coordinator::{StateCoordinatorHandle, StateRegistry};
@@ -134,6 +136,7 @@ fn run() -> Result<(), String> {
     // caches are never built concurrently.
     let mut factories: HashMap<String, DetectorFactory> =
         HashMap::with_capacity(config.runners.len());
+    let mut runners = HashMap::new();
     for runner in &config.runners {
         let runner_config = config.runner_as_config(runner);
         info!(
@@ -151,9 +154,15 @@ fn run() -> Result<(), String> {
         );
 
         let stats = Stats::open(runner_config.stats_path.as_deref())?;
+        let metrics = Arc::new(RunnerMetrics::default());
+        runners.insert(
+            runner.name.clone(),
+            (engine.provider.clone(), metrics.clone()),
+        );
         let shared = Arc::new(Mutex::new((engine, stats)));
-        let factory: DetectorFactory =
-            Arc::new(move |setup| Box::new(EngineDetector::new(shared.clone(), setup)));
+        let factory: DetectorFactory = Arc::new(move |setup| {
+            Box::new(EngineDetector::new(shared.clone(), metrics.clone(), setup))
+        });
         factories.insert(runner.name.clone(), factory);
     }
 
@@ -185,7 +194,7 @@ fn run() -> Result<(), String> {
             loop {
                 let snapshot = stats.lock().unwrap_or_else(|p| p.into_inner()).clone();
 
-                if let Err(e) = write_stats(&path, &snapshot) {
+                if let Err(e) = write_stats(&path, &snapshot, &runners) {
                     error!("Failed to write the camera stats {}: {e}", path.display());
                 }
 

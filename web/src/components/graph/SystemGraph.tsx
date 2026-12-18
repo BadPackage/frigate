@@ -13,7 +13,10 @@ type SystemGraphProps = {
   threshold?: Threshold;
   dataLabels?: string[];
   updateTimes: number[];
-  data: { name: string; data: { x: number; y: string | number }[] }[];
+  data: {
+    name: string;
+    data: { x: number; y: string | number; detail?: string }[];
+  }[];
 };
 
 const colors = ["var(--color-selected)", "#a855f7", "#e59521"];
@@ -48,7 +51,7 @@ export function SystemGraph({
   const series = data.map(({ name: label, data: points }, i) => ({
     label: dataLabels ? t("cameras.label." + dataLabels[i]) : (name ?? label),
     points: points
-      .map(({ x, y }) => ({ x, y: Number(y) }))
+      .map(({ x, y, detail }) => ({ x, y: Number(y), detail }))
       .filter((p) => Number.isFinite(p.y)),
   }));
   const max = Math.max(
@@ -70,9 +73,10 @@ export function SystemGraph({
     <div className="space-y-2 mb-3 text-xs tabular-nums last:mb-0">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         {series.map(({ label, points }, i) => {
-          const value = points.find((p) => p.x === index)?.y;
+          const point = points.find((p) => p.x === index);
+          const value = point?.y;
           return (
-            <div key={label} className="flex items-center gap-1.5">
+            <div key={label} className="flex flex-wrap items-center gap-1.5">
               <span
                 className="size-2 rounded-full"
                 style={{ backgroundColor: color(value ?? 0, i) }}
@@ -81,6 +85,9 @@ export function SystemGraph({
               <strong className="text-sm font-semibold">
                 {value == null ? "–" : Number(value.toFixed(2)) + unit}
               </strong>
+              {point?.detail && (
+                <span className="text-muted-foreground">{point.detail}</span>
+              )}
             </div>
           );
         })}

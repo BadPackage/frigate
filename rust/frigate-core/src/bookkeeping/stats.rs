@@ -377,22 +377,22 @@ impl StatsEmitter {
         for det in &cfg.detectors {
             let (det_start, inf_ms) = read_detector_shm(det.index, now_wall, now_mono);
             let pid_str = det_pid.map(|p| p.to_string());
-            let det_cpu = pid_str
-                .as_deref()
-                .and_then(|p| cpu_usages.get(p))
-                .and_then(|u| u.get("cpu").cloned());
-            let det_mem = pid_str
-                .as_deref()
-                .and_then(|p| cpu_usages.get(p))
-                .and_then(|u| u.get("mem").cloned());
+            let process = pid_str.as_deref().and_then(|p| cpu_usages.get(p));
+            let runner = det_cams_json
+                .as_ref()
+                .and_then(|v| v.get("detectors"))
+                .and_then(|v| v.get(&det.name));
             detectors_out.insert(
                 det.name.clone(),
                 json!({
                     "inference_speed": inf_ms,
                     "detection_start": det_start,
                     "pid": det_pid,
-                    "cpu": det_cpu,
-                    "mem": det_mem,
+                    "cpu": process.and_then(|u| u.get("cpu")),
+                    "mem": process.and_then(|u| u.get("mem")),
+                    "rss_mib": process.and_then(|u| u.get("rss_mib")),
+                    "provider": runner.and_then(|r| r.get("provider")),
+                    "latency": runner.and_then(|r| r.get("latency")),
                 }),
             );
         }
@@ -783,14 +783,16 @@ fn collect_proc_stats(inner: &mut StatsInner) -> (Map<String, Value>, Option<Val
         let proc_elapsed = (uptime_secs - (starttime as f64) / clk_tck).max(1.0);
         let avg_cpu = (((total_jiffies as f64) / clk_tck) * 100.0 / proc_elapsed) as u64;
 
-        let mem_pct = fs::read_to_string(format!("/proc/{pid}/statm"))
+        let rss_kb = fs::read_to_string(format!("/proc/{pid}/statm"))
             .ok()
             .and_then(|s| {
                 s.split_whitespace()
                     .nth(1)
                     .and_then(|v| v.parse::<f64>().ok())
             })
-            .map(|rss_pages| round1((rss_pages * page_kb) / mem_limit_kb * 100.0))
+            .map(|rss_pages| rss_pages * page_kb);
+        let mem_pct = rss_kb
+            .map(|kb| round1(kb / mem_limit_kb * 100.0))
             .unwrap_or(0.0);
 
         let cpu_str = format!("{:.1}", instant_cpu);
@@ -812,6 +814,7 @@ fn collect_proc_stats(inner: &mut StatsInner) -> (Map<String, Value>, Option<Val
                 "cpu": cpu_str,
                 "cpu_average": avg_cpu.to_string(),
                 "mem": mem_str,
+                "rss_mib": rss_kb.map(|kb| round1(kb / 1024.0)),
                 "cmdline": redact_credentials(&cmdline),
             }),
         );

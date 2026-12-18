@@ -35,6 +35,23 @@ struct Utilization {
     memory: u32,
 }
 
+// nvmlMemory_t for the unversioned nvmlDeviceGetMemoryInfo ABI.
+#[repr(C)]
+#[derive(Default)]
+struct NvMemory {
+    total: u64,
+    free: u64,
+    used: u64,
+}
+
+fn add_vram(stats: &mut Value, used: u64, total: u64) {
+    if total > 0 && used <= total {
+        stats["vram_used_mib"] = json!(used / (1024 * 1024));
+        stats["vram_total_mib"] = json!(total / (1024 * 1024));
+        stats["vram_percent"] = json!((used as f64 * 1000.0 / total as f64).round() / 10.0);
+    }
+}
+
 pub struct Nvidia {
     pub name: String,
     pub driver: String,
@@ -163,6 +180,9 @@ fn nvidia_local() -> Result<Vec<Nvidia>> {
         let temp = lib.get::<unsafe extern "C" fn(Handle, u32, *mut u32) -> i32>(
             b"nvmlDeviceGetTemperature",
         )?;
+        let memory_info = lib
+            .get::<unsafe extern "C" fn(Handle, *mut NvMemory) -> i32>(b"nvmlDeviceGetMemoryInfo")
+            .ok();
         check(init())?;
         let _guard = Shutdown(*shutdown);
         let mut n = 0;
@@ -228,19 +248,27 @@ fn nvidia_local() -> Result<Vec<Nvidia>> {
             } else {
                 "N/A".into()
             };
-            devices.push(Nvidia {
-                name: CStr::from_ptr(buf.as_ptr()).to_string_lossy().into_owned(),
-                driver: driver.clone(),
-                cuda_compute,
-                vbios,
-                stats: json!({
+            // Preserve mem as memory controller activity for existing API clients.
+            let mut stats = json!({
                     "vendor": "nvidia",
                     "gpu": pct(rates.gpu),
                     "mem": pct(rates.memory),
                     "enc": codec(b"nvmlDeviceGetEncoderUtilization"),
                     "dec": codec(b"nvmlDeviceGetDecoderUtilization"),
                     "temp": temperature,
-                }),
+            });
+            let mut memory = NvMemory::default();
+            if let Some(query) = &memory_info
+                && query(dev, &mut memory) == 0
+            {
+                add_vram(&mut stats, memory.used, memory.total);
+            }
+            devices.push(Nvidia {
+                name: CStr::from_ptr(buf.as_ptr()).to_string_lossy().into_owned(),
+                driver: driver.clone(),
+                cuda_compute,
+                vbios,
+                stats,
             });
         }
         Ok(devices)
@@ -262,9 +290,9 @@ pub fn amd() -> Option<Value> {
             read("mem_info_vram_total"),
         ) && total > 0
         {
-            return Some(
-                json!({"vendor":"amd","gpu":format!("{busy}%"),"mem":format!("{:.2}%",used as f64*100.0/total as f64)}),
-            );
+            let mut stats = json!({"vendor":"amd","gpu":format!("{busy}%"),"mem":format!("{:.2}%",used as f64*100.0/total as f64)});
+            add_vram(&mut stats, used, total);
+            return Some(stats);
         }
     }
     None
@@ -367,6 +395,18 @@ fn probe_va(path: &std::path::Path) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vram_is_independent_of_controller_activity() {
+        let mut stats = json!({"mem":"5%"});
+        add_vram(&mut stats, 0, 0);
+        assert!(stats.get("vram_percent").is_none());
+        add_vram(&mut stats, 3 << 30, 8 << 30);
+        assert_eq!(stats["mem"], "5%");
+        assert_eq!(stats["vram_percent"], 37.5);
+        assert_eq!(stats["vram_used_mib"], 3072);
+        assert_eq!(stats["vram_total_mib"], 8192);
+    }
 
     #[test]
     fn nvidia_probe_roundtrip_preserves_compute_and_vbios() {

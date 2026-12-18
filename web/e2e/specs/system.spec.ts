@@ -12,6 +12,7 @@ import {
   waitForBodyInteractive,
 } from "../helpers/overlay-interaction";
 import { systemTab } from "../helpers/system-tabs";
+import { BASE_STATS } from "../fixtures/mock-data/stats";
 
 async function selectTab(frigateApp: FrigateApp, name: string) {
   await systemTab(frigateApp, name).click();
@@ -258,4 +259,69 @@ test("System shows current stats before history loads @medium", async ({
   } finally {
     release();
   }
+});
+
+test("System reports detector latency, queue pressure and allocated VRAM @medium", async ({
+  frigateApp,
+}) => {
+  const { page } = frigateApp;
+  const runner = {
+    pid: 200,
+    inference_speed: 14.27,
+    provider: "CUDA 0",
+    cpu: "23.4",
+    mem: "26.6",
+    rss_mib: 1089.5,
+    latency: {
+      samples: 256,
+      p50_ms: 13.12,
+      p95_ms: 17.3,
+      p99_ms: 20.9,
+      queue_p95_ms: 2.41,
+    },
+  };
+  const sample = {
+    ...BASE_STATS,
+    service: {
+      ...BASE_STATS.service,
+      last_updated: BASE_STATS.service.last_updated + 60,
+    },
+    detectors: { onnx: runner, "onnx#2": { ...runner, provider: "CPU" } },
+    gpu_usages: {
+      RTX: {
+        vendor: "nvidia",
+        gpu: "12%",
+        mem: "5%",
+        vram_used_mib: 3072,
+        vram_total_mib: 8192,
+        vram_percent: 37.5,
+      },
+    },
+    dropped_fps: 0.1,
+    skipped_fps: 0.4,
+  };
+  await page.route("**/api/stats/history**", (route) =>
+    route.fulfill({
+      json: [
+        { ...sample, service: BASE_STATS.service, gpu_usages: undefined },
+        sample,
+      ],
+    }),
+  );
+  await frigateApp.goto("/system#general");
+  for (const text of [
+    "CUDA 0",
+    "13.12ms",
+    "17.3ms",
+    "20.9ms",
+    "2.41ms",
+    "0.1 fps",
+    "0.4 fps",
+    "37.5%",
+    "3072 / 8192 MiB",
+  ]) {
+    await expect(page.getByText(text, { exact: true }).first()).toBeVisible();
+  }
+  await expect(page.getByText("1089.5 MiB", { exact: true })).toBeVisible();
+  await expect(page.getByText("5%", { exact: true })).toHaveCount(0);
 });
