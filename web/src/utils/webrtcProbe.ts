@@ -108,6 +108,7 @@ function runProbe(
           ws?.send(
             JSON.stringify({
               type: "webrtc/offer",
+              probe: true,
               value: pc.localDescription?.sdp,
             }),
           );

@@ -262,7 +262,13 @@ async fn serve_websocket(
         "webrtc/offer" | "webrtc" => match &api.webrtc {
             Some(webrtc) => {
                 webrtc
-                    .serve_websocket(stream, socket, &value, viewer_host.as_deref())
+                    .serve_websocket(
+                        stream,
+                        socket,
+                        &value,
+                        viewer_host.as_deref(),
+                        request["probe"] == true,
+                    )
                     .await
             }
             None => {

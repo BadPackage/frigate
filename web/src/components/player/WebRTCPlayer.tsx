@@ -335,16 +335,17 @@ export default function WebRtcPlayer({
       const report = await peer.getStats().catch(() => undefined);
       if (done) return;
 
-      let decoded = 0;
-      let counted = true;
+      let decoded: number | undefined;
       report?.forEach((stat) => {
         if (stat.type === "inbound-rtp" && stat.kind === "video") {
-          counted = stat.framesDecoded !== undefined;
-          decoded = stat.framesDecoded ?? 0;
+          decoded = stat.framesDecoded;
         }
       });
 
-      if (!counted || decoded !== lastDecoded) {
+      // Missing RTP counters are not evidence that a frame arrived.
+      decoded ??=
+        video.getVideoPlaybackQuality?.().totalVideoFrames ?? video.currentTime;
+      if (decoded !== lastDecoded) {
         lastDecoded = decoded;
         lastChange = Date.now();
         return;
