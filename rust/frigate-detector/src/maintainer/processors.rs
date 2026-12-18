@@ -99,23 +99,20 @@ impl FaceProcessor {
             return;
         }
 
-        let embedder_device = if self.config.model_size == "large" {
-            self.config
-                .device
-                .clone()
-                .filter(|d| !d.is_empty())
-                .unwrap_or(default_dev)
-        } else {
-            default_dev
-        };
+        let device = self
+            .config
+            .device
+            .clone()
+            .filter(|d| !d.is_empty())
+            .unwrap_or(default_dev);
 
         let det_path = facedet_dir.join("scrfd_2.5g_bnkps.onnx");
         let emb_path = facedet_dir.join(&emb_file);
         let params = FaceConfigureParams {
             detector_path: det_path.clone(),
-            detector_device: "CPU".to_string(),
+            detector_device: device.clone(),
             embedder_path: emb_path.clone(),
-            embedder_device,
+            embedder_device: device,
             embedder_model_type: emb_type.clone(),
             face_dir: self.face_dir.clone(),
             unknown_score: self.config.unknown_score,
@@ -430,7 +427,7 @@ impl BirdProcessor {
             kind: ClassifyKind::Model,
             path: model_path,
             backbone_path: None,
-            device: Some("CPU".to_string()),
+            device: Some("AUTO".to_string()),
         };
         match self.engine.load(params) {
             Ok(_) => self.loaded = true,

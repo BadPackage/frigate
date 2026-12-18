@@ -130,8 +130,7 @@ test.describe("Navigation — settings menu (desktop) @critical", () => {
 
   const TARGETS = [
     { label: "Settings", url: /\/settings/ },
-    { label: "Health and Metrics", url: /\/system/ },
-    { label: "Logs", url: /\/logs/ },
+    { label: "System Status", url: /\/system/ },
     { label: "Configuration Editor", url: /\/config/ },
   ];
 
@@ -142,6 +141,9 @@ test.describe("Navigation — settings menu (desktop) @critical", () => {
         .locator("aside .mb-8 div[class*='cursor-pointer']")
         .first();
       await gear.click();
+      await expect(
+        frigateApp.page.getByLabel("Logs", { exact: true }),
+      ).toHaveCount(0);
       await frigateApp.page.getByLabel(target.label, { exact: true }).click();
       await expect(frigateApp.page).toHaveURL(target.url);
     });

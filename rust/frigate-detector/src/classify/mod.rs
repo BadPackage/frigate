@@ -32,7 +32,7 @@ use crate::{info, warning};
 pub const INPUT_SIZE: usize = 224;
 pub const HEAD_FILE: &str = "model.head";
 pub const LEGACY_FILE: &str = "model.tflite";
-const DEFAULT_DEVICE: &str = "CPU";
+const DEFAULT_DEVICE: &str = "AUTO";
 const IMAGE_EXTENSIONS: [&str; 4] = ["webp", "png", "jpg", "jpeg"];
 const TRAIN_SEED: u64 = 0x0046_5249_4741_5445;
 

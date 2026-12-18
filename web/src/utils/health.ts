@@ -80,10 +80,31 @@ export function devicePresence(
 
   const accelerators = hardware.filter((entry) => entry.key !== "cpu");
 
-  if (devicePart === "TENSORRT") {
-    return accelerators.some((entry) => entry.key === "onnx:nvidia")
-      ? "present"
-      : "absent";
+  if (
+    devicePart === "TENSORRT" ||
+    devicePart === "CUDA" ||
+    devicePart.startsWith("CUDA:")
+  ) {
+    if (!accelerators.some((entry) => entry.key === "onnx:nvidia")) {
+      return "absent";
+    }
+    if (devicePart === "TENSORRT" || devicePart === "CUDA") {
+      return "present";
+    }
+  }
+
+  if (
+    devicePart === "MIGRAPHX" ||
+    devicePart.startsWith("MIGRAPHX:") ||
+    devicePart === "ROCM" ||
+    devicePart.startsWith("ROCM:")
+  ) {
+    if (!accelerators.some((entry) => entry.key === "onnx:amd")) {
+      return "absent";
+    }
+    if (devicePart === "MIGRAPHX" || devicePart === "ROCM") {
+      return "present";
+    }
   }
 
   // a GPU index with no GPU at all quietly runs on the CPU instead
@@ -511,7 +532,7 @@ function enrichmentSpecs(config: FrigateConfig): EnrichmentSpec[] {
     {
       id: "semantic_search",
       enabled: ss.enabled,
-      requested: ss.device ?? (ss.model_size === "large" ? "GPU" : "CPU"),
+      requested: ss.device ?? "AUTO",
       explicit: ss.device != null,
       remote: ss.model !== "jinav1" && ss.model !== "jinav2",
       nvidiaOnly: false,
@@ -538,8 +559,8 @@ function enrichmentSpecs(config: FrigateConfig): EnrichmentSpec[] {
     {
       id: "audio_transcription",
       enabled: config.audio_transcription.enabled || anyCameraTranscribes,
-      requested: config.audio_transcription.device ?? "CPU",
-      explicit: true,
+      requested: config.audio_transcription.device ?? "AUTO",
+      explicit: config.audio_transcription.device != null,
       remote: config.audio_transcription.model !== "whisper",
       nvidiaOnly: true,
       presenceOnly: true,

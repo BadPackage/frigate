@@ -423,6 +423,10 @@ async fn the_web_ui_gets_its_base_path() {
     assert_eq!(asset.text(), "x=\"/assets/y.js\"");
     assert!(asset.header("cache-control").contains("public"));
 
+    let missing = f.ext("/assets/Explore-old.js", &[]).await;
+    assert_eq!(missing.status, 404);
+    assert_eq!(missing.header("cache-control"), "no-store");
+
     let ingress = f
         .ext("/", &[("x-ingress-path", "/api/hassio_ingress/abc")])
         .await;

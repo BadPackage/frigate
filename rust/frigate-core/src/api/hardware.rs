@@ -44,6 +44,13 @@ fn detect_nvidia_gpus() -> Vec<(String, String)> {
             gpus.push((idx.to_string(), label));
         }
     }
+    if gpus.is_empty() {
+        for idx in 0..16 {
+            if Path::new(&format!("/dev/nvidia{idx}")).exists() {
+                gpus.push((idx.to_string(), format!("NVIDIA GPU {idx}")));
+            }
+        }
+    }
     gpus
 }
 
@@ -78,17 +85,16 @@ fn detect_drm_render_nodes() -> Vec<(String, String, String)> {
     nodes
 }
 
-fn probe_hardware_list() -> Vec<Value> {
+fn build_hardware_list(nv: &[(String, String)], drm: &[(String, String, String)]) -> Vec<Value> {
     let mut list = Vec::new();
 
-    let nv = detect_nvidia_gpus();
     if !nv.is_empty() {
         let units: Vec<Value> = nv
             .iter()
-            .map(|(dev, label)| json!({ "device": dev, "label": label }))
+            .map(|(dev, label)| json!({ "device": format!("onnx:CUDA:{dev}"), "label": label }))
             .collect();
         list.push(json!({
-            "key": "nvidia",
+            "key": "onnx:nvidia",
             "detector": "onnx",
             "name": "NVIDIA GPU (ONNX)",
             "units": units,
@@ -97,35 +103,14 @@ fn probe_hardware_list() -> Vec<Value> {
         }));
     }
 
-    let drm = detect_drm_render_nodes();
-    let amd: Vec<&(String, String, String)> =
-        drm.iter().filter(|(_, v, _)| v == "0x1002").collect();
-    if !amd.is_empty() {
-        let units: Vec<Value> = amd
-            .iter()
-            .map(|(dev, _, label)| json!({ "device": dev, "label": label }))
-            .collect();
+    // MIGraphX only binds the first AMD GPU; advertise a provider-specific
+    // identifier so AMD and NVIDIA selections stay distinct on mixed systems.
+    if let Some((_, _, label)) = drm.iter().find(|(_, v, _)| v == "0x1002") {
+        let units = vec![json!({ "device": "onnx:MIGraphX", "label": label })];
         list.push(json!({
-            "key": "rocm",
+            "key": "onnx:amd",
             "detector": "onnx",
             "name": "AMD GPU (ROCm / ONNX)",
-            "units": units,
-            "count": units.len(),
-            "unlimited": true,
-        }));
-    }
-
-    let intel: Vec<&(String, String, String)> =
-        drm.iter().filter(|(_, v, _)| v == "0x8086").collect();
-    if !intel.is_empty() {
-        let units: Vec<Value> = intel
-            .iter()
-            .map(|(dev, _, label)| json!({ "device": dev, "label": label }))
-            .collect();
-        list.push(json!({
-            "key": "openvino",
-            "detector": "onnx",
-            "name": "Intel GPU (OpenVINO / ONNX)",
             "units": units,
             "count": units.len(),
             "unlimited": true,
@@ -136,12 +121,18 @@ fn probe_hardware_list() -> Vec<Value> {
         "key": "cpu",
         "detector": "onnx",
         "name": "CPU (ONNX)",
-        "units": [{ "device": "CPU", "label": "CPU" }],
+        "units": [{ "device": "onnx:CPU", "label": "CPU" }],
         "count": 1,
         "unlimited": true,
     }));
 
     list
+}
+
+fn probe_hardware_list() -> Vec<Value> {
+    let nv = detect_nvidia_gpus();
+    let drm = detect_drm_render_nodes();
+    build_hardware_list(&nv, &drm)
 }
 
 async fn hardware_probe(
@@ -239,4 +230,80 @@ async fn hardware_hwaccel(
         "available": available,
     }))
     .into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn amd_probe_only_advertises_first_supported_gpu_index() {
+        let drm = vec![
+            (
+                "/dev/dri/renderD128".to_string(),
+                "0x1002".to_string(),
+                "AMD GPU (renderD128)".to_string(),
+            ),
+            (
+                "/dev/dri/renderD129".to_string(),
+                "0x1002".to_string(),
+                "AMD GPU (renderD129)".to_string(),
+            ),
+        ];
+
+        let list = build_hardware_list(&[], &drm);
+        let amd = list
+            .iter()
+            .find(|entry| entry["key"] == "onnx:amd")
+            .expect("amd entry present");
+        assert_eq!(amd["count"], json!(1));
+        assert_eq!(
+            amd["units"],
+            json!([{ "device": "onnx:MIGraphX", "label": "AMD GPU (renderD128)" }])
+        );
+    }
+
+    #[test]
+    fn nvidia_probe_advertises_all_gpu_indices() {
+        let nv = vec![
+            ("0".to_string(), "RTX 4090".to_string()),
+            ("1".to_string(), "RTX 4080".to_string()),
+        ];
+
+        let list = build_hardware_list(&nv, &[]);
+        let nvidia = list
+            .iter()
+            .find(|entry| entry["key"] == "onnx:nvidia")
+            .expect("nvidia entry present");
+        assert_eq!(nvidia["count"], json!(2));
+        assert_eq!(
+            nvidia["units"],
+            json!([
+                { "device": "onnx:CUDA:0", "label": "RTX 4090" },
+                { "device": "onnx:CUDA:1", "label": "RTX 4080" },
+            ])
+        );
+    }
+
+    #[test]
+    fn mixed_nvidia_and_amd_probe_uses_distinct_device_ids() {
+        let nv = vec![("0".to_string(), "RTX 5070".to_string())];
+        let drm = vec![(
+            "/dev/dri/renderD128".to_string(),
+            "0x1002".to_string(),
+            "AMD GPU (renderD128)".to_string(),
+        )];
+
+        let list = build_hardware_list(&nv, &drm);
+        let nvidia_dev =
+            list.iter().find(|e| e["key"] == "onnx:nvidia").unwrap()["units"][0]["device"]
+                .as_str()
+                .unwrap();
+        let amd_dev = list.iter().find(|e| e["key"] == "onnx:amd").unwrap()["units"][0]["device"]
+            .as_str()
+            .unwrap();
+        assert_ne!(nvidia_dev, amd_dev);
+        assert_eq!(nvidia_dev, "onnx:CUDA:0");
+        assert_eq!(amd_dev, "onnx:MIGraphX");
+    }
 }

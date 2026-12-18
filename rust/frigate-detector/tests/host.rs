@@ -158,9 +158,16 @@ fn a_camera_is_tracked_through_the_host() {
     }
 
     let path = dir.join("stats.json");
-    write_stats(&path, &host.stats.lock().unwrap()).unwrap();
+    write_stats(
+        &path,
+        &host.stats.lock().unwrap(),
+        &HashMap::from([("onnx".into(), ("CUDA 0".into(), Arc::default()))]),
+    )
+    .unwrap();
     let written: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     assert_eq!(written["pid"], std::process::id());
+    assert_eq!(written["detectors"]["onnx"]["provider"], "CUDA 0");
+    assert!(written["detectors"]["onnx"]["latency"].is_null());
     assert!(written["cameras"]["cam"]["process_fps"].as_f64().unwrap() > 0.0);
 
     host.handle(

@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import {
   DetectorCpuThreshold,
   DetectorMemThreshold,
+  ProcessMemThreshold,
   DetectorTempThreshold,
   GPUMemThreshold,
   GPUUsageThreshold,
@@ -24,6 +25,27 @@ import { cn } from "@/lib/utils";
 import { useTranslation } from "react-i18next";
 import { CiCircleAlert } from "react-icons/ci";
 
+type Series = {
+  name: string;
+  data: { x: number; y: string | number; detail?: string }[];
+};
+
+function MetricTitle({ title, info }: { title: string; info: string }) {
+  return (
+    <div className="mb-5 flex items-center justify-between gap-2">
+      {title}
+      <Popover>
+        <PopoverTrigger asChild>
+          <button aria-label={title}>
+            <CiCircleAlert className="size-5" />
+          </button>
+        </PopoverTrigger>
+        <PopoverContent className="max-w-[90vw]">{info}</PopoverContent>
+      </Popover>
+    </div>
+  );
+}
+
 export default function GeneralMetrics({
   statsHistory,
 }: {
@@ -32,11 +54,15 @@ export default function GeneralMetrics({
   const { t } = useTranslation(["views/system"]);
   const [showVainfo, setShowVainfo] = useState(false);
 
+  // The first sample can predate the first successful GPU probe.
+  const gpuInfo = statsHistory.find(
+    (s) => Object.keys(s.gpu_usages ?? {}).length,
+  )?.gpu_usages;
   const [canGetGpuInfo, gpuType] = useMemo<[boolean, GpuInfo]>(() => {
     let vaCount = 0;
     let nvCount = 0;
 
-    Object.values(statsHistory[0]?.gpu_usages ?? {}).forEach((stats) => {
+    Object.values(gpuInfo ?? {}).forEach((stats) => {
       if (stats.vendor === "nvidia") {
         nvCount += 1;
       } else if (stats.vendor === "amd") {
@@ -45,99 +71,89 @@ export default function GeneralMetrics({
     });
 
     return [vaCount > 0 || nvCount > 0, nvCount > 0 ? "nvinfo" : "vainfo"];
-  }, [statsHistory]);
+  }, [gpuInfo]);
 
   const updateTimes = useMemo(
     () => statsHistory.map((stats) => stats.service.last_updated),
     [statsHistory],
   );
 
-  const detInferenceTimeSeries = useMemo(() => {
-    if (!statsHistory) {
-      return [];
-    }
-
-    const series: {
-      [key: string]: { name: string; data: { x: number; y: number }[] };
-    } = {};
-
-    statsHistory.forEach((stats, statsIdx) => {
-      if (!stats) {
-        return;
-      }
-
-      Object.entries(stats.detectors).forEach(([key, stats]) => {
-        if (!(key in series)) {
-          series[key] = { name: key, data: [] };
-        }
-
-        series[key].data.push({ x: statsIdx, y: stats.inference_speed });
-      });
+  const { runners, processes, losses } = useMemo(() => {
+    const series = (name: string): Series => ({ name, data: [] });
+    const runner = (name: string) => ({
+      average: series(name),
+      percentiles: [
+        series(t("general.detector.p50")),
+        series(t("general.detector.p95")),
+        series(t("general.detector.p99")),
+      ],
+      queue: series(name),
     });
-    return Object.values(series);
-  }, [statsHistory]);
+    const byRunner = new Map<string, ReturnType<typeof runner>>();
+    const byProcess = new Map<string, { cpu: Series; memory: Series }>();
+    const skipped = series(t("general.detector.skipped"));
+    const dropped = series(t("general.detector.dropped"));
 
-  const detCpuSeries = useMemo(() => {
-    if (!statsHistory) {
-      return [];
-    }
-
-    const series: {
-      [key: string]: { name: string; data: { x: number; y: string }[] };
-    } = {};
-
-    statsHistory.forEach((stats, statsIdx) => {
-      if (!stats) {
-        return;
-      }
-
-      Object.entries(stats.detectors).forEach(([key, detStats]) => {
-        if (!(key in series)) {
-          series[key] = { name: key, data: [] };
-        }
-
-        const data = detStats.cpu;
-
-        if (data != undefined) {
-          series[key].data.push({
-            x: statsIdx,
-            y: data,
+    statsHistory.forEach((snapshot, x) => {
+      if (snapshot.skipped_fps != null)
+        skipped.data.push({ x, y: snapshot.skipped_fps });
+      if (snapshot.dropped_fps != null)
+        dropped.data.push({ x, y: snapshot.dropped_fps });
+      const entries = Object.entries(snapshot.detectors ?? {});
+      const seen = new Set<number>();
+      for (const [name, det] of entries) {
+        const metrics = byRunner.get(name) ?? runner(name);
+        byRunner.set(name, metrics);
+        metrics.average.data.push({
+          x,
+          y: det.inference_speed,
+          detail: det.provider ?? undefined,
+        });
+        const latency = det.latency;
+        if (latency) {
+          const values = [latency.p50_ms, latency.p95_ms, latency.p99_ms];
+          metrics.percentiles.forEach((s, i) =>
+            s.data.push({ x, y: values[i] }),
+          );
+          metrics.queue.data.push({
+            x,
+            y: latency.queue_p95_ms,
+            detail: t("general.detector.window", { count: latency.samples }),
           });
         }
-      });
-    });
-    return Object.values(series);
-  }, [statsHistory]);
 
-  const detMemSeries = useMemo(() => {
-    if (!statsHistory) {
-      return [];
-    }
-
-    const series: {
-      [key: string]: { name: string; data: { x: number; y: string }[] };
-    } = {};
-
-    statsHistory.forEach((stats, statsIdx) => {
-      if (!stats) {
-        return;
-      }
-
-      Object.entries(stats.detectors).forEach(([key, detStats]) => {
-        if (!(key in series)) {
-          series[key] = { name: key, data: [] };
-        }
-
-        if (detStats.mem != undefined) {
-          series[key].data.push({
-            x: statsIdx,
-            y: detStats.mem,
+        // All runners in the same process report identical CPU and RSS.
+        if (det.pid != null && seen.has(det.pid)) continue;
+        if (det.pid != null) seen.add(det.pid);
+        const shared =
+          entries.length > 1 &&
+          det.pid != null &&
+          entries.every(([, d]) => d.pid === det.pid);
+        const label = shared ? t("general.detector.sharedProcess") : name;
+        const process = byProcess.get(label) ?? {
+          cpu: series(label),
+          memory: series(label),
+        };
+        byProcess.set(label, process);
+        if (det.cpu != null) process.cpu.data.push({ x, y: det.cpu });
+        if (det.mem != null)
+          process.memory.data.push({
+            x,
+            y: det.mem,
+            detail:
+              det.rss_mib == null
+                ? undefined
+                : t("general.detector.rss", { used: det.rss_mib }),
           });
-        }
-      });
+      }
     });
-    return Object.values(series);
-  }, [statsHistory]);
+    return {
+      runners: Array.from(byRunner.values()),
+      processes: Array.from(byProcess.values()),
+      losses: [skipped, dropped].filter((s) => s.data.length),
+    };
+  }, [statsHistory, t]);
+  const timedRunners = runners.filter(({ queue }) => queue.data.length);
 
   const gpuSeries = useMemo(() => {
     if (!statsHistory) {
@@ -174,38 +190,31 @@ export default function GeneralMetrics({
   }, [statsHistory]);
 
   const gpuMemSeries = useMemo(() => {
-    if (!statsHistory) {
-      return [];
-    }
-
-    const series: {
-      [key: string]: { name: string; data: { x: number; y: string }[] };
-    } = {};
-    let hasValidGpu = false;
-
-    statsHistory.forEach((stats, statsIdx) => {
-      if (!stats) {
-        return;
+    const series = new Map<string, Series>();
+    statsHistory.forEach((snapshot, x) => {
+      for (const [name, gpu] of Object.entries(snapshot.gpu_usages ?? {})) {
+        // Legacy NVIDIA mem measures activity. Never plot it as allocated VRAM.
+        const percent =
+          gpu.vram_percent ??
+          (gpu.vendor === "amd" ? parseFloat(gpu.mem) : undefined);
+        if (percent == null || !Number.isFinite(percent)) continue;
+        const item: Series = series.get(name) ?? { name, data: [] };
+        item.data.push({
+          x,
+          y: percent,
+          detail:
+            gpu.vram_used_mib != null && gpu.vram_total_mib != null
+              ? t("general.hardwareInfo.vram", {
+                  used: gpu.vram_used_mib,
+                  total: gpu.vram_total_mib,
+                })
+              : undefined,
+        });
+        series.set(name, item);
       }
-
-      Object.entries(stats.gpu_usages || {}).forEach(([key, stats]) => {
-        if (!(key in series)) {
-          series[key] = { name: key, data: [] };
-        }
-
-        if (stats.mem) {
-          hasValidGpu = true;
-          series[key].data.push({ x: statsIdx, y: stats.mem.slice(0, -1) });
-        }
-      });
     });
-
-    if (!hasValidGpu) {
-      return [];
-    }
-
-    return Object.values(series);
-  }, [statsHistory]);
+    return Array.from(series.values());
+  }, [statsHistory, t]);
 
   const gpuEncSeries = useMemo(() => {
     if (!statsHistory) {
@@ -313,18 +322,18 @@ export default function GeneralMetrics({
   // the vendor, so the column count follows the count rather than assuming a
   // fixed set is present.
   const hardwareCardCount = useMemo(() => {
-    if (!statsHistory[0]?.gpu_usages) {
+    if (!gpuInfo) {
       return 0;
     }
 
     return (
       1 + // gpu usage always renders alongside gpu_usages
-      (gpuMemSeries ? 1 : 0) +
+      (gpuMemSeries.length ? 1 : 0) +
       (gpuEncSeries?.length ? 1 : 0) +
       (gpuDecSeries?.length ? 1 : 0) +
       (gpuTempSeries?.length ? 1 : 0)
     );
-  }, [statsHistory, gpuMemSeries, gpuEncSeries, gpuDecSeries, gpuTempSeries]);
+  }, [gpuInfo, gpuMemSeries, gpuEncSeries, gpuDecSeries, gpuTempSeries]);
 
   const otherProcessCpuSeries = useMemo(() => {
     if (!statsHistory) {
@@ -408,7 +417,7 @@ export default function GeneralMetrics({
           {statsHistory.length != 0 ? (
             <div className="system-card">
               <div className="mb-5">{t("general.detector.inferenceSpeed")}</div>
-              {detInferenceTimeSeries.map((series) => (
+              {runners.map(({ average: series }) => (
                 <SystemGraph
                   key={series.name}
                   name={series.name}
@@ -424,28 +433,11 @@ export default function GeneralMetrics({
           )}
           {statsHistory.length != 0 ? (
             <div className="system-card">
-              <div className="mb-5 flex flex-row items-center justify-between">
-                {t("general.detector.cpuUsage")}
-                <Popover>
-                  <PopoverTrigger asChild>
-                    <button
-                      className="focus:outline-hidden"
-                      aria-label={t("general.detector.cpuUsage")}
-                    >
-                      <CiCircleAlert
-                        className="size-5"
-                        aria-label={t("general.detector.cpuUsage")}
-                      />
-                    </button>
-                  </PopoverTrigger>
-                  <PopoverContent className="w-80">
-                    <div className="space-y-2">
-                      {t("general.detector.cpuUsageInformation")}
-                    </div>
-                  </PopoverContent>
-                </Popover>
-              </div>
-              {detCpuSeries.map((series) => (
+              <MetricTitle
+                title={t("general.detector.cpuUsage")}
+                info={t("general.detector.cpuUsageInformation")}
+              />
+              {processes.map(({ cpu: series }) => (
                 <SystemGraph
                   key={series.name}
                   unit="%"
@@ -461,8 +453,11 @@ export default function GeneralMetrics({
           )}
           {statsHistory.length != 0 ? (
             <div className="system-card">
-              <div className="mb-5">{t("general.detector.memoryUsage")}</div>
-              {detMemSeries.map((series) => (
+              <MetricTitle
+                title={t("general.detector.memoryUsage")}
+                info={t("general.detector.memoryInfo")}
+              />
+              {processes.map(({ memory: series }) => (
                 <SystemGraph
                   key={series.name}
                   unit="%"
@@ -475,6 +470,57 @@ export default function GeneralMetrics({
             </div>
           ) : (
             <Skeleton className="aspect-video w-full" />
+          )}
+          {timedRunners.length > 0 && (
+            <>
+              <div className="system-card">
+                <MetricTitle
+                  title={t("general.detector.percentiles")}
+                  info={t("general.detector.percentileInfo")}
+                />
+                {timedRunners.map(({ average, percentiles }) => (
+                  <div key={average.name}>
+                    {runners.length > 1 && (
+                      <div className="text-xs text-muted-foreground">
+                        {average.name}
+                      </div>
+                    )}
+                    <SystemGraph
+                      unit="ms"
+                      updateTimes={updateTimes}
+                      data={percentiles}
+                    />
+                  </div>
+                ))}
+              </div>
+              <div className="system-card">
+                <MetricTitle
+                  title={t("general.detector.queue")}
+                  info={t("general.detector.queueInfo")}
+                />
+                {timedRunners.map(({ queue }) => (
+                  <SystemGraph
+                    key={queue.name}
+                    unit="ms"
+                    updateTimes={updateTimes}
+                    data={[queue]}
+                  />
+                ))}
+              </div>
+            </>
+          )}
+          {losses.length > 0 && (
+            <div className="system-card">
+              <MetricTitle
+                title={t("general.detector.loss")}
+                info={t("general.detector.lossInfo")}
+              />
+              <SystemGraph
+                unit={t("general.detector.fps")}
+                updateTimes={updateTimes}
+                data={losses}
+              />
+            </div>
           )}
         </div>
 
@@ -503,7 +549,7 @@ export default function GeneralMetrics({
                 hardwareCardCount >= 5 && "3xl:grid-cols-5",
               )}
             >
-              {statsHistory[0]?.gpu_usages && (
+              {gpuInfo && (
                 <>
                   {statsHistory.length != 0 ? (
                     <div className="system-card">
@@ -526,7 +572,7 @@ export default function GeneralMetrics({
                   )}
                   {statsHistory.length != 0 ? (
                     <>
-                      {gpuMemSeries && (
+                      {gpuMemSeries.length > 0 && (
                         <div className="system-card">
                           <div className="mb-5">
                             {t("general.hardwareInfo.gpuMemory")}
@@ -652,7 +698,7 @@ export default function GeneralMetrics({
                   <SystemGraph
                     key={`other-process-mem-${index}`}
                     unit="%"
-                    threshold={DetectorMemThreshold}
+                    threshold={ProcessMemThreshold}
                     updateTimes={updateTimes}
                     data={[series]}
                   />

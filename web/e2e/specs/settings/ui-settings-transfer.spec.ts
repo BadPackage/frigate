@@ -518,12 +518,7 @@ test.describe("UI settings import/export @medium", () => {
     const bytes = readFileSync(path!);
 
     await clearIdb(frigateApp.page);
-    // A plain page.reload() is not enough here: the settings view strips
-    // the `page` query param from the URL (history.replaceState) shortly
-    // after mount, and on mobile that param is what reopens the uiSettings
-    // drawer. Re-navigate with the param present so the reload is a real
-    // fresh load of the uiSettings pane rather than the settings list.
-    await frigateApp.goto("/settings?page=uiSettings");
+    await frigateApp.page.reload();
 
     // A no-op import would still pass every assertion below, so prove the
     // store is actually empty before feeding the export back in.

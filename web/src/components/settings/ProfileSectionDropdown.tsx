@@ -44,7 +44,11 @@ export function ProfileSectionDropdown({
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         {iconOnly ? (
-          <Button variant="outline" size="sm">
+          <Button
+            variant="outline"
+            size="sm"
+            aria-label={editingFriendlyName ?? t("profiles.baseConfig")}
+          >
             <LuLayers className="size-4" />
           </Button>
         ) : (

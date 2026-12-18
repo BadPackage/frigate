@@ -26,7 +26,6 @@ import { isDesktop } from "react-device-detect";
 
 type MotionTunerViewProps = {
   selectedCamera: string;
-  setUnsavedChanges: React.Dispatch<React.SetStateAction<boolean>>;
 };
 
 type MotionSettings = {
@@ -37,7 +36,6 @@ type MotionSettings = {
 
 export default function MotionTunerView({
   selectedCamera,
-  setUnsavedChanges,
 }: MotionTunerViewProps) {
   const { t } = useTranslation(["views/settings"]);
   const { getLocaleDocUrl } = useDocDomain();
@@ -112,7 +110,6 @@ export default function MotionTunerView({
   const handleMotionConfigChange = (newConfig: Partial<MotionSettings>) => {
     userInteractedRef.current = true;
     setMotionSettings((prevConfig) => ({ ...prevConfig, ...newConfig }));
-    setUnsavedChanges(true);
     setChangedValue(true);
   };
 

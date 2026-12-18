@@ -38,14 +38,12 @@ import { ProfileState } from "@/types/profile";
 type MasksAndZoneViewProps = {
   selectedCamera: string;
   selectedZoneMask?: PolygonType[];
-  setUnsavedChanges: React.Dispatch<React.SetStateAction<boolean>>;
   profileState?: ProfileState;
 };
 
 export default function MasksAndZonesView({
   selectedCamera,
   selectedZoneMask,
-  setUnsavedChanges,
   profileState,
 }: MasksAndZoneViewProps) {
   const { t } = useTranslation(["views/settings"]);
@@ -72,8 +70,7 @@ export default function MasksAndZonesView({
   const [activeLine, setActiveLine] = useState<number | undefined>();
   const [snapPoints, setSnapPoints] = useState(false);
 
-  const currentEditingProfile =
-    profileState?.editingProfile[selectedCamera] ?? null;
+  const currentEditingProfile = profileState?.currentProfile ?? null;
 
   const cameraConfig = useMemo(() => {
     if (config && selectedCamera) {
@@ -190,15 +187,13 @@ export default function MasksAndZonesView({
     setEditingPolygons([...allPolygons]);
     setActivePolygonIndex(undefined);
     setHoveredPolygonIndex(null);
-    setUnsavedChanges(false);
     document.title = t("documentTitle.masksAndZones");
-  }, [allPolygons, setUnsavedChanges, t]);
+  }, [allPolygons, t]);
 
   const handleSave = useCallback(() => {
     setAllPolygons([...(editingPolygons ?? [])]);
     setHoveredPolygonIndex(null);
-    setUnsavedChanges(false);
-  }, [editingPolygons, setUnsavedChanges]);
+  }, [editingPolygons]);
 
   const handlePolygonDeleted = useCallback(() => {
     // Temporarily clear the edit pane guard so the useEffect that
@@ -662,46 +657,50 @@ export default function MasksAndZonesView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentEditingProfile]);
 
-  useSearchEffect("object_mask", (coordinates: string) => {
-    if (!scaledWidth || !scaledHeight || isLoading || !polygonsInitialized) {
-      return false;
-    }
-    const points = coordinates.split(",").map((p) => parseFloat(p));
+  useSearchEffect(
+    "object_mask",
+    (coordinates: string) => {
+      if (!scaledWidth || !scaledHeight || isLoading || !polygonsInitialized) {
+        return false;
+      }
+      const points = coordinates.split(",").map((p) => parseFloat(p));
 
-    const [x1, y1, w, h] = points;
+      const [x1, y1, w, h] = points;
 
-    // bottom center
-    const centerX = x1 + w / 2;
-    const bottomY = y1 + h;
+      // bottom center
+      const centerX = x1 + w / 2;
+      const bottomY = y1 + h;
 
-    const centerXAbs = centerX * scaledWidth;
-    const bottomYAbs = bottomY * scaledHeight;
+      const centerXAbs = centerX * scaledWidth;
+      const bottomYAbs = bottomY * scaledHeight;
 
-    // padding and clamp
-    const minPadding = 0.1 * w * scaledWidth;
-    const maxPadding = 0.3 * w * scaledWidth;
-    const padding = Math.min(
-      Math.max(minPadding, 0.15 * w * scaledWidth),
-      maxPadding,
-    );
+      // padding and clamp
+      const minPadding = 0.1 * w * scaledWidth;
+      const maxPadding = 0.3 * w * scaledWidth;
+      const padding = Math.min(
+        Math.max(minPadding, 0.15 * w * scaledWidth),
+        maxPadding,
+      );
 
-    const top = Math.max(0, bottomYAbs - padding);
-    const bottom = Math.min(scaledHeight, bottomYAbs + padding);
-    const left = Math.max(0, centerXAbs - padding);
-    const right = Math.min(scaledWidth, centerXAbs + padding);
+      const top = Math.max(0, bottomYAbs - padding);
+      const bottom = Math.min(scaledHeight, bottomYAbs + padding);
+      const left = Math.max(0, centerXAbs - padding);
+      const right = Math.min(scaledWidth, centerXAbs + padding);
 
-    const paddedBox = [
-      [left, top],
-      [right, top],
-      [right, bottom],
-      [left, bottom],
-    ];
+      const paddedBox = [
+        [left, top],
+        [right, top],
+        [right, bottom],
+        [left, bottom],
+      ];
 
-    setEditPane("object_mask");
-    setActivePolygonIndex(undefined);
-    handleNewPolygon("object_mask", paddedBox);
-    return true;
-  });
+      setEditPane("object_mask");
+      setActivePolygonIndex(undefined);
+      handleNewPolygon("object_mask", paddedBox);
+      return true;
+    },
+    true,
+  );
 
   useEffect(() => {
     document.title = t("documentTitle.masksAndZones");

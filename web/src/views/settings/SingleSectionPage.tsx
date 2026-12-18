@@ -5,7 +5,6 @@ import { ConfigSectionTemplate } from "@/components/config-form/sections";
 import { CameraOverridesBadge } from "@/components/config-form/sections/CameraOverridesBadge";
 import { GlobalOverridesBadge } from "@/components/config-form/sections/GlobalOverridesBadge";
 import { ProfileOverridesBadge } from "@/components/config-form/sections/ProfileOverridesBadge";
-import type { PolygonType } from "@/types/canvas";
 import { Badge } from "@/components/ui/badge";
 import type { ConfigSectionData } from "@/types/configForm";
 import type { ProfileState } from "@/types/profile";
@@ -18,13 +17,7 @@ import Heading from "@/components/ui/heading";
 
 export type SettingsPageProps = {
   selectedCamera?: string;
-  setUnsavedChanges?: React.Dispatch<React.SetStateAction<boolean>>;
-  selectedZoneMask?: PolygonType[];
-  onSectionStatusChange?: (
-    sectionKey: string,
-    level: "global" | "camera",
-    status: SectionStatus,
-  ) => void;
+  onSectionStatusChange?: (pendingKey: string, status: SectionStatus) => void;
   pendingDataBySection?: Record<string, ConfigSectionData>;
   onPendingDataChange?: (
     sectionKey: string,
@@ -34,8 +27,6 @@ export type SettingsPageProps = {
   profileState?: ProfileState;
   /** Callback to delete the current profile's overrides for the current section */
   onDeleteProfileSection?: (profileName: string) => void;
-  profilesUIEnabled?: boolean;
-  setProfilesUIEnabled?: React.Dispatch<React.SetStateAction<boolean>>;
   /** Whether a SaveAll operation is in progress */
   isSavingAll?: boolean;
   /** Callback when a section's saving state changes */
@@ -68,7 +59,6 @@ export function SingleSectionPage({
   requiresRestart,
   showOverrideIndicator = true,
   selectedCamera,
-  setUnsavedChanges,
   onSectionStatusChange,
   pendingDataBySection,
   onPendingDataChange,
@@ -100,7 +90,7 @@ export function SingleSectionPage({
 
   const currentEditingProfile =
     level === "camera" && selectedCamera
-      ? (profileState?.editingProfile[selectedCamera] ?? null)
+      ? (profileState?.currentProfile ?? null)
       : null;
 
   const profileColor = useMemo(
@@ -120,9 +110,21 @@ export function SingleSectionPage({
   const handleSectionStatusChange = useCallback(
     (status: SectionStatus) => {
       setSectionStatus(status);
-      onSectionStatusChange?.(sectionKey, level, status);
+      const path = currentEditingProfile
+        ? `profiles.${currentEditingProfile}.${sectionKey}`
+        : sectionKey;
+      onSectionStatusChange?.(
+        level === "camera" ? `${selectedCamera}::${path}` : path,
+        status,
+      );
     },
-    [level, onSectionStatusChange, sectionKey],
+    [
+      level,
+      onSectionStatusChange,
+      sectionKey,
+      selectedCamera,
+      currentEditingProfile,
+    ],
   );
 
   if (level === "camera" && !selectedCamera) {
@@ -136,7 +138,7 @@ export function SingleSectionPage({
   return (
     <div className="flex size-full flex-col lg:pr-2">
       <div className="mb-5 flex flex-col gap-2">
-        <div className="flex items-center justify-between gap-4">
+        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
           <div className="flex flex-col">
             <Heading as="h4">
               {t(`${sectionKey}.label`, { ns: sectionNamespace })}
@@ -162,7 +164,7 @@ export function SingleSectionPage({
               </div>
             )}
           </div>
-          <div className="hidden shrink-0 sm:flex sm:flex-wrap sm:items-center sm:gap-2">
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
             {level === "global" && showOverrideIndicator && (
               <CameraOverridesBadge sectionPath={sectionKey} />
             )}
@@ -200,47 +202,12 @@ export function SingleSectionPage({
             )}
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2 sm:hidden">
-          {level === "global" && showOverrideIndicator && (
-            <CameraOverridesBadge sectionPath={sectionKey} />
-          )}
-          {level === "camera" &&
-            showOverrideIndicator &&
-            sectionStatus.isOverridden &&
-            selectedCamera &&
-            (sectionStatus.overrideSource === "profile" &&
-            currentEditingProfile ? (
-              <ProfileOverridesBadge
-                sectionPath={sectionKey}
-                cameraName={selectedCamera}
-                profileName={currentEditingProfile}
-                profileFriendlyName={profileState?.profileFriendlyNames.get(
-                  currentEditingProfile,
-                )}
-                profileBorderColor={profileColor?.border}
-              />
-            ) : (
-              <GlobalOverridesBadge
-                sectionPath={sectionKey}
-                cameraName={selectedCamera}
-              />
-            ))}
-          {sectionStatus.hasChanges && (
-            <Badge
-              variant="secondary"
-              className="cursor-default bg-unsaved text-xs text-black hover:bg-unsaved"
-            >
-              {t("button.modified", { ns: "common", defaultValue: "Modified" })}
-            </Badge>
-          )}
-        </div>
       </div>
       <ConfigSectionTemplate
         sectionKey={sectionKey}
         level={level}
         cameraName={level === "camera" ? selectedCamera : undefined}
         showOverrideIndicator={showOverrideIndicator}
-        onSave={() => setUnsavedChanges?.(false)}
         showTitle={false}
         sectionConfig={resolvedSectionConfig}
         pendingDataBySection={pendingDataBySection}

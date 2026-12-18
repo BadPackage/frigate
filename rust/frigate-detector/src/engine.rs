@@ -127,11 +127,21 @@ impl EnrichmentProvider {
 
 /// What to try for a detection device, best first. Every device ends with the
 /// CPU, so a GPU that fails to load the model doesn't stop detection.
+///
+/// - `""`, `"AUTO"`, and `"GPU"` prioritize GPU 0 (MIGraphX if allowed, then
+///   CUDA 0) and fall back to OpenVINO CPU and CPU.
+/// - `"CUDA"` and `"CUDA:<index>"` target CUDA directly and fall back to
+///   OpenVINO CPU and CPU without invoking MIGraphX.
+/// - `"MIGRAPHX"` and `"ROCM"` (optionally `:0`) target MIGraphX directly and
+///   fall back to OpenVINO CPU and CPU without invoking CUDA.
+/// - `"CPU"` and `"OPENVINO"` stay on the CPU (OpenVINO CPU, then CPU) without
+///   allocating GPU memory.
+/// - `"TENSORRT"` tries TensorRT, then CUDA 0, then CPU fallbacks.
 fn plan(device: &str, model_type: ModelType) -> Result<Vec<Provider>, String> {
     // MIGraphX compiles these slowly or not at all
     let migraphx = !matches!(model_type, ModelType::Rfdetr | ModelType::Dfine);
     let gpu = |id: i32| {
-        let mut providers = if migraphx {
+        let mut providers = if id == 0 && migraphx {
             vec![Provider::MiGraphX]
         } else {
             vec![]
@@ -140,20 +150,71 @@ fn plan(device: &str, model_type: ModelType) -> Result<Vec<Provider>, String> {
         providers
     };
 
-    Ok(match device {
-        "AUTO" => gpu(0),
-        "CPU" => vec![Provider::OpenVino, Provider::Cpu],
-        "OpenVINO" => vec![Provider::OpenVino, Provider::Cpu],
-        "Tensorrt" => vec![
+    let normalized = device.trim();
+    let upper = normalized.to_ascii_uppercase();
+    if let Some(idx_str) = upper.strip_prefix("CUDA:") {
+        let index: i32 = idx_str
+            .parse()
+            .map_err(|_| format!("invalid CUDA GPU index in device {device:?}"))?;
+        if index < 0 {
+            return Err(format!("invalid negative GPU index {device:?}"));
+        }
+        return Ok(vec![
+            Provider::Cuda(index),
+            Provider::OpenVino,
+            Provider::Cpu,
+        ]);
+    }
+    if upper == "MIGRAPHX" || upper == "ROCM" {
+        let mut providers = if migraphx {
+            vec![Provider::MiGraphX]
+        } else {
+            vec![]
+        };
+        providers.extend([Provider::OpenVino, Provider::Cpu]);
+        return Ok(providers);
+    }
+    if let Some(idx_str) = upper
+        .strip_prefix("MIGRAPHX:")
+        .or_else(|| upper.strip_prefix("ROCM:"))
+    {
+        let index: i32 = idx_str
+            .parse()
+            .map_err(|_| format!("invalid AMD GPU index in device {device:?}"))?;
+        if index < 0 {
+            return Err(format!("invalid negative GPU index {device:?}"));
+        }
+        let mut providers = if index == 0 && migraphx {
+            vec![Provider::MiGraphX]
+        } else {
+            vec![]
+        };
+        providers.extend([Provider::OpenVino, Provider::Cpu]);
+        return Ok(providers);
+    }
+
+    match upper.as_str() {
+        "" | "AUTO" | "GPU" => Ok(gpu(0)),
+        "CUDA" => Ok(vec![Provider::Cuda(0), Provider::OpenVino, Provider::Cpu]),
+        "CPU" | "OPENVINO" => Ok(vec![Provider::OpenVino, Provider::Cpu]),
+        "TENSORRT" => Ok(vec![
             Provider::TensorRt,
             Provider::Cuda(0),
             Provider::OpenVino,
             Provider::Cpu,
-        ],
-        id => gpu(id.parse().map_err(|_| {
-            format!("unknown device {id:?}, expected AUTO, CPU, OpenVINO, Tensorrt or a GPU index")
-        })?),
-    })
+        ]),
+        _ => {
+            let index: i32 = normalized.parse().map_err(|_| {
+                format!(
+                    "unknown device {device:?}, expected AUTO, GPU, CUDA, CUDA:<index>, MIGraphX, CPU, OpenVINO, Tensorrt or a GPU index"
+                )
+            })?;
+            if index < 0 {
+                return Err(format!("invalid negative GPU index {device:?}"));
+            }
+            Ok(gpu(index))
+        }
+    }
 }
 
 /// Execution provider fallback plan for an enrichment model.
@@ -162,6 +223,9 @@ fn plan(device: &str, model_type: ModelType) -> Result<Vec<Provider>, String> {
 /// - `"CPU"` binds `CPUExecutionProvider` directly (not OpenVINO).
 /// - `""`, `"AUTO"`, and `"GPU"` try GPU 0 (MIGraphX if allowed, then CUDA 0)
 ///   and fall back to CPU.
+/// - `"CUDA"` and `"CUDA:<index>"` try CUDA directly and fall back to CPU.
+/// - `"MIGRAPHX"` and `"ROCM"` (optionally `:0`) try MIGraphX directly and
+///   fall back to CPU.
 /// - `"paddleocr"` and `"jina_v2"` are excluded from MIGraphX.
 pub fn enrichment_plan(device: &str, model_type: &str) -> Result<Vec<EnrichmentProvider>, String> {
     let migraphx_allowed = !matches!(model_type, "paddleocr" | "jina_v2");
@@ -175,27 +239,70 @@ pub fn enrichment_plan(device: &str, model_type: &str) -> Result<Vec<EnrichmentP
         providers
     };
 
-    Ok(match device {
-        "" | "AUTO" | "GPU" => gpu(0),
-        "CPU" => vec![EnrichmentProvider::Cpu],
-        "OpenVINO" => vec![EnrichmentProvider::OpenVino, EnrichmentProvider::Cpu],
-        "Tensorrt" => vec![
+    let normalized = device.trim();
+    let upper = normalized.to_ascii_uppercase();
+    if let Some(idx_str) = upper.strip_prefix("CUDA:") {
+        let index: i32 = idx_str
+            .parse()
+            .map_err(|_| format!("invalid CUDA GPU index in device {device:?}"))?;
+        if index < 0 {
+            return Err(format!("invalid negative GPU index {device:?}"));
+        }
+        return Ok(vec![
+            EnrichmentProvider::Cuda(index),
+            EnrichmentProvider::Cpu,
+        ]);
+    }
+    if upper == "MIGRAPHX" || upper == "ROCM" {
+        let mut providers = if migraphx_allowed {
+            vec![EnrichmentProvider::MiGraphX]
+        } else {
+            vec![]
+        };
+        providers.push(EnrichmentProvider::Cpu);
+        return Ok(providers);
+    }
+    if let Some(idx_str) = upper
+        .strip_prefix("MIGRAPHX:")
+        .or_else(|| upper.strip_prefix("ROCM:"))
+    {
+        let index: i32 = idx_str
+            .parse()
+            .map_err(|_| format!("invalid AMD GPU index in device {device:?}"))?;
+        if index < 0 {
+            return Err(format!("invalid negative GPU index {device:?}"));
+        }
+        let mut providers = if index == 0 && migraphx_allowed {
+            vec![EnrichmentProvider::MiGraphX]
+        } else {
+            vec![]
+        };
+        providers.push(EnrichmentProvider::Cpu);
+        return Ok(providers);
+    }
+
+    match upper.as_str() {
+        "" | "AUTO" | "GPU" => Ok(gpu(0)),
+        "CUDA" => Ok(vec![EnrichmentProvider::Cuda(0), EnrichmentProvider::Cpu]),
+        "CPU" => Ok(vec![EnrichmentProvider::Cpu]),
+        "OPENVINO" => Ok(vec![EnrichmentProvider::OpenVino, EnrichmentProvider::Cpu]),
+        "TENSORRT" => Ok(vec![
             EnrichmentProvider::TensorRt,
             EnrichmentProvider::Cuda(0),
             EnrichmentProvider::Cpu,
-        ],
-        id => {
-            let index: i32 = id.parse().map_err(|_| {
+        ]),
+        _ => {
+            let index: i32 = normalized.parse().map_err(|_| {
                 format!(
-                    "unknown device {id:?}, expected AUTO, GPU, CPU, OpenVINO, Tensorrt or a GPU index"
+                    "unknown device {device:?}, expected AUTO, GPU, CUDA, CUDA:<index>, MIGraphX, CPU, OpenVINO, Tensorrt or a GPU index"
                 )
             })?;
             if index < 0 {
-                return Err(format!("invalid negative GPU index {id:?}"));
+                return Err(format!("invalid negative GPU index {device:?}"));
             }
-            gpu(index)
+            Ok(gpu(index))
         }
-    })
+    }
 }
 
 pub fn enrichment_opt_level(model_type: &str) -> GraphOptimizationLevel {
@@ -518,10 +625,12 @@ impl Engine {
                     // the CPU options stand in for each other quietly, but hardware
                     // that was asked for and isn't there is worth knowing about
                     let on_cpu = matches!(provider, Provider::OpenVino | Provider::Cpu);
-                    let wanted_gpu = !matches!(config.device.as_str(), "AUTO" | "CPU" | "OpenVINO");
+                    let upper_device = config.device.trim().to_ascii_uppercase();
+                    let wanted_gpu =
+                        !matches!(upper_device.as_str(), "" | "AUTO" | "CPU" | "OPENVINO");
 
                     if wanted_gpu && on_cpu
-                        || config.device == "OpenVINO" && provider == Provider::Cpu
+                        || upper_device == "OPENVINO" && provider == Provider::Cpu
                     {
                         warning!(
                             "Device {} is not available, running on {} instead",
@@ -654,7 +763,16 @@ mod tests {
     }
 
     #[test]
-    fn devices_fall_back_to_the_cpu() {
+    fn devices_preserve_explicit_selections_and_fall_back_to_cpu() {
+        assert_eq!(
+            plan("", ModelType::Yolox).unwrap(),
+            vec![
+                Provider::MiGraphX,
+                Provider::Cuda(0),
+                Provider::OpenVino,
+                Provider::Cpu
+            ]
+        );
         assert_eq!(
             plan("AUTO", ModelType::Yolox).unwrap(),
             vec![
@@ -665,7 +783,46 @@ mod tests {
             ]
         );
         assert_eq!(
+            plan("GPU", ModelType::Yolox).unwrap(),
+            vec![
+                Provider::MiGraphX,
+                Provider::Cuda(0),
+                Provider::OpenVino,
+                Provider::Cpu
+            ]
+        );
+        assert_eq!(
+            plan("CUDA", ModelType::Yolox).unwrap(),
+            vec![Provider::Cuda(0), Provider::OpenVino, Provider::Cpu]
+        );
+        assert_eq!(
+            plan("CUDA:0", ModelType::Yolox).unwrap(),
+            vec![Provider::Cuda(0), Provider::OpenVino, Provider::Cpu]
+        );
+        assert_eq!(
+            plan("CUDA:1", ModelType::Yolox).unwrap(),
+            vec![Provider::Cuda(1), Provider::OpenVino, Provider::Cpu]
+        );
+        assert_eq!(
+            plan("MIGraphX", ModelType::Yolox).unwrap(),
+            vec![Provider::MiGraphX, Provider::OpenVino, Provider::Cpu]
+        );
+        assert_eq!(
+            plan("ROCm", ModelType::Yolox).unwrap(),
+            vec![Provider::MiGraphX, Provider::OpenVino, Provider::Cpu]
+        );
+        assert_eq!(
+            plan("MIGraphX", ModelType::Dfine).unwrap(),
+            vec![Provider::OpenVino, Provider::Cpu]
+        );
+        assert!(plan("CUDA:-1", ModelType::Yolox).is_err());
+        assert!(plan("MIGraphX:-1", ModelType::Yolox).is_err());
+        assert_eq!(
             plan("1", ModelType::Dfine).unwrap(),
+            vec![Provider::Cuda(1), Provider::OpenVino, Provider::Cpu]
+        );
+        assert_eq!(
+            plan("1", ModelType::Yolox).unwrap(),
             vec![Provider::Cuda(1), Provider::OpenVino, Provider::Cpu]
         );
         assert_eq!(
@@ -673,10 +830,19 @@ mod tests {
             vec![Provider::OpenVino, Provider::Cpu]
         );
         assert_eq!(
+            plan("cpu", ModelType::Yolox).unwrap(),
+            vec![Provider::OpenVino, Provider::Cpu]
+        );
+        assert_eq!(
+            plan("OpenVINO", ModelType::Yolox).unwrap(),
+            vec![Provider::OpenVino, Provider::Cpu]
+        );
+        assert_eq!(
             plan("Tensorrt", ModelType::Yolox).unwrap()[..2],
             [Provider::TensorRt, Provider::Cuda(0)]
         );
-        assert!(plan("GPU", ModelType::Yolox).is_err());
+        assert!(plan("-1", ModelType::Yolox).is_err());
+        assert!(plan("UNKNOWN", ModelType::Yolox).is_err());
     }
 
     #[test]
@@ -744,6 +910,22 @@ mod tests {
         assert_eq!(
             enrichment_plan("1", "arcface").unwrap(),
             vec![EnrichmentProvider::Cuda(1), EnrichmentProvider::Cpu]
+        );
+        assert_eq!(
+            enrichment_plan("CUDA:0", "arcface").unwrap(),
+            vec![EnrichmentProvider::Cuda(0), EnrichmentProvider::Cpu]
+        );
+        assert_eq!(
+            enrichment_plan("CUDA:1", "arcface").unwrap(),
+            vec![EnrichmentProvider::Cuda(1), EnrichmentProvider::Cpu]
+        );
+        assert_eq!(
+            enrichment_plan("MIGraphX", "arcface").unwrap(),
+            vec![EnrichmentProvider::MiGraphX, EnrichmentProvider::Cpu]
+        );
+        assert_eq!(
+            enrichment_plan("MIGraphX", "paddleocr").unwrap(),
+            vec![EnrichmentProvider::Cpu]
         );
         assert!(enrichment_plan("-1", "arcface").is_err());
         assert!(enrichment_plan("UNKNOWN", "arcface").is_err());

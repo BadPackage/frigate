@@ -78,13 +78,9 @@ type TriggerEmbeddingBody = {
 
 type TriggerViewProps = {
   selectedCamera: string;
-  setUnsavedChanges: React.Dispatch<React.SetStateAction<boolean>>;
 };
 
-export default function TriggerView({
-  selectedCamera,
-  setUnsavedChanges,
-}: TriggerViewProps) {
+export default function TriggerView({ selectedCamera }: TriggerViewProps) {
   const { t } = useTranslation("views/settings");
   const { data: config, mutate: updateConfig } =
     useSWR<FrigateConfig>("config");
@@ -219,7 +215,6 @@ export default function TriggerView({
                     ),
                     { position: "top-center" },
                   );
-                  setUnsavedChanges(false);
                 } else {
                   throw new Error(configResponse.statusText);
                 }
@@ -244,7 +239,7 @@ export default function TriggerView({
           setSelectedTrigger(null);
         });
     },
-    [t, updateConfig, selectedCamera, setUnsavedChanges],
+    [t, updateConfig, selectedCamera],
   );
 
   const onCreate = useCallback(
@@ -257,7 +252,6 @@ export default function TriggerView({
       actions: TriggerAction[],
       friendly_name: string,
     ) => {
-      setUnsavedChanges(true);
       saveToConfig(
         {
           enabled,
@@ -271,12 +265,11 @@ export default function TriggerView({
         false,
       );
     },
-    [saveToConfig, setUnsavedChanges],
+    [saveToConfig],
   );
 
   const onEdit = useCallback(
     (trigger: Trigger) => {
-      setUnsavedChanges(true);
       setIsLoading(true);
       if (selectedTrigger?.name && selectedTrigger.name !== trigger.name) {
         // Handle rename: delete old trigger, update config, then save new trigger
@@ -326,12 +319,11 @@ export default function TriggerView({
         saveToConfig(trigger, true);
       }
     },
-    [t, saveToConfig, selectedCamera, selectedTrigger, setUnsavedChanges],
+    [t, saveToConfig, selectedCamera, selectedTrigger],
   );
 
   const onDelete = useCallback(
     (name: string) => {
-      setUnsavedChanges(true);
       setIsLoading(true);
       axios
         .delete(`/trigger/embedding/${selectedCamera}/${name}`)
@@ -375,7 +367,6 @@ export default function TriggerView({
                       position: "top-center",
                     },
                   );
-                  setUnsavedChanges(false);
                 } else {
                   throw new Error(configResponse.statusText);
                 }
@@ -399,7 +390,7 @@ export default function TriggerView({
           setIsLoading(false);
         });
     },
-    [t, updateConfig, selectedCamera, setUnsavedChanges, config],
+    [t, updateConfig, selectedCamera, config],
   );
 
   useEffect(() => {
@@ -407,29 +398,32 @@ export default function TriggerView({
       setSelectedTrigger(null);
       setShowCreate(false);
       setShowDelete(false);
-      setUnsavedChanges(false);
       setTriggeredTrigger([]);
     }
-  }, [selectedCamera, setUnsavedChanges]);
+  }, [selectedCamera]);
 
   // for adding a trigger with event id via explore context menu
 
-  useSearchEffect("event_id", (eventId: string) => {
-    if (!config || isLoading || !isSemanticSearchEnabled) {
-      return false;
-    }
-    setShowCreate(true);
-    setSelectedTrigger({
-      enabled: true,
-      name: eventId,
-      friendly_name: "",
-      type: "thumbnail",
-      data: eventId,
-      threshold: 0.5,
-      actions: [],
-    });
-    return true;
-  });
+  useSearchEffect(
+    "event_id",
+    (eventId: string) => {
+      if (!config || isLoading || !isSemanticSearchEnabled) {
+        return false;
+      }
+      setShowCreate(true);
+      setSelectedTrigger({
+        enabled: true,
+        name: eventId,
+        friendly_name: "",
+        type: "thumbnail",
+        data: eventId,
+        threshold: 0.5,
+        actions: [],
+      });
+      return true;
+    },
+    true,
+  );
 
   if (!config || !selectedCamera) {
     return (
@@ -837,7 +831,6 @@ export default function TriggerView({
         onClose={() => {
           setShowCreate(false);
           setSelectedTrigger(null);
-          setUnsavedChanges(false);
         }}
         selectedCamera={selectedCamera}
         trigger={null}
@@ -855,7 +848,6 @@ export default function TriggerView({
         onCancel={() => {
           setShowCreate(false);
           setSelectedTrigger(null);
-          setUnsavedChanges(false);
         }}
       />
       <DeleteTriggerDialog
@@ -872,7 +864,6 @@ export default function TriggerView({
         onCancel={() => {
           setShowDelete(false);
           setSelectedTrigger(null);
-          setUnsavedChanges(false);
         }}
         onDelete={() => onDelete(selectedTrigger?.name ?? "")}
       />

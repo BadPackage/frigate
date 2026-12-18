@@ -1,2131 +1,345 @@
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { useTranslation } from "react-i18next";
+import { isMobile } from "react-device-detect";
+import {
+  LuChevronDown,
+  LuChevronRight,
+  LuSearch,
+  LuVideo,
+} from "react-icons/lu";
+import useSWR from "swr";
+import { useRestart } from "@/api/ws";
+import { useIsAdmin } from "@/hooks/use-is-admin";
+import { CameraNameLabel } from "@/components/camera/FriendlyNameLabel";
+import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { Drawer, DrawerContent, DrawerTrigger } from "@/components/ui/drawer";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
-import { Button } from "@/components/ui/button";
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactNode,
-} from "react";
-import useOptimisticState from "@/hooks/use-optimistic-state";
-import { isMobile } from "react-device-detect";
-import { FaVideo } from "react-icons/fa";
-import { CameraConfig, FrigateConfig } from "@/types/frigateConfig";
-import type { ConfigSectionData, JsonObject } from "@/types/configForm";
-import isEqual from "lodash/isEqual";
-import { maskCredentials } from "@/utils/credentialMask";
-import useSWR from "swr";
-import FilterSwitch from "@/components/filter/FilterSwitch";
-import { ZoneMaskFilterButton } from "@/components/filter/ZoneMaskFilter";
-import { PolygonType } from "@/types/canvas";
-import CameraManagementView from "@/views/settings/CameraManagementView";
-import MotionTunerView from "@/views/settings/MotionTunerView";
-import MasksAndZonesView from "@/views/settings/MasksAndZonesView";
-import UsersView from "@/views/settings/UsersView";
-import RolesView from "@/views/settings/RolesView";
-import UiSettingsView from "@/views/settings/UiSettingsView";
-import ProfilesView from "@/views/settings/ProfilesView";
-import MediaSyncSettingsView from "@/views/settings/MediaSyncSettingsView";
-import RegionGridSettingsView from "@/views/settings/RegionGridSettingsView";
-import RestreamsSettingsView from "@/views/settings/RestreamsSettingsView";
-import {
-  SingleSectionPage,
-  type SettingsPageProps,
-  type SectionStatus,
-} from "@/views/settings/SingleSectionPage";
-import { useSearchEffect } from "@/hooks/use-overlay-state";
-import {
-  allSettingsViews,
-  settingsViewGroups,
-  ALLOWED_VIEWS_FOR_VIEWER,
-  type SettingsType,
-} from "@/types/settings";
-import { useNavigate, useSearchParams } from "react-router-dom";
-import { useInitialCameraState } from "@/api/ws";
-import { useIsAdmin } from "@/hooks/use-is-admin";
-import { useTranslation } from "react-i18next";
-import { useAllCameraOverrides } from "@/hooks/use-config-override";
-import TriggerView from "@/views/settings/TriggerView";
-import { CameraNameLabel } from "@/components/camera/FriendlyNameLabel";
-import {
-  Sidebar,
-  SidebarContent,
-  SidebarGroup,
-  SidebarGroupLabel,
-  SidebarInset,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  SidebarMenuSub,
-  SidebarMenuSubButton,
-  SidebarMenuSubItem,
-  SidebarProvider,
-} from "@/components/ui/sidebar";
-import { cn } from "@/lib/utils";
-import Heading from "@/components/ui/heading";
-import { LuChevronRight } from "react-icons/lu";
-import Logo from "@/components/Logo";
-import {
-  MobilePage,
-  MobilePageContent,
-  MobilePageHeader,
-  MobilePageTitle,
-} from "@/components/mobile/MobilePage";
 import { Toaster } from "@/components/ui/sonner";
-import axios from "axios";
-import { toast } from "sonner";
-import { mutate } from "swr";
-import { RJSFSchema } from "@rjsf/utils";
-import {
-  buildConfigDataForPath,
-  flattenOverrides,
-  parseProfileFromSectionPath,
-  prepareSectionSavePayload,
-  PROFILE_ELIGIBLE_SECTIONS,
-} from "@/utils/configUtil";
-import type { ProfileState, ProfilesApiResponse } from "@/types/profile";
-import { getProfileColor } from "@/utils/profileColors";
-import { isReplayCamera } from "@/utils/cameraUtil";
-import { ProfileSectionDropdown } from "@/components/settings/ProfileSectionDropdown";
-import ActivityIndicator from "@/components/indicators/activity-indicator";
+import { ZoneMaskFilterButton } from "@/components/filter/ZoneMaskFilter";
 import RestartDialog from "@/components/overlay/dialog/RestartDialog";
-import SaveAllPreviewPopover, {
-  type SaveAllPreviewItem,
-} from "@/components/overlay/detail/SaveAllPreviewPopover";
-import { useRestart } from "@/api/ws";
+import SaveAllPreviewPopover from "@/components/overlay/detail/SaveAllPreviewPopover";
+import { ProfileSectionDropdown } from "@/components/settings/ProfileSectionDropdown";
+import type { FrigateConfig } from "@/types/frigateConfig";
+import type { PolygonType } from "@/types/canvas";
 import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
-import { TooltipPortal } from "@radix-ui/react-tooltip";
+  canOpenSetting,
+  settingsPages,
+  settingUrl,
+  topicNames,
+  topicUrl,
+} from "@/types/settings";
+import { isReplayCamera } from "@/utils/cameraUtil";
+import { cn } from "@/lib/utils";
+import SettingsDirectory from "@/views/settings/SettingsDirectory";
+import {
+  pendingPage,
+  useSettingsChanges,
+} from "@/views/settings/use-settings-changes";
+import { useSettingsProfiles } from "@/views/settings/use-settings-profiles";
 
-const parsePendingDataKey = (pendingDataKey: string) => {
-  if (pendingDataKey.includes("::")) {
-    const idx = pendingDataKey.indexOf("::");
-    return {
-      scope: "camera" as const,
-      cameraName: pendingDataKey.slice(0, idx),
-      sectionPath: pendingDataKey.slice(idx + 2),
-    };
-  }
-
-  return {
-    scope: "global" as const,
-    cameraName: undefined,
-    sectionPath: pendingDataKey,
-  };
-};
-
-const createSectionPage = (
-  sectionKey: string,
-  level: "global" | "camera",
-  options?: { showOverrideIndicator?: boolean },
-) => {
-  return (props: SettingsPageProps) => (
-    <SingleSectionPage
-      sectionKey={sectionKey}
-      level={level}
-      showOverrideIndicator={options?.showOverrideIndicator}
-      {...props}
-    />
-  );
-};
-
-const GlobalDetectSettingsPage = createSectionPage("detect", "global");
-const GlobalRecordingSettingsPage = createSectionPage("record", "global");
-const GlobalSnapshotsSettingsPage = createSectionPage("snapshots", "global");
-const GlobalFfmpegSettingsPage = createSectionPage("ffmpeg", "global");
-const GlobalMotionSettingsPage = createSectionPage("motion", "global");
-const GlobalObjectsSettingsPage = createSectionPage("objects", "global");
-const GlobalReviewSettingsPage = createSectionPage("review", "global");
-const GlobalAudioEventsSettingsPage = createSectionPage("audio", "global");
-const GlobalLivePlaybackSettingsPage = createSectionPage("live", "global");
-const GlobalTimestampStyleSettingsPage = createSectionPage(
-  "timestamp_style",
-  "global",
-);
-
-const SystemDatabaseSettingsPage = createSectionPage("database", "global");
-const SystemTlsSettingsPage = createSectionPage("tls", "global");
-const SystemAuthenticationSettingsPage = createSectionPage("auth", "global");
-const SystemNetworkingSettingsPage = createSectionPage("networking", "global");
-const SystemProxySettingsPage = createSectionPage("proxy", "global");
-const SystemUiSettingsPage = createSectionPage("ui", "global");
-const SystemLoggingSettingsPage = createSectionPage("logger", "global");
-const SystemEnvironmentVariablesSettingsPage = createSectionPage(
-  "environment_vars",
-  "global",
-);
-const SystemTelemetrySettingsPage = createSectionPage("telemetry", "global");
-const SystemBirdseyeSettingsPage = createSectionPage("birdseye", "global");
-const SystemDetectionModelsPage = createSectionPage("models", "global");
-const NotificationsSettingsPage = createSectionPage("notifications", "global");
-
-const SystemMqttSettingsPage = createSectionPage("mqtt", "global");
-const IntegrationSemanticSearchSettingsPage = createSectionPage(
-  "semantic_search",
-  "global",
-);
-const IntegrationGenerativeAiSettingsPage = createSectionPage(
-  "genai",
-  "global",
-);
-const IntegrationFaceRecognitionSettingsPage = createSectionPage(
-  "face_recognition",
-  "global",
-);
-const IntegrationLprSettingsPage = createSectionPage("lpr", "global");
-const IntegrationObjectClassificationSettingsPage = createSectionPage(
-  "classification",
-  "global",
-);
-const IntegrationAudioTranscriptionSettingsPage = createSectionPage(
-  "audio_transcription",
-  "global",
-);
-
-const CameraDetectSettingsPage = createSectionPage("detect", "camera");
-const CameraFfmpegSettingsPage = createSectionPage("ffmpeg", "camera");
-const CameraRecordingSettingsPage = createSectionPage("record", "camera");
-const CameraSnapshotsSettingsPage = createSectionPage("snapshots", "camera");
-const CameraMotionSettingsPage = createSectionPage("motion", "camera");
-const CameraObjectsSettingsPage = createSectionPage("objects", "camera");
-const CameraReviewSettingsPage = createSectionPage("review", "camera");
-const CameraAudioEventsSettingsPage = createSectionPage("audio", "camera");
-const CameraAudioTranscriptionSettingsPage = createSectionPage(
-  "audio_transcription",
-  "camera",
-);
-const CameraNotificationsSettingsPage = createSectionPage(
-  "notifications",
-  "camera",
-);
-const CameraLivePlaybackSettingsPage = createSectionPage("live", "camera");
-const CameraBirdseyeSettingsPage = createSectionPage("birdseye", "camera");
-const CameraFaceRecognitionSettingsPage = createSectionPage(
-  "face_recognition",
-  "camera",
-);
-const CameraLprSettingsPage = createSectionPage("lpr", "camera");
-const CameraMqttConfigSettingsPage = createSectionPage("mqtt", "camera", {
-  showOverrideIndicator: false,
-});
-const CameraOnvifSettingsPage = createSectionPage("onvif", "camera", {
-  showOverrideIndicator: false,
-});
-const CameraTimestampStyleSettingsPage = createSectionPage(
-  "timestamp_style",
-  "camera",
-);
-
-// Every section key in `settingsViewGroups` maps to the view that renders it.
-const SECTION_VIEWS = {
-  uiSettings: UiSettingsView,
-  profiles: ProfilesView,
-  cameraManagement: CameraManagementView,
-  globalDetect: GlobalDetectSettingsPage,
-  globalObjects: GlobalObjectsSettingsPage,
-  globalMotion: GlobalMotionSettingsPage,
-  globalFfmpeg: GlobalFfmpegSettingsPage,
-  globalRecording: GlobalRecordingSettingsPage,
-  globalSnapshots: GlobalSnapshotsSettingsPage,
-  globalReview: GlobalReviewSettingsPage,
-  globalAudioEvents: GlobalAudioEventsSettingsPage,
-  globalLivePlayback: GlobalLivePlaybackSettingsPage,
-  globalTimestampStyle: GlobalTimestampStyleSettingsPage,
-  cameraDetect: CameraDetectSettingsPage,
-  cameraObjects: CameraObjectsSettingsPage,
-  cameraMotion: CameraMotionSettingsPage,
-  motionTuner: MotionTunerView,
-  cameraFfmpeg: CameraFfmpegSettingsPage,
-  cameraRecording: CameraRecordingSettingsPage,
-  cameraSnapshots: CameraSnapshotsSettingsPage,
-  masksAndZones: MasksAndZonesView,
-  cameraReview: CameraReviewSettingsPage,
-  cameraAudioEvents: CameraAudioEventsSettingsPage,
-  cameraAudioTranscription: CameraAudioTranscriptionSettingsPage,
-  cameraBirdseye: CameraBirdseyeSettingsPage,
-  cameraLivePlayback: CameraLivePlaybackSettingsPage,
-  cameraNotifications: CameraNotificationsSettingsPage,
-  cameraFaceRecognition: CameraFaceRecognitionSettingsPage,
-  cameraLpr: CameraLprSettingsPage,
-  cameraOnvif: CameraOnvifSettingsPage,
-  cameraMqttConfig: CameraMqttConfigSettingsPage,
-  cameraTimestampStyle: CameraTimestampStyleSettingsPage,
-  integrationSemanticSearch: IntegrationSemanticSearchSettingsPage,
-  integrationGenerativeAi: IntegrationGenerativeAiSettingsPage,
-  integrationFaceRecognition: IntegrationFaceRecognitionSettingsPage,
-  integrationLpr: IntegrationLprSettingsPage,
-  integrationObjectClassification: IntegrationObjectClassificationSettingsPage,
-  triggers: TriggerView,
-  integrationAudioTranscription: IntegrationAudioTranscriptionSettingsPage,
-  systemGo2rtcStreams: RestreamsSettingsView,
-  systemDetectorsAndModel: SystemDetectionModelsPage,
-  systemDatabase: SystemDatabaseSettingsPage,
-  systemMqtt: SystemMqttSettingsPage,
-  systemBirdseye: SystemBirdseyeSettingsPage,
-  systemTls: SystemTlsSettingsPage,
-  systemAuthentication: SystemAuthenticationSettingsPage,
-  systemNetworking: SystemNetworkingSettingsPage,
-  systemProxy: SystemProxySettingsPage,
-  systemUi: SystemUiSettingsPage,
-  systemLogging: SystemLoggingSettingsPage,
-  systemEnvironmentVariables: SystemEnvironmentVariablesSettingsPage,
-  systemTelemetry: SystemTelemetrySettingsPage,
-  users: UsersView,
-  roles: RolesView,
-  notifications: NotificationsSettingsPage,
-  mediaSync: MediaSyncSettingsView,
-  regionGrid: RegionGridSettingsView,
-};
-
-const settingsGroups = settingsViewGroups.map((group) => ({
-  label: group.label,
-  items: group.views.map((key) => ({
-    key,
-    component: SECTION_VIEWS[key],
+const SingleSectionPage = lazy(() =>
+  import("@/views/settings/SingleSectionPage").then((module) => ({
+    default: module.SingleSectionPage,
   })),
-}));
-
-const CAMERA_SELECT_BUTTON_PAGES = [
-  "debug",
-  "cameraDetect",
-  "cameraFfmpeg",
-  "cameraRecording",
-  "cameraSnapshots",
-  "cameraMotion",
-  "cameraObjects",
-  "cameraReview",
-  "cameraAudioEvents",
-  "cameraAudioTranscription",
-  "cameraNotifications",
-  "cameraLivePlayback",
-  "cameraBirdseye",
-  "cameraFaceRecognition",
-  "cameraLpr",
-  "cameraMqttConfig",
-  "cameraOnvif",
-  "cameraTimestampStyle",
-  "masksAndZones",
-  "motionTuner",
-  "triggers",
-  "regionGrid",
-];
-
-const CAMERA_SECTION_MAPPING: Record<string, SettingsType> = {
-  detect: "cameraDetect",
-  ffmpeg: "cameraFfmpeg",
-  record: "cameraRecording",
-  snapshots: "cameraSnapshots",
-  motion: "cameraMotion",
-  objects: "cameraObjects",
-  review: "cameraReview",
-  audio: "cameraAudioEvents",
-  audio_transcription: "cameraAudioTranscription",
-  notifications: "cameraNotifications",
-  live: "cameraLivePlayback",
-  birdseye: "cameraBirdseye",
-  face_recognition: "cameraFaceRecognition",
-  lpr: "cameraLpr",
-  mqtt: "cameraMqttConfig",
-  onvif: "cameraOnvif",
-  timestamp_style: "cameraTimestampStyle",
-};
-
-// Reverse mapping: page key → config section key
-const REVERSE_CAMERA_SECTION_MAPPING: Record<string, string> =
-  Object.fromEntries(
-    Object.entries(CAMERA_SECTION_MAPPING).map(([section, page]) => [
-      page,
-      section,
-    ]),
-  );
-// masksAndZones is a composite page, not in CAMERA_SECTION_MAPPING
-REVERSE_CAMERA_SECTION_MAPPING["masksAndZones"] = "masksAndZones";
-
-// Pages where the profile dropdown should appear
-const PROFILE_DROPDOWN_PAGES = new Set(
-  Object.entries(REVERSE_CAMERA_SECTION_MAPPING)
-    .filter(
-      ([, sectionKey]) =>
-        PROFILE_ELIGIBLE_SECTIONS.has(sectionKey) ||
-        sectionKey === "masksAndZones",
-    )
-    .map(([pageKey]) => pageKey),
 );
-
-const GLOBAL_SECTION_MAPPING: Record<string, SettingsType> = {
-  detect: "globalDetect",
-  ffmpeg: "globalFfmpeg",
-  record: "globalRecording",
-  snapshots: "globalSnapshots",
-  motion: "globalMotion",
-  objects: "globalObjects",
-  review: "globalReview",
-  audio: "globalAudioEvents",
-  live: "globalLivePlayback",
-  timestamp_style: "globalTimestampStyle",
-  notifications: "notifications",
+const customViews = {
+  uiSettings: lazy(() => import("@/views/settings/UiSettingsView")),
+  profiles: lazy(() => import("@/views/settings/ProfilesView")),
+  cameraManagement: lazy(() => import("@/views/settings/CameraManagementView")),
+  motionTuner: lazy(() => import("@/views/settings/MotionTunerView")),
+  masksAndZones: lazy(() => import("@/views/settings/MasksAndZonesView")),
+  triggers: lazy(() => import("@/views/settings/TriggerView")),
+  systemGo2rtcStreams: lazy(
+    () => import("@/views/settings/RestreamsSettingsView"),
+  ),
+  users: lazy(() => import("@/views/settings/UsersView")),
+  roles: lazy(() => import("@/views/settings/RolesView")),
+  mediaSync: lazy(() => import("@/views/settings/MediaSyncSettingsView")),
+  regionGrid: lazy(() => import("@/views/settings/RegionGridSettingsView")),
 };
-
-const ENRICHMENTS_SECTION_MAPPING: Record<string, SettingsType> = {
-  semantic_search: "integrationSemanticSearch",
-  genai: "integrationGenerativeAi",
-  face_recognition: "integrationFaceRecognition",
-  lpr: "integrationLpr",
-  classification: "integrationObjectClassification",
-  audio_transcription: "integrationAudioTranscription",
-};
-
-const SYSTEM_SECTION_MAPPING: Record<string, SettingsType> = {
-  go2rtc_streams: "systemGo2rtcStreams",
-  database: "systemDatabase",
-  mqtt: "systemMqtt",
-  tls: "systemTls",
-  auth: "systemAuthentication",
-  networking: "systemNetworking",
-  proxy: "systemProxy",
-  ui: "systemUi",
-  logger: "systemLogging",
-  environment_vars: "systemEnvironmentVariables",
-  telemetry: "systemTelemetry",
-  birdseye: "systemBirdseye",
-  models: "systemDetectorsAndModel",
-};
-
-const CAMERA_SECTION_KEYS = new Set<SettingsType>(
-  Object.values(CAMERA_SECTION_MAPPING),
-);
-
-const getCurrentComponent = (page: SettingsType) => {
-  for (const group of settingsGroups) {
-    for (const item of group.items) {
-      if (item.key === page) {
-        return item.component;
-      }
-    }
-  }
-  return null;
-};
-
-function MobileMenuItem({
-  item,
-  onSelect,
-  onClose,
-  className,
-  label,
-}: {
-  item: { key: string };
-  onSelect: (key: string) => void;
-  onClose?: () => void;
-  className?: string;
-  label?: ReactNode;
-}) {
-  const { t } = useTranslation(["views/settings"]);
-
-  return (
-    <div
-      className={cn(
-        "inline-flex h-10 w-full cursor-pointer items-center rounded-md px-4 py-2 text-sm font-medium whitespace-nowrap text-primary-variant disabled:pointer-events-none disabled:opacity-50",
-        className,
-      )}
-      onClick={() => {
-        onSelect(item.key);
-        onClose?.();
-      }}
-    >
-      <div className="w-full">
-        {label ?? <div>{t("menu." + item.key)}</div>}
-      </div>
-    </div>
-  );
-}
 
 export default function Settings() {
   const { t } = useTranslation(["views/settings"]);
-  const [page, setPage] = useState<SettingsType>("uiSettings");
-  const [pageToggle, setPageToggle] = useOptimisticState(page, setPage, 100);
-  const [contentMobileOpen, setContentMobileOpen] = useState(false);
-  const [sectionStatusByKey, setSectionStatusByKey] = useState<
-    Partial<Record<SettingsType, SectionStatus>>
-  >({});
-  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(
-    () =>
-      new Set(
-        settingsGroups.filter((g) => g.items.length > 1).map((g) => g.label),
-      ),
-  );
-
-  const toggleGroupCollapsed = useCallback((label: string) => {
-    setCollapsedGroups((prev) => {
-      const next = new Set(prev);
-      if (next.has(label)) {
-        next.delete(label);
-      } else {
-        next.add(label);
-      }
-      return next;
-    });
-  }, []);
-
-  // Auto-expand the group containing the active page whenever pageToggle changes
-  useEffect(() => {
-    const containingGroup = settingsGroups.find((group) =>
-      group.items.some((item) => item.key === pageToggle),
-    );
-    if (!containingGroup) return;
-    setCollapsedGroups((prev) => {
-      if (!prev.has(containingGroup.label)) return prev;
-      const next = new Set(prev);
-      next.delete(containingGroup.label);
-      return next;
-    });
-  }, [pageToggle]);
-
-  const { data: config } = useSWR<FrigateConfig>("config");
-  const { data: profilesData } = useSWR<ProfilesApiResponse>("profiles");
-
-  const [searchParams] = useSearchParams();
-
   const isAdmin = useIsAdmin();
-
-  // for unmasked restream sources
-  const { data: rawPaths } = useSWR<{
-    restream: { streams: Record<string, string | string[]> };
-  }>(isAdmin ? "config/raw_paths" : null);
-
-  const visibleSettingsViews = !isAdmin
-    ? ALLOWED_VIEWS_FOR_VIEWER
-    : allSettingsViews;
-
-  const [unsavedChanges, setUnsavedChanges] = useState(false);
-  const [confirmationDialogOpen, setConfirmationDialogOpen] = useState(false);
-
-  // Store pending form data keyed by "sectionKey" or "cameraName::sectionKey"
-  const [pendingDataBySection, setPendingDataBySection] = useState<
-    Record<string, ConfigSectionData>
-  >({});
-
-  const [editingProfile, setEditingProfile] = useState<
-    Record<string, string | null>
-  >({});
-
-  // drop pending edits for a camera or profile that no longer exists
-  useEffect(() => {
-    if (!config) return;
-    const isStale = (camera: string, profile?: string | null) =>
-      !config.cameras[camera] || (!!profile && !config.profiles?.[profile]);
-    const prune = <T,>(
-      prev: Record<string, T>,
-      stale: (key: string, value: T) => boolean,
-    ) => {
-      const next = Object.fromEntries(
-        Object.entries(prev).filter(([key, value]) => !stale(key, value)),
-      );
-      return Object.keys(next).length === Object.keys(prev).length
-        ? prev
-        : next;
-    };
-    setEditingProfile((prev) => prune(prev, isStale));
-    setPendingDataBySection((prev) =>
-      prune(prev, (key) => {
-        const [camera, section] = key.split("::");
-        return (
-          section !== undefined &&
-          isStale(camera, parseProfileFromSectionPath(section).profileName)
-        );
-      }),
-    );
-  }, [config]);
-
-  const [profilesUIEnabled, setProfilesUIEnabled] = useState(false);
-
-  const allProfileNames = useMemo(() => {
-    if (!config?.profiles) return [];
-    return Object.keys(config.profiles).sort();
-  }, [config]);
-
-  const profileFriendlyNames = useMemo(() => {
-    const map = new Map<string, string>();
-    if (profilesData?.profiles) {
-      profilesData.profiles.forEach((p) => map.set(p.name, p.friendly_name));
-    }
-    return map;
-  }, [profilesData]);
-
-  const navigate = useNavigate();
-
-  const cameras = useMemo(() => {
-    if (!config) {
-      return [];
-    }
-
-    return Object.values(config.cameras)
-      .filter((conf) => conf.enabled_in_config && !isReplayCamera(conf.name))
-      .sort((aConf, bConf) => aConf.ui.order - bConf.ui.order);
-  }, [config]);
-
-  const [selectedCamera, setSelectedCamera] = useState<string>(
-    () => searchParams.get("camera") ?? "",
+  const [params, setParams] = useSearchParams();
+  const page = settingsPages.find(
+    ({ key }) => key === params.get("page") && canOpenSetting(key, isAdmin),
   );
-
-  const cameraOverrides = useAllCameraOverrides(config, selectedCamera);
-
-  const { payload: allCameraStates } = useInitialCameraState(
-    cameras.length > 0 ? cameras[0].name : "",
-    true,
+  const topic =
+    page?.topic ??
+    topicNames.find((id) => id === params.get("topic") && isAdmin);
+  const cameraPage = page?.level === "camera";
+  const { data: config } = useSWR<FrigateConfig>("config");
+  const cameras = useMemo(
+    () =>
+      Object.values(config?.cameras ?? {})
+        .filter((cam) => cam.enabled_in_config && !isReplayCamera(cam.name))
+        .sort((a, b) => a.ui.order - b.ui.order),
+    [config],
   );
-
-  const cameraEnabledStates = useMemo(() => {
-    const states: Record<string, boolean> = {};
-    if (allCameraStates) {
-      Object.entries(allCameraStates).forEach(([camName, state]) => {
-        states[camName] = state.config?.enabled ?? false;
-      });
-    }
-    // fallback to config if ws data isn’t available yet
-    cameras.forEach((cam) => {
-      if (!(cam.name in states)) {
-        states[cam.name] = cam.enabled;
-      }
-    });
-    return states;
-  }, [allCameraStates, cameras]);
-
+  const requested = cameras.find((cam) => cam.name === params.get("camera"));
+  const selectedCamera =
+    (requested && (requested.enabled || page?.key === "cameraReview")
+      ? requested
+      : (cameras.find((cam) => cam.enabled) ?? cameras[0])
+    )?.name ?? "";
   const [filterZoneMask, setFilterZoneMask] = useState<PolygonType[]>();
-
-  const [isSavingAll, setIsSavingAll] = useState(false);
-  const [isAnySectionSaving, setIsAnySectionSaving] = useState(false);
-  const [restartDialogOpen, setRestartDialogOpen] = useState(false);
-  const { send: sendRestart } = useRestart();
-  const { data: fullSchema } = useSWR<RJSFSchema>("config/schema.json");
-
-  const hasPendingChanges = Object.keys(pendingDataBySection).length > 0;
-  const hasPendingValidationErrors = useMemo(
-    () =>
-      Object.values(sectionStatusByKey).some(
-        (status) => !!status && status.hasChanges && status.hasValidationErrors,
-      ),
-    [sectionStatusByKey],
-  );
-  const pendingChangesPreview = useMemo<SaveAllPreviewItem[]>(() => {
-    if (!config || !fullSchema) return [];
-
-    const items: SaveAllPreviewItem[] = [];
-    Object.entries(pendingDataBySection).forEach(
-      ([pendingDataKey, pendingData]) => {
-        const payload = prepareSectionSavePayload({
-          pendingDataKey,
-          pendingData,
-          config,
-          fullSchema,
-        });
-
-        if (!payload) return;
-
-        const { scope, cameraName, sectionPath } =
-          parsePendingDataKey(pendingDataKey);
-        const { isProfile, profileName, actualSection } =
-          parseProfileFromSectionPath(sectionPath);
-        const flattened = flattenOverrides(payload.sanitizedOverrides);
-        const displaySection = isProfile ? actualSection : sectionPath;
-
-        flattened.forEach(({ path, value }) => {
-          const fieldPath = path ? `${displaySection}.${path}` : displaySection;
-          items.push({
-            scope,
-            cameraName,
-            profileName: isProfile
-              ? (profileFriendlyNames.get(profileName!) ?? profileName)
-              : undefined,
-            fieldPath,
-            value,
-          });
-        });
-      },
-    );
-
-    // restreams aren't schema-backed, so build their preview items directly
-    if ("go2rtc_streams" in pendingDataBySection) {
-      const live =
-        (pendingDataBySection["go2rtc_streams"] as Record<string, string[]>) ??
-        {};
-      const saved: Record<string, string[]> = {};
-      for (const [name, urls] of Object.entries(
-        rawPaths?.restream?.streams ?? {},
-      )) {
-        saved[name] = Array.isArray(urls) ? urls : [urls];
-      }
-
-      for (const [name, urls] of Object.entries(live)) {
-        if (name in saved && isEqual(urls, saved[name])) continue;
-        const masked = urls.map((url) => maskCredentials(url));
-        items.push({
-          scope: "global",
-          fieldPath: `restream.streams.${name}`,
-          value: masked.length === 1 ? masked[0] : masked,
-        });
-      }
-
-      // Deleted streams (present in saved config, absent from pending)
-      for (const name of Object.keys(saved)) {
-        if (name in live) continue;
-        items.push({
-          scope: "global",
-          fieldPath: `restream.streams.${name}`,
-          value: "",
-        });
-      }
-    }
-
-    return items.sort((left, right) => {
-      const scopeCompare = left.scope.localeCompare(right.scope);
-      if (scopeCompare !== 0) return scopeCompare;
-      const cameraCompare = (left.cameraName ?? "").localeCompare(
-        right.cameraName ?? "",
-      );
-      if (cameraCompare !== 0) return cameraCompare;
-      return left.fieldPath.localeCompare(right.fieldPath);
-    });
-  }, [
+  const currentSectionKey = cameraPage ? (page.section ?? page.key) : undefined;
+  const profiles = useSettingsProfiles(
     config,
-    fullSchema,
-    pendingDataBySection,
-    profileFriendlyNames,
-    rawPaths,
-  ]);
-
-  // Map a pendingDataKey to SettingsType menu key for clearing section status
-  const pendingKeyToMenuKey = useCallback(
-    (pendingDataKey: string): SettingsType | undefined => {
-      let sectionPath: string;
-      let level: "global" | "camera";
-
-      if (pendingDataKey.includes("::")) {
-        sectionPath = pendingDataKey.slice(pendingDataKey.indexOf("::") + 2);
-        level = "camera";
-      } else {
-        sectionPath = pendingDataKey;
-        level = "global";
-      }
-
-      // For profile keys like "profiles.armed.detect", extract the actual section
-      const { actualSection } = parseProfileFromSectionPath(sectionPath);
-
-      if (level === "camera") {
-        return CAMERA_SECTION_MAPPING[actualSection] as
-          SettingsType | undefined;
-      }
-      return (
-        (GLOBAL_SECTION_MAPPING[actualSection] as SettingsType | undefined) ??
-        (ENRICHMENTS_SECTION_MAPPING[actualSection] as
-          SettingsType | undefined) ??
-        (SYSTEM_SECTION_MAPPING[actualSection] as SettingsType | undefined)
-      );
-    },
-    [],
-  );
-
-  // Show save/undo all buttons only when at least one pending change lives
-  // outside the currently visible page. Map each pending key to its menu key
-  // so a page hosting several config-sections still counts as one.
-  const showSaveAllButtons = useMemo(() => {
-    const pendingKeys = Object.keys(pendingDataBySection);
-    if (pendingKeys.length === 0) return false;
-
-    for (const key of pendingKeys) {
-      const menuKey = pendingKeyToMenuKey(key);
-      if (menuKey !== pageToggle) return true;
-      if (key.includes("::")) {
-        const cameraName = key.slice(0, key.indexOf("::"));
-        if (cameraName !== selectedCamera) return true;
-      }
-    }
-    return false;
-  }, [pendingDataBySection, pendingKeyToMenuKey, pageToggle, selectedCamera]);
-
-  const handleSaveAll = useCallback(async () => {
-    if (
-      !config ||
-      !fullSchema ||
-      !hasPendingChanges ||
-      hasPendingValidationErrors
-    )
-      return;
-
-    setIsSavingAll(true);
-    let successCount = 0;
-    let failCount = 0;
-    let anyNeedsRestart = false;
-    const savedKeys: string[] = [];
-    // Pending entries that have been successfully PUT — cleared in one batch
-    // after `mutate("config")` resolves
-    const keysToClear: string[] = [];
-
-    // restreams are owned by RestreamsSettingsView
-    if ("go2rtc_streams" in pendingDataBySection) {
-      try {
-        const liveStreams =
-          (pendingDataBySection["go2rtc_streams"] as Record<
-            string,
-            string[]
-          >) ?? {};
-        const streamsPayload: Record<string, string[] | string> = {
-          ...liveStreams,
-        };
-        const deletedStreamNames = Object.keys(
-          config.restream?.streams ?? {},
-        ).filter((name) => !(name in liveStreams));
-        for (const deleted of deletedStreamNames) {
-          streamsPayload[deleted] = "";
-        }
-
-        await axios.put("config/set", {
-          requires_restart: 0,
-          config_data: { restream: { streams: streamsPayload } },
-        });
-
-        const restreamUpdates: Promise<unknown>[] = [];
-        for (const [streamName, urls] of Object.entries(liveStreams)) {
-          if (urls[0]) {
-            restreamUpdates.push(
-              axios.put(
-                `restream/streams/${streamName}?src=${encodeURIComponent(urls[0])}`,
-              ),
-            );
-          }
-        }
-        for (const deleted of deletedStreamNames) {
-          restreamUpdates.push(axios.delete(`restream/streams/${deleted}`));
-        }
-        await Promise.allSettled(restreamUpdates);
-
-        keysToClear.push("go2rtc_streams");
-        savedKeys.push("go2rtc_streams");
-        successCount++;
-      } catch (error) {
-        // eslint-disable-next-line no-console
-        console.error("Save All – error saving restreams", error);
-        failCount++;
-      }
-    }
-
-    const pendingKeys = Object.keys(pendingDataBySection).filter(
-      (key) => key !== "go2rtc_streams",
-    );
-
-    for (const key of pendingKeys) {
-      const pendingData = pendingDataBySection[key];
-
-      try {
-        const payload = prepareSectionSavePayload({
-          pendingDataKey: key,
-          pendingData,
-          config,
-          fullSchema,
-        });
-
-        if (!payload) {
-          // No actual overrides — schedule the pending entry for clearing
-          keysToClear.push(key);
-          successCount++;
-          continue;
-        }
-
-        const configData = buildConfigDataForPath(
-          payload.basePath,
-          payload.sanitizedOverrides,
-        );
-        await axios.put("config/set", {
-          requires_restart: payload.needsRestart ? 1 : 0,
-          update_topic: payload.updateTopic,
-          config_data: configData,
-          ...(payload.replacePaths?.length
-            ? { replace_paths: payload.replacePaths }
-            : {}),
-        });
-
-        if (payload.needsRestart) {
-          anyNeedsRestart = true;
-        }
-
-        // Defer clearing the pending entry until after mutate("config") resolves
-        keysToClear.push(key);
-        savedKeys.push(key);
-        successCount++;
-      } catch (error) {
-        // eslint-disable-next-line no-console
-        console.error("Save All – error saving", key, error);
-        failCount++;
-      }
-    }
-
-    // Refresh config from server once — must complete before clearing the
-    // pending entries so consumers don't observe a moment where pending is
-    // empty AND config is still stale
-    await mutate("config");
-    mutate("config/raw_paths");
-
-    if (keysToClear.length > 0) {
-      setPendingDataBySection((prev) => {
-        const next = { ...prev };
-        for (const key of keysToClear) {
-          delete next[key];
-        }
-        return next;
-      });
-    }
-
-    if (savedKeys.length > 0) {
-      setSectionStatusByKey((prev) => {
-        const updated = { ...prev };
-        for (const key of savedKeys) {
-          const menuKey = pendingKeyToMenuKey(key);
-          if (menuKey && updated[menuKey]) {
-            updated[menuKey] = {
-              ...updated[menuKey],
-              hasChanges: false,
-              hasValidationErrors: false,
-            };
-          }
-        }
-        return updated;
-      });
-    }
-
-    const totalCount = successCount + failCount;
-    if (failCount === 0) {
-      if (anyNeedsRestart) {
-        toast.success(
-          t("toast.saveAllSuccessRestartRequired", {
-            ns: "views/settings",
-            count: successCount,
-          }),
-          {
-            duration: 10000,
-            action: (
-              <a onClick={() => setRestartDialogOpen(true)}>
-                <Button>
-                  {t("restart.button", { ns: "components/dialog" })}
-                </Button>
-              </a>
-            ),
-          },
-        );
-      } else {
-        toast.success(
-          t("toast.saveAllSuccess", {
-            ns: "views/settings",
-            count: successCount,
-          }),
-        );
-      }
-    } else if (successCount > 0) {
-      toast.warning(
-        t("toast.saveAllPartial", {
-          ns: "views/settings",
-          count: totalCount,
-          successCount,
-          totalCount,
-          failCount,
-        }),
-      );
-    } else {
-      toast.error(t("toast.saveAllFailure", { ns: "views/settings" }));
-    }
-
-    setIsSavingAll(false);
-  }, [
-    config,
-    fullSchema,
-    hasPendingChanges,
-    hasPendingValidationErrors,
-    pendingDataBySection,
-    pendingKeyToMenuKey,
-    t,
-  ]);
-
-  const handleUndoAll = useCallback(() => {
-    const pendingKeys = Object.keys(pendingDataBySection);
-    if (pendingKeys.length === 0) return;
-
-    setPendingDataBySection({});
-    setUnsavedChanges(false);
-    setEditingProfile({});
-
-    setSectionStatusByKey((prev) => {
-      const updated = { ...prev };
-      for (const key of pendingKeys) {
-        const menuKey = pendingKeyToMenuKey(key);
-        if (menuKey && updated[menuKey]) {
-          updated[menuKey] = {
-            ...updated[menuKey],
-            hasChanges: false,
-            hasValidationErrors: false,
-          };
-        }
-      }
-      return updated;
-    });
-  }, [pendingDataBySection, pendingKeyToMenuKey]);
-
-  const handleDialog = useCallback(
-    (save: boolean) => {
-      if (unsavedChanges && save) {
-        handleSaveAll();
-      }
-      setConfirmationDialogOpen(false);
-      setUnsavedChanges(false);
-    },
-    [unsavedChanges, handleSaveAll],
-  );
-
-  useEffect(() => {
-    if (cameras.length > 0) {
-      if (!selectedCamera) {
-        const firstEnabledCamera =
-          cameras.find((cam) => cameraEnabledStates[cam.name]) || cameras[0];
-        setSelectedCamera(firstEnabledCamera.name);
-      } else if (
-        !cameraEnabledStates[selectedCamera] &&
-        pageToggle !== "cameraReview"
-      ) {
-        // Switch to first enabled camera if current one is disabled, unless on "camera settings" page
-        const firstEnabledCamera =
-          cameras.find((cam) => cameraEnabledStates[cam.name]) || cameras[0];
-        if (firstEnabledCamera.name !== selectedCamera) {
-          setSelectedCamera(firstEnabledCamera.name);
-        }
-      }
-    }
-  }, [cameras, selectedCamera, cameraEnabledStates, pageToggle]);
-
-  useSearchEffect("page", (page: string) => {
-    if (allSettingsViews.includes(page as SettingsType)) {
-      // Restrict viewer to UI settings
-      if (
-        !isAdmin &&
-        !ALLOWED_VIEWS_FOR_VIEWER.includes(page as SettingsType)
-      ) {
-        setPageToggle("uiSettings");
-      } else {
-        setPageToggle(page as SettingsType);
-      }
-      if (isMobile) {
-        setContentMobileOpen(true);
-      }
-    }
-    // don't clear url params if we're creating a new object mask
-    return !(searchParams.has("object_mask") || searchParams.has("event_id"));
-  });
-
-  useSearchEffect("camera", (camera: string) => {
-    // the config drives the camera list, so keep the param until it loads
-    // rather than consuming it against an empty list
-    if (cameras.length === 0) {
-      return false;
-    }
-
-    const cameraNames = cameras.map((c) => c.name);
-    if (cameraNames.includes(camera)) {
-      setSelectedCamera(camera);
-      if (isMobile) {
-        setContentMobileOpen(true);
-      }
-    }
-    // don't clear url params if we're creating a new object mask or trigger
-    return !(searchParams.has("object_mask") || searchParams.has("event_id"));
-  });
-
-  useEffect(() => {
-    if (!contentMobileOpen) {
-      document.title = t("documentTitle.default");
-    }
-  }, [t, contentMobileOpen]);
-
-  const handleSelectProfile = useCallback(
-    (camera: string, _section: string, profile: string | null) => {
-      setEditingProfile((prev) => {
-        if (profile === null) {
-          const { [camera]: _, ...rest } = prev;
-          return rest;
-        }
-        return { ...prev, [camera]: profile };
-      });
-    },
-    [],
-  );
-
-  const handleDeleteProfileSection = useCallback(
-    async (camera: string, section: string, profile: string) => {
-      try {
-        await axios.put("config/set", {
-          requires_restart: 0,
-          config_data: {
-            cameras: {
-              [camera]: {
-                profiles: {
-                  [profile]: {
-                    [section]: "",
-                  },
-                },
-              },
-            },
-          },
-        });
-        await mutate("config");
-        handleSelectProfile(camera, section, null);
-        toast.success(
-          t("profiles.deleteSectionSuccess", {
-            ns: "views/settings",
-            section: t(`configForm.sections.${section}`, {
-              ns: "views/settings",
-              defaultValue: section,
-            }),
-            profile: profileFriendlyNames.get(profile) ?? profile,
-          }),
-        );
-      } catch {
-        toast.error(t("toast.save.error.title", { ns: "common" }));
-      }
-    },
-    [handleSelectProfile, profileFriendlyNames, t],
-  );
-
-  const profileState: ProfileState = useMemo(
-    () => ({
-      editingProfile,
-      allProfileNames,
-      profileFriendlyNames,
-      onSelectProfile: handleSelectProfile,
-      onDeleteProfileSection: handleDeleteProfileSection,
-    }),
-    [
-      editingProfile,
-      allProfileNames,
-      profileFriendlyNames,
-      handleSelectProfile,
-      handleDeleteProfileSection,
-    ],
-  );
-
-  // Header profile dropdown: derive section key from current page
-  const currentSectionKey = useMemo(
-    () => REVERSE_CAMERA_SECTION_MAPPING[pageToggle] ?? null,
-    [pageToggle],
-  );
-
-  const headerEditingProfile = useMemo(() => {
-    if (!selectedCamera || !currentSectionKey) return null;
-    return editingProfile[selectedCamera] ?? null;
-  }, [selectedCamera, currentSectionKey, editingProfile]);
-
-  const showProfileDropdown =
-    PROFILE_DROPDOWN_PAGES.has(pageToggle) &&
-    !!selectedCamera &&
-    (allProfileNames.length > 0 || profilesUIEnabled);
-
-  const headerHasProfileData = useCallback(
-    (profileName: string): boolean => {
-      if (!config || !selectedCamera || !currentSectionKey) return false;
-      const profileData =
-        config.cameras[selectedCamera]?.profiles?.[profileName];
-      if (!profileData) return false;
-
-      if (currentSectionKey === "masksAndZones") {
-        const hasZones =
-          profileData.zones && Object.keys(profileData.zones).length > 0;
-        const hasMotionMasks =
-          profileData.motion?.mask &&
-          Object.keys(profileData.motion.mask).length > 0;
-        const hasObjectMasks =
-          (profileData.objects?.mask &&
-            Object.keys(profileData.objects.mask).length > 0) ||
-          (profileData.objects?.filters &&
-            Object.values(profileData.objects.filters).some(
-              (f) => f.mask && Object.keys(f.mask).length > 0,
-            ));
-        return !!(hasZones || hasMotionMasks || hasObjectMasks);
-      }
-
-      return !!profileData[currentSectionKey as keyof typeof profileData];
-    },
-    [config, selectedCamera, currentSectionKey],
-  );
-
-  const handleDeleteProfileForCurrentSection = useCallback(
-    async (profileName: string) => {
-      if (!selectedCamera || !currentSectionKey) return;
-
-      if (currentSectionKey === "masksAndZones") {
-        try {
-          const profileData =
-            config?.cameras?.[selectedCamera]?.profiles?.[profileName];
-          if (!profileData) return;
-
-          // Build a targeted delete payload that only removes mask-related
-          // sub-keys, not the entire motion/objects sections
-          const deletePayload: JsonObject = {};
-
-          if (profileData.zones !== undefined) {
-            deletePayload.zones = "";
-          }
-
-          if (profileData.motion?.mask !== undefined) {
-            deletePayload.motion = { mask: "" };
-          }
-
-          if (profileData.objects) {
-            const objDelete: JsonObject = {};
-            if (profileData.objects.mask !== undefined) {
-              objDelete.mask = "";
-            }
-            if (profileData.objects.filters) {
-              const filtersDelete: JsonObject = {};
-              for (const [filterName, filterVal] of Object.entries(
-                profileData.objects.filters,
-              )) {
-                if (filterVal.mask !== undefined) {
-                  filtersDelete[filterName] = { mask: "" };
-                }
-              }
-              if (Object.keys(filtersDelete).length > 0) {
-                objDelete.filters = filtersDelete;
-              }
-            }
-            if (Object.keys(objDelete).length > 0) {
-              deletePayload.objects = objDelete;
-            }
-          }
-
-          if (Object.keys(deletePayload).length === 0) return;
-
-          await axios.put("config/set", {
-            requires_restart: 0,
-            config_data: {
-              cameras: {
-                [selectedCamera]: {
-                  profiles: {
-                    [profileName]: deletePayload,
-                  },
-                },
-              },
-            },
-          });
-          await mutate("config");
-          handleSelectProfile(selectedCamera, "masksAndZones", null);
-          toast.success(
-            t("profiles.deleteSectionSuccess", {
-              ns: "views/settings",
-              section: t("configForm.sections.masksAndZones", {
-                ns: "views/settings",
-              }),
-              profile: profileFriendlyNames.get(profileName) ?? profileName,
-            }),
-          );
-        } catch {
-          toast.error(t("toast.save.error.title", { ns: "common" }));
-        }
-      } else {
-        await handleDeleteProfileSection(
-          selectedCamera,
-          currentSectionKey,
-          profileName,
-        );
-      }
-    },
-    [
-      selectedCamera,
-      currentSectionKey,
-      config,
-      handleSelectProfile,
-      handleDeleteProfileSection,
-      profileFriendlyNames,
-      t,
-    ],
-  );
-
-  const handleSectionStatusChange = useCallback(
-    (sectionKey: string, level: "global" | "camera", status: SectionStatus) => {
-      let menuKey: string;
-      if (level === "camera") {
-        menuKey = CAMERA_SECTION_MAPPING[sectionKey] || sectionKey;
-      } else {
-        menuKey =
-          GLOBAL_SECTION_MAPPING[sectionKey] ||
-          ENRICHMENTS_SECTION_MAPPING[sectionKey] ||
-          SYSTEM_SECTION_MAPPING[sectionKey] ||
-          sectionKey;
-      }
-
-      setSectionStatusByKey((prev) => ({
-        ...prev,
-        [menuKey]: status,
-      }));
-    },
-    [],
-  );
-
-  const handlePendingDataChange = useCallback(
-    (
-      sectionKey: string,
-      cameraName: string | undefined,
-      data: ConfigSectionData | null,
-    ) => {
-      const pendingDataKey = cameraName
-        ? `${cameraName}::${sectionKey}`
-        : sectionKey;
-
-      setPendingDataBySection((prev) => {
-        if (data === null) {
-          const { [pendingDataKey]: _, ...rest } = prev;
-          return rest;
-        }
-        return {
-          ...prev,
-          [pendingDataKey]: data,
-        };
-      });
-    },
-    [],
-  );
-
-  const handleSectionSavingChange = useCallback((saving: boolean) => {
-    setIsAnySectionSaving(saving);
-  }, []);
-
-  // The active profile being edited for the selected camera
-  const activeEditingProfile = selectedCamera
-    ? (editingProfile[selectedCamera] ?? null)
-    : null;
-
-  const activeProfileColor = useMemo(
-    () =>
-      activeEditingProfile
-        ? getProfileColor(activeEditingProfile, allProfileNames)
-        : undefined,
-    [activeEditingProfile, allProfileNames],
-  );
-
-  useEffect(() => {
-    if (!selectedCamera || !cameraOverrides) return;
-
-    const overrideMap: Partial<
-      Record<
-        SettingsType,
-        Pick<SectionStatus, "hasChanges" | "isOverridden" | "overrideSource">
-      >
-    > = {};
-
-    const pendingMenuKeys = new Set<string>();
-    const cameraPrefix = `${selectedCamera}::`;
-    for (const key of Object.keys(pendingDataBySection)) {
-      if (key.startsWith(cameraPrefix)) {
-        const menuKey = pendingKeyToMenuKey(key);
-        if (menuKey) pendingMenuKeys.add(menuKey);
-      }
-    }
-
-    const profileData = activeEditingProfile
-      ? config?.cameras?.[selectedCamera]?.profiles?.[activeEditingProfile]
-      : undefined;
-
-    Object.entries(CAMERA_SECTION_MAPPING).forEach(
-      ([sectionKey, settingsKey]) => {
-        const globalOverridden = cameraOverrides.includes(sectionKey);
-
-        const profileOverrides = profileData
-          ? !!profileData[sectionKey as keyof typeof profileData]
-          : false;
-
-        overrideMap[settingsKey] = {
-          hasChanges: pendingMenuKeys.has(settingsKey),
-          isOverridden: profileOverrides || globalOverridden,
-          overrideSource: profileOverrides
-            ? "profile"
-            : globalOverridden
-              ? "global"
-              : undefined,
-        };
-      },
-    );
-
-    setSectionStatusByKey((prev) => {
-      const merged = { ...prev };
-      Object.entries(overrideMap).forEach(([key, status]) => {
-        const existingStatus = merged[key as SettingsType];
-        merged[key as SettingsType] = {
-          hasChanges: status.hasChanges,
-          isOverridden: status.isOverridden,
-          overrideSource: status.overrideSource,
-          hasValidationErrors: existingStatus?.hasValidationErrors ?? false,
-        };
-      });
-      return merged;
-    });
-  }, [
     selectedCamera,
-    cameraOverrides,
-    pendingDataBySection,
-    pendingKeyToMenuKey,
-    activeEditingProfile,
-    config,
-  ]);
-
-  const renderMenuItemLabel = useCallback(
-    (key: SettingsType) => {
-      const status = sectionStatusByKey[key];
-      const showOverrideDot =
-        CAMERA_SECTION_KEYS.has(key) && status?.isOverridden;
-      const showUnsavedDot = status?.hasChanges;
-
-      const isProfileOverride =
-        status?.overrideSource === "profile" && activeProfileColor;
-      const dotColor = isProfileOverride
-        ? activeProfileColor.dot
-        : "bg-selected";
-
-      const overrideTooltip = isProfileOverride
-        ? t("menuDot.overrideProfile", {
-            profile: activeEditingProfile
-              ? (profileFriendlyNames.get(activeEditingProfile) ??
-                activeEditingProfile)
-              : "",
-          })
-        : t("menuDot.overrideGlobal");
-
-      return (
-        <div className="flex w-full min-w-0 items-center justify-between pr-4 md:pr-0">
-          <div className="min-w-0 flex-1 wrap-break-word whitespace-normal">
-            {t("menu." + key)}
-          </div>
-          {(showOverrideDot || showUnsavedDot) && (
-            <div className="ml-2 flex shrink-0 items-center gap-2">
-              {showOverrideDot && (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <span
-                      className={cn(
-                        "inline-block size-2 rounded-full",
-                        dotColor,
-                      )}
-                    />
-                  </TooltipTrigger>
-                  <TooltipPortal>
-                    <TooltipContent side="right">
-                      {overrideTooltip}
-                    </TooltipContent>
-                  </TooltipPortal>
-                </Tooltip>
-              )}
-              {showUnsavedDot && (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <span className="inline-block size-2 rounded-full bg-unsaved" />
-                  </TooltipTrigger>
-                  <TooltipPortal>
-                    <TooltipContent side="right">
-                      {t("menuDot.unsaved")}
-                    </TooltipContent>
-                  </TooltipPortal>
-                </Tooltip>
-              )}
-            </div>
-          )}
-        </div>
-      );
-    },
-    [
-      sectionStatusByKey,
-      t,
-      activeProfileColor,
-      activeEditingProfile,
-      profileFriendlyNames,
-    ],
+    currentSectionKey,
+    isAdmin,
   );
+  const { profileState } = profiles;
+  const changes = useSettingsChanges(config, profileState.profileFriendlyNames);
+  const { send: sendRestart } = useRestart();
+  const pending = new Set(
+    changes.pendingKeys.map(pendingPage).filter((key) => key !== undefined),
+  );
+  const currentPath = profileState.currentProfile
+    ? `profiles.${profileState.currentProfile}.${page?.section}`
+    : page?.section;
+  const currentKey = cameraPage
+    ? `${selectedCamera}::${currentPath}`
+    : currentPath;
+  const showSaveAll = changes.pendingKeys.some((key) => key !== currentKey);
+  const Custom =
+    page && page.key in customViews
+      ? customViews[page.key as keyof typeof customViews]
+      : undefined;
+  const counterpart = isAdmin && page?.row[cameraPage ? "global" : "camera"];
+  const cameraParam = params.get("camera") ? selectedCamera : undefined;
+  const home = cameraParam
+    ? "/settings?" + new URLSearchParams({ camera: cameraParam })
+    : "/settings";
+  const title = t("menu.settings", { ns: "common" });
+  useEffect(() => {
+    document.title = page
+      ? t("menu." + page.key) + " · " + t("documentTitle.default")
+      : t("documentTitle.default");
+  }, [page, t]);
 
-  if (isMobile) {
-    return (
-      <>
-        <Toaster position="top-center" closeButton={true} />
-        {!contentMobileOpen && (
-          <div
-            key={`mobile-menu-${selectedCamera}`}
-            className="flex size-full flex-col"
-          >
-            <div className="sticky -top-2 z-50 mb-2 bg-background p-4">
-              <div className="relative flex w-full items-center justify-center">
-                <Logo className="h-8" />
-                <div className="absolute right-0">
-                  <CameraSelectButton
-                    allCameras={cameras}
-                    selectedCamera={selectedCamera}
-                    setSelectedCamera={setSelectedCamera}
-                    cameraEnabledStates={cameraEnabledStates}
-                    currentPage={page}
-                  />
-                </div>
-              </div>
-              <div className="flex flex-row items-center">
-                <h2 className="ml-2 text-lg">
-                  {t("menu.settings", { ns: "common" })}
-                </h2>
-              </div>
-            </div>
-
-            <div className="scrollbar-container overflow-y-auto px-4">
-              {settingsGroups.map((group) => {
-                const filteredItems = group.items.filter((item) =>
-                  visibleSettingsViews.includes(item.key as SettingsType),
-                );
-                if (filteredItems.length === 0) return null;
-                const isMultiItem = filteredItems.length > 1;
-                const renderedExpanded =
-                  !isMultiItem || !collapsedGroups.has(group.label);
-                const items = filteredItems.map((item) => (
-                  <MobileMenuItem
-                    key={item.key}
-                    item={item}
-                    className={cn(filteredItems.length == 1 && "pl-2")}
-                    label={renderMenuItemLabel(item.key as SettingsType)}
-                    onSelect={(key) => {
-                      if (
-                        !isAdmin &&
-                        !ALLOWED_VIEWS_FOR_VIEWER.includes(key as SettingsType)
-                      ) {
-                        setPageToggle("uiSettings");
-                      } else {
-                        setPageToggle(key as SettingsType);
-                      }
-                      setContentMobileOpen(true);
-                    }}
-                  />
-                ));
-                return (
-                  <div key={group.label} className="mb-3">
-                    {isMultiItem ? (
-                      <Collapsible
-                        open={renderedExpanded}
-                        onOpenChange={() => toggleGroupCollapsed(group.label)}
-                      >
-                        <CollapsibleTrigger className="flex min-h-10 w-full items-center justify-between rounded-md py-2 pr-2 pl-2 text-sm font-medium text-secondary-foreground">
-                          <div className="flex flex-col justify-start gap-0.5 text-left">
-                            {t("menu." + group.label)}
-                            {group.label === "cameras" &&
-                              renderedExpanded &&
-                              selectedCamera && (
-                                <div className="max-w-full text-xs wrap-break-word text-secondary-foreground/80 smart-capitalize">
-                                  <CameraNameLabel camera={selectedCamera} />
-                                </div>
-                              )}
-                          </div>
-                          <LuChevronRight
-                            className={cn(
-                              "size-4 shrink-0 transition-transform duration-200",
-                              renderedExpanded && "rotate-90",
-                            )}
-                          />
-                        </CollapsibleTrigger>
-                        <CollapsibleContent>{items}</CollapsibleContent>
-                      </Collapsible>
-                    ) : (
-                      items
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-            {showSaveAllButtons && (
-              <div className="sticky bottom-0 z-50 mt-2 bg-background p-4">
-                <div className="flex flex-col items-center gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm text-unsaved">
-                      {t("unsavedChanges", {
-                        ns: "views/settings",
-                        defaultValue: "You have unsaved changes",
-                      })}
-                    </span>
-                    <SaveAllPreviewPopover
-                      items={pendingChangesPreview}
-                      className="h-7 w-7"
-                      align="center"
-                      side="top"
-                    />
-                  </div>
-
-                  <Button
-                    onClick={handleUndoAll}
-                    variant="outline"
-                    size="sm"
-                    disabled={isSavingAll || isAnySectionSaving}
-                    className="flex w-full items-center justify-center gap-2"
-                  >
-                    {t("button.undoAll", {
-                      ns: "common",
-                      defaultValue: "Undo All",
-                    })}
-                  </Button>
-                  <Button
-                    onClick={handleSaveAll}
-                    variant="select"
-                    size="sm"
-                    disabled={
-                      isSavingAll ||
-                      isAnySectionSaving ||
-                      hasPendingValidationErrors
-                    }
-                    className="flex w-full items-center justify-center gap-2"
-                  >
-                    {isSavingAll ? (
-                      <>
-                        <ActivityIndicator className="h-4 w-4" />
-                        {t("button.savingAll", { ns: "common" })}
-                      </>
-                    ) : (
-                      t("button.saveAll", { ns: "common" })
-                    )}
-                  </Button>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-        <MobilePage
-          open={contentMobileOpen}
-          onOpenChange={setContentMobileOpen}
-        >
-          <MobilePageContent
-            className={cn("px-2", "scrollbar-container overflow-y-auto")}
-          >
-            <MobilePageHeader
-              className="top-0 mb-0"
-              onClose={() => navigate(-1)}
-              actions={
-                <div className="flex items-center gap-2">
-                  {CAMERA_SELECT_BUTTON_PAGES.includes(pageToggle) && (
-                    <>
-                      {pageToggle == "masksAndZones" && (
-                        <ZoneMaskFilterButton
-                          selectedZoneMask={filterZoneMask}
-                          updateZoneMaskFilter={setFilterZoneMask}
-                        />
-                      )}
-                      {showProfileDropdown && currentSectionKey && (
-                        <ProfileSectionDropdown
-                          allProfileNames={allProfileNames}
-                          profileFriendlyNames={profileFriendlyNames}
-                          editingProfile={headerEditingProfile}
-                          hasProfileData={headerHasProfileData}
-                          onSelectProfile={(profile) =>
-                            handleSelectProfile(
-                              selectedCamera,
-                              currentSectionKey,
-                              profile,
-                            )
-                          }
-                          iconOnly
-                        />
-                      )}
-                      <CameraSelectButton
-                        allCameras={cameras}
-                        selectedCamera={selectedCamera}
-                        setSelectedCamera={setSelectedCamera}
-                        cameraEnabledStates={cameraEnabledStates}
-                        currentPage={page}
-                      />
-                    </>
-                  )}
-                </div>
-              }
-            >
-              <MobilePageTitle>{t("menu." + page)}</MobilePageTitle>
-            </MobilePageHeader>
-
-            <div className="p-2">
-              {(() => {
-                const CurrentComponent = getCurrentComponent(page);
-                if (!CurrentComponent) return null;
-                return (
-                  <CurrentComponent
-                    selectedCamera={selectedCamera}
-                    setUnsavedChanges={setUnsavedChanges}
-                    selectedZoneMask={filterZoneMask}
-                    onSectionStatusChange={handleSectionStatusChange}
-                    pendingDataBySection={pendingDataBySection}
-                    onPendingDataChange={handlePendingDataChange}
-                    profileState={profileState}
-                    onDeleteProfileSection={
-                      handleDeleteProfileForCurrentSection
-                    }
-                    profilesUIEnabled={profilesUIEnabled}
-                    setProfilesUIEnabled={setProfilesUIEnabled}
-                    isSavingAll={isSavingAll}
-                    onSectionSavingChange={handleSectionSavingChange}
-                  />
-                );
-              })()}
-            </div>
-          </MobilePageContent>
-        </MobilePage>
-        {confirmationDialogOpen && (
-          <AlertDialog
-            open={confirmationDialogOpen}
-            onOpenChange={() => setConfirmationDialogOpen(false)}
-          >
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>
-                  {t("dialog.unsavedChanges.title")}
-                </AlertDialogTitle>
-                <AlertDialogDescription>
-                  {t("dialog.unsavedChanges.desc")}
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel onClick={() => handleDialog(false)}>
-                  {t("button.cancel", { ns: "common" })}
-                </AlertDialogCancel>
-                <AlertDialogAction onClick={() => handleDialog(true)}>
-                  {t("button.save", { ns: "common" })}
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
-        )}
-        <RestartDialog
-          isOpen={restartDialogOpen}
-          onClose={() => setRestartDialogOpen(false)}
-          onRestart={() => sendRestart("restart")}
-        />
-      </>
-    );
-  }
+  const editorProps = {
+    selectedCamera,
+    selectedZoneMask: filterZoneMask,
+    onSectionStatusChange: changes.handleSectionStatusChange,
+    pendingDataBySection: changes.pendingDataBySection,
+    onPendingDataChange: changes.handlePendingDataChange,
+    profileState,
+    onDeleteProfileSection: profiles.handleDeleteProfileForCurrentSection,
+    profilesUIEnabled: profiles.profilesUIEnabled,
+    setProfilesUIEnabled: profiles.setProfilesUIEnabled,
+    isSavingAll: changes.isSavingAll,
+    onSectionSavingChange: changes.setIsAnySectionSaving,
+  };
 
   return (
-    <div className="flex h-full flex-col">
-      <Toaster position="top-center" closeButton={true} />
-      <div className="flex min-h-16 items-center justify-between border-b border-secondary p-3">
-        <div className="mr-2 flex w-full items-center justify-between gap-3">
-          <Heading as="h3" className="mb-0">
-            {t("menu.settings", { ns: "common" })}
-          </Heading>
-        </div>
-        <div className="flex items-center gap-2">
-          {showSaveAllButtons && (
-            <div
-              className={cn(
-                "flex flex-row items-center gap-2",
-                CAMERA_SELECT_BUTTON_PAGES.includes(page) &&
-                  "border-r border-secondary pr-5",
-              )}
-            >
-              <SaveAllPreviewPopover
-                items={pendingChangesPreview}
-                className="size-8"
-                align="end"
-                side="bottom"
-              />
-              <Button
-                onClick={handleUndoAll}
-                variant="outline"
-                size="sm"
-                disabled={isSavingAll || isAnySectionSaving}
-                className="flex items-center justify-center gap-2"
-              >
-                {t("button.undoAll", {
-                  ns: "common",
-                  defaultValue: "Undo All",
-                })}
-              </Button>
-              <Button
-                variant="select"
-                size="sm"
-                onClick={handleSaveAll}
-                disabled={
-                  isSavingAll ||
-                  isAnySectionSaving ||
-                  hasPendingValidationErrors
-                }
-                className="flex items-center justify-center gap-2"
-              >
-                {isSavingAll ? (
-                  <>
-                    <ActivityIndicator className="mr-2 size-4" />
-                    {t("button.savingAll", { ns: "common" })}
-                  </>
-                ) : (
-                  t("button.saveAll", { ns: "common" })
-                )}
-              </Button>
-            </div>
-          )}
-          {CAMERA_SELECT_BUTTON_PAGES.includes(page) && (
+    <div className="flex size-full flex-col">
+      <Toaster position="top-center" closeButton />
+      <header
+        className={cn(
+          "flex shrink-0 flex-wrap items-center justify-between gap-2 px-4 py-3 md:px-6",
+          page
+            ? "border-b border-secondary"
+            : "mx-auto w-full max-w-[1200px] pt-6",
+        )}
+      >
+        <nav className="flex min-w-0 items-center gap-2" aria-label={title}>
+          {!topic ? (
+            <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+          ) : (
             <>
-              {pageToggle == "masksAndZones" && (
-                <ZoneMaskFilterButton
-                  selectedZoneMask={filterZoneMask}
-                  updateZoneMaskFilter={setFilterZoneMask}
-                />
+              <Link
+                className="text-sm font-medium text-muted-foreground hover:text-primary"
+                to={home}
+              >
+                {title}
+              </Link>
+              <LuChevronRight className="size-4 text-muted-foreground" />
+              {page ? (
+                <Link
+                  className="truncate font-medium hover:text-selected"
+                  to={topicUrl(topic, cameraParam)}
+                >
+                  {t("directory." + topic + ".title")}
+                </Link>
+              ) : (
+                <h1 className="text-lg font-semibold">
+                  {t("directory." + topic + ".title")}
+                </h1>
               )}
-              {showProfileDropdown && currentSectionKey && (
-                <ProfileSectionDropdown
-                  allProfileNames={allProfileNames}
-                  profileFriendlyNames={profileFriendlyNames}
-                  editingProfile={headerEditingProfile}
-                  hasProfileData={headerHasProfileData}
-                  onSelectProfile={(profile) =>
-                    handleSelectProfile(
-                      selectedCamera,
-                      currentSectionKey,
-                      profile,
-                    )
-                  }
-                />
-              )}
-              <CameraSelectButton
-                allCameras={cameras}
-                selectedCamera={selectedCamera}
-                setSelectedCamera={setSelectedCamera}
-                cameraEnabledStates={cameraEnabledStates}
-                currentPage={page}
-              />
             </>
           )}
+          {page && (
+            <Button asChild size="xs" variant="ghost">
+              <Link
+                to={home}
+                state={{ focusSearch: true }}
+                aria-label={t("directory.search")}
+              >
+                <LuSearch className="size-4" />
+              </Link>
+            </Button>
+          )}
+        </nav>
+        <div className="flex flex-wrap items-center gap-2">
+          {counterpart && (
+            <Link
+              className="rounded-lg border border-secondary px-3 py-2 text-sm hover:bg-secondary"
+              to={settingUrl(counterpart, selectedCamera)}
+            >
+              {t(
+                cameraPage ? "directory.viewDefaults" : "directory.editCamera",
+              )}
+            </Link>
+          )}
+          {page?.key === "masksAndZones" && (
+            <ZoneMaskFilterButton
+              selectedZoneMask={filterZoneMask}
+              updateZoneMaskFilter={setFilterZoneMask}
+            />
+          )}
+          {profiles.showProfileDropdown && currentSectionKey && (
+            <ProfileSectionDropdown
+              allProfileNames={profileState.allProfileNames}
+              profileFriendlyNames={profileState.profileFriendlyNames}
+              editingProfile={profileState.currentProfile}
+              hasProfileData={profiles.headerHasProfileData}
+              onSelectProfile={profiles.handleSelectProfile}
+              iconOnly={isMobile}
+            />
+          )}
+          {isAdmin && (!page || cameraPage) && selectedCamera && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  className="gap-2"
+                  size="sm"
+                  variant={cameraPage ? "select" : "outline"}
+                  aria-label={t("directory.selectCamera")}
+                >
+                  <LuVideo />
+                  <span className="max-w-40 truncate smart-capitalize">
+                    <CameraNameLabel camera={selectedCamera} />
+                  </span>
+                  <LuChevronDown />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                align="end"
+                className="max-h-[60dvh] overflow-y-auto"
+              >
+                <DropdownMenuRadioGroup
+                  value={selectedCamera}
+                  onValueChange={(camera) => {
+                    const next = new URLSearchParams(params);
+                    next.set("camera", camera);
+                    setParams(next);
+                  }}
+                >
+                  {cameras.map((cam) => (
+                    <DropdownMenuRadioItem
+                      key={cam.name}
+                      value={cam.name}
+                      disabled={!cam.enabled && page?.key !== "cameraReview"}
+                      className="smart-capitalize"
+                    >
+                      <CameraNameLabel camera={cam} />
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
         </div>
-      </div>
-      <SidebarProvider className="relative h-full min-h-0 flex-1">
-        <Sidebar variant="inset" className="absolute h-full pt-0 pl-0">
-          <SidebarContent className="scrollbar-container overflow-y-auto border-r border-secondary bg-background py-2">
-            <SidebarMenu>
-              {settingsGroups.map((group) => {
-                const filteredItems = group.items.filter((item) =>
-                  visibleSettingsViews.includes(item.key as SettingsType),
-                );
-                if (filteredItems.length === 0) return null;
-                return (
-                  <SidebarGroup key={group.label} className="py-1">
-                    {filteredItems.length === 1 ? (
-                      <SidebarMenu>
-                        <SidebarMenuItem>
-                          <SidebarMenuButton
-                            className="ml-0 h-auto min-h-8 py-1.5"
-                            isActive={pageToggle === filteredItems[0].key}
-                            onClick={() => {
-                              if (
-                                !isAdmin &&
-                                !ALLOWED_VIEWS_FOR_VIEWER.includes(
-                                  filteredItems[0].key as SettingsType,
-                                )
-                              ) {
-                                setPageToggle("uiSettings");
-                              } else {
-                                setPageToggle(
-                                  filteredItems[0].key as SettingsType,
-                                );
-                              }
-                            }}
-                          >
-                            {renderMenuItemLabel(
-                              filteredItems[0].key as SettingsType,
-                            )}
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
-                      </SidebarMenu>
-                    ) : (
-                      (() => {
-                        const hasActiveItem = filteredItems.some(
-                          (item) => pageToggle === item.key,
-                        );
-                        const renderedExpanded = !collapsedGroups.has(
-                          group.label,
-                        );
-                        return (
-                          <Collapsible
-                            open={renderedExpanded}
-                            onOpenChange={() =>
-                              toggleGroupCollapsed(group.label)
-                            }
-                          >
-                            <SidebarGroupLabel
-                              asChild
-                              className={cn(
-                                "ml-2 pl-0 text-sm",
-                                hasActiveItem
-                                  ? "text-primary"
-                                  : "text-sidebar-foreground/80",
-                              )}
-                            >
-                              <CollapsibleTrigger
-                                className={cn(
-                                  "flex w-full items-center justify-between",
-                                  renderedExpanded &&
-                                    group.label == "cameras" &&
-                                    "mb-2",
-                                )}
-                              >
-                                <div className="flex flex-col justify-start gap-0.5 text-left">
-                                  {t("menu." + group.label)}
-                                  {group.label === "cameras" &&
-                                    renderedExpanded &&
-                                    selectedCamera && (
-                                      <div
-                                        className={cn(
-                                          "max-w-full text-xs wrap-break-word smart-capitalize",
-                                          hasActiveItem
-                                            ? "text-primary/60"
-                                            : "text-sidebar-foreground/80",
-                                        )}
-                                      >
-                                        <CameraNameLabel
-                                          camera={selectedCamera}
-                                        />
-                                      </div>
-                                    )}
-                                </div>
-                                <LuChevronRight
-                                  className={cn(
-                                    "size-4 shrink-0 transition-transform duration-200",
-                                    renderedExpanded && "rotate-90",
-                                  )}
-                                />
-                              </CollapsibleTrigger>
-                            </SidebarGroupLabel>
-                            <CollapsibleContent>
-                              <SidebarMenuSub className="mx-2 border-0 md:mx-0">
-                                {filteredItems.map((item) => (
-                                  <SidebarMenuSubItem key={item.key}>
-                                    <SidebarMenuSubButton
-                                      className="h-auto w-full py-1.5"
-                                      isActive={pageToggle === item.key}
-                                      onClick={() => {
-                                        if (
-                                          !isAdmin &&
-                                          !ALLOWED_VIEWS_FOR_VIEWER.includes(
-                                            item.key as SettingsType,
-                                          )
-                                        ) {
-                                          setPageToggle("uiSettings");
-                                        } else {
-                                          setPageToggle(
-                                            item.key as SettingsType,
-                                          );
-                                        }
-                                      }}
-                                    >
-                                      <div className="w-full cursor-pointer">
-                                        {renderMenuItemLabel(
-                                          item.key as SettingsType,
-                                        )}
-                                      </div>
-                                    </SidebarMenuSubButton>
-                                  </SidebarMenuSubItem>
-                                ))}
-                              </SidebarMenuSub>
-                            </CollapsibleContent>
-                          </Collapsible>
-                        );
-                      })()
-                    )}
-                  </SidebarGroup>
-                );
-              })}
-            </SidebarMenu>
-          </SidebarContent>
-        </Sidebar>
-        <SidebarInset>
-          <div
-            className={cn(
-              "scrollbar-container flex-1 overflow-y-auto pt-2 pr-0 pl-2",
-            )}
+      </header>
+      {showSaveAll && (
+        <div className="flex flex-wrap items-center justify-end gap-2 border-b border-secondary bg-background_alt px-4 py-2">
+          <span className="mr-auto text-sm font-medium">
+            {t("unsavedChanges")}
+          </span>
+          <SaveAllPreviewPopover
+            items={changes.pendingChangesPreview}
+            className="size-8"
+            align="end"
+            side="bottom"
+          />
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={changes.busy}
+            onClick={() => {
+              changes.undoAll();
+              profiles.resetProfiles();
+            }}
           >
-            {(() => {
-              const CurrentComponent = getCurrentComponent(page);
-              if (!CurrentComponent) return null;
-              return (
-                <CurrentComponent
-                  selectedCamera={selectedCamera}
-                  setUnsavedChanges={setUnsavedChanges}
-                  selectedZoneMask={filterZoneMask}
-                  onSectionStatusChange={handleSectionStatusChange}
-                  pendingDataBySection={pendingDataBySection}
-                  onPendingDataChange={handlePendingDataChange}
-                  profileState={profileState}
-                  onDeleteProfileSection={handleDeleteProfileForCurrentSection}
-                  profilesUIEnabled={profilesUIEnabled}
-                  setProfilesUIEnabled={setProfilesUIEnabled}
-                  isSavingAll={isSavingAll}
-                  onSectionSavingChange={handleSectionSavingChange}
-                />
-              );
-            })()}
-          </div>
-        </SidebarInset>
-        {confirmationDialogOpen && (
-          <AlertDialog
-            open={confirmationDialogOpen}
-            onOpenChange={() => setConfirmationDialogOpen(false)}
+            {t("button.undoAll", { ns: "common" })}
+          </Button>
+          <Button
+            variant="select"
+            size="sm"
+            disabled={changes.busy || changes.saveBlocked}
+            onClick={changes.handleSaveAll}
           >
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>
-                  {t("dialog.unsavedChanges.title")}
-                </AlertDialogTitle>
-                <AlertDialogDescription>
-                  {t("dialog.unsavedChanges.desc")}
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel onClick={() => handleDialog(false)}>
-                  {t("button.cancel", { ns: "common" })}
-                </AlertDialogCancel>
-                <AlertDialogAction onClick={() => handleDialog(true)}>
-                  {t("button.save", { ns: "common" })}
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
+            {t(changes.isSavingAll ? "button.savingAll" : "button.saveAll", {
+              ns: "common",
+            })}
+          </Button>
+        </div>
+      )}
+      <div
+        key={page?.key ?? topic ?? "home"}
+        className={cn(
+          "scrollbar-container min-h-0 flex-1 overflow-y-auto px-4 md:px-6",
+          page && "pt-4",
         )}
-      </SidebarProvider>
+      >
+        <Suspense
+          fallback={
+            <div role="status" className="h-28 rounded-xl bg-background_alt" />
+          }
+        >
+          {!page ? (
+            <SettingsDirectory
+              topic={topic}
+              camera={selectedCamera}
+              config={config}
+              isAdmin={isAdmin}
+              pending={pending}
+              profileName={profiles.selectedProfile}
+            />
+          ) : cameraPage && !selectedCamera ? (
+            <div className="text-sm text-muted-foreground">
+              {t("configForm.camera.noCameras")}
+            </div>
+          ) : Custom ? (
+            <Custom {...editorProps} />
+          ) : (
+            page.section && (
+              <SingleSectionPage
+                {...editorProps}
+                sectionKey={page.section}
+                level={page.level}
+                showOverrideIndicator={
+                  !cameraPage || !["mqtt", "onvif"].includes(page.section)
+                }
+              />
+            )
+          )}
+        </Suspense>
+      </div>
       <RestartDialog
-        isOpen={restartDialogOpen}
-        onClose={() => setRestartDialogOpen(false)}
+        isOpen={changes.restartDialogOpen}
+        onClose={() => changes.setRestartDialogOpen(false)}
         onRestart={() => sendRestart("restart")}
       />
     </div>
-  );
-}
-
-type CameraSelectButtonProps = {
-  allCameras: CameraConfig[];
-  selectedCamera: string;
-  setSelectedCamera: React.Dispatch<React.SetStateAction<string>>;
-  cameraEnabledStates: Record<string, boolean>;
-  currentPage: SettingsType;
-};
-
-function CameraSelectButton({
-  allCameras,
-  selectedCamera,
-  setSelectedCamera,
-  cameraEnabledStates,
-  currentPage,
-}: CameraSelectButtonProps) {
-  const { t } = useTranslation(["views/settings"]);
-
-  const [open, setOpen] = useState(false);
-
-  if (!allCameras.length) {
-    return null;
-  }
-
-  const trigger = (
-    <Button
-      className="flex items-center gap-2 bg-selected smart-capitalize hover:bg-selected"
-      aria-label="Select a camera"
-      size="sm"
-    >
-      <FaVideo className="text-background dark:text-primary" />
-      <div className="hidden text-background md:block dark:text-primary">
-        {selectedCamera == undefined ? (
-          t("cameraSetting.noCamera")
-        ) : (
-          <CameraNameLabel camera={selectedCamera} />
-        )}
-      </div>
-    </Button>
-  );
-  const content = (
-    <>
-      {isMobile && (
-        <>
-          <DropdownMenuLabel className="flex justify-center">
-            {t("cameraSetting.camera")}
-          </DropdownMenuLabel>
-          <DropdownMenuSeparator />
-        </>
-      )}
-      <div className="mb-5 scrollbar-container h-auto max-h-[80dvh] overflow-x-hidden overflow-y-auto p-4 md:mb-1">
-        <div className="flex flex-col gap-2.5">
-          {allCameras.map((item) => {
-            const isEnabled = cameraEnabledStates[item.name];
-            const isCameraSettingsPage = currentPage === "cameraReview";
-            return (
-              <FilterSwitch
-                key={item.name}
-                isChecked={item.name === selectedCamera}
-                label={item.name}
-                type={"camera"}
-                onCheckedChange={(isChecked) => {
-                  if (isChecked && (isEnabled || isCameraSettingsPage)) {
-                    setSelectedCamera(item.name);
-                    setOpen(false);
-                  }
-                }}
-                disabled={!isEnabled && !isCameraSettingsPage}
-              />
-            );
-          })}
-        </div>
-      </div>
-    </>
-  );
-
-  if (isMobile) {
-    return (
-      <Drawer
-        open={open}
-        onOpenChange={(open: boolean) => {
-          if (!open) {
-            setSelectedCamera(selectedCamera);
-          }
-
-          setOpen(open);
-        }}
-      >
-        <DrawerTrigger asChild>{trigger}</DrawerTrigger>
-        <DrawerContent className="max-h-[75dvh] overflow-hidden">
-          {content}
-        </DrawerContent>
-      </Drawer>
-    );
-  }
-
-  return (
-    <DropdownMenu
-      open={open}
-      onOpenChange={(open: boolean) => {
-        if (!open) {
-          setSelectedCamera(selectedCamera);
-        }
-
-        setOpen(open);
-      }}
-    >
-      <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
-      <DropdownMenuContent>{content}</DropdownMenuContent>
-    </DropdownMenu>
   );
 }

@@ -340,11 +340,15 @@ test.describe("hwaccel args widget @medium", () => {
     await frigateApp.page
       .getByRole("button", { name: "Select a camera" })
       .click();
-    await frigateApp.page.getByRole("switch", { name: "Backyard" }).click();
+    await frigateApp.page
+      .getByRole("menuitemradio", { name: "Backyard" })
+      .click();
     await frigateApp.page
       .getByRole("button", { name: "Select a camera" })
       .click();
-    await frigateApp.page.getByRole("switch", { name: "Front Door" }).click();
+    await frigateApp.page
+      .getByRole("menuitemradio", { name: "Front Door" })
+      .click();
 
     await expect(
       radio(frigateApp, "root_hwaccel_args", "manual"),
@@ -420,6 +424,39 @@ test.describe("hwaccel args widget @medium", () => {
     const after = await auto.boundingBox();
     expect(after!.x).toBeGreaterThan(labelBox!.x + labelBox!.width);
     expect(after!.x).toBeCloseTo(before!.x, 0);
+  });
+
+  test("a detection profile cannot redirect an FFmpeg save", async ({
+    frigateApp,
+  }) => {
+    const { page } = frigateApp;
+    await page.route("**/api/profiles", (route) =>
+      route.fulfill({
+        json: {
+          profiles: [{ name: "night", friendly_name: "Night" }],
+          active_profile: null,
+          last_activated: {},
+        },
+      }),
+    );
+    const capture = await openSettings(
+      frigateApp,
+      "/settings?page=cameraDetect&camera=front_door",
+      { profiles: { night: {} } },
+    );
+    await page.getByRole("button", { name: "Base Config" }).click();
+    await page.getByRole("menuitem", { name: /night/i }).click();
+    await expect(page.getByRole("button", { name: /night/i })).toBeVisible();
+    await page.getByRole("link", { name: "Search settings" }).click();
+    await page.getByRole("searchbox").fill("FFmpeg");
+    await page.getByRole("link", { name: "FFmpeg Camera" }).click();
+    await radio(frigateApp, "root_hwaccel_args", "disabled").click();
+    await save(frigateApp).click();
+    await expect.poll(capture.saved).toMatchObject({
+      config_data: {
+        cameras: { front_door: { ffmpeg: { hwaccel_args: [] } } },
+      },
+    });
   });
 
   test("camera Disabled overrides the global preset", async ({
@@ -504,7 +541,9 @@ test.describe("hwaccel args widget @medium", () => {
     await frigateApp.page
       .getByRole("button", { name: "Select a camera" })
       .click();
-    await frigateApp.page.getByRole("switch", { name: "Backyard" }).click();
+    await frigateApp.page
+      .getByRole("menuitemradio", { name: "Backyard" })
+      .click();
 
     await expect(
       radio(frigateApp, "root_hwaccel_args", "inherit"),
@@ -616,23 +655,20 @@ const showOutputArgs = (app: FrigateApp) =>
       .filter({ has: app.page.getByText("Output arguments", { exact: true }) }),
   );
 
-// A sidebar switch lands after a delay, so wait for the FFmpeg form before
-// opening its sections.
 const showGlobalArgs = async (app: FrigateApp) => {
   await expect(radio(app, "root_hwaccel_args", "auto")).toBeVisible();
   await expand(app.page.getByRole("button", { name: /Advanced/ }).first());
   await showOutputArgs(app);
 };
 
-const switchSection = (app: FrigateApp, name: string) =>
-  app.page
-    .locator('[data-sidebar="menu-sub-button"]', {
-      hasText: new RegExp(`^${name}$`),
-    })
+const switchSection = async (app: FrigateApp, name: string) => {
+  await app.page.getByRole("link", { name: "Search settings" }).click();
+  await app.page.getByRole("searchbox", { name: "Search settings" }).fill(name);
+  await app.page
+    .getByRole("link", { name: name + " Defaults", exact: true })
     .click();
+};
 
-// The sidebar commits a switch after a delay, and a second click before
-// then cancels the first, so wait for the FFmpeg form to unmount.
 const leaveFfmpegAndReturn = async (app: FrigateApp) => {
   await switchSection(app, "Recording");
   await expect(radio(app, "root_hwaccel_args", "auto")).toHaveCount(0);
@@ -697,7 +733,6 @@ test.describe("ffmpeg default args @medium", () => {
   test("global Default on defaults stays across a section switch", async ({
     frigateApp,
   }) => {
-    test.skip(frigateApp.isMobile, "the section sidebar is desktop only");
     await openSettings(frigateApp, "/settings?page=globalFfmpeg");
     await showGlobalArgs(frigateApp);
 
@@ -716,7 +751,6 @@ test.describe("ffmpeg default args @medium", () => {
   });
 
   test("global Default on saved args deletes them", async ({ frigateApp }) => {
-    test.skip(frigateApp.isMobile, "the section sidebar is desktop only");
     const capture = await openSettings(
       frigateApp,
       "/settings?page=globalFfmpeg",
@@ -801,12 +835,16 @@ test.describe("ffmpeg default args @medium", () => {
     await frigateApp.page
       .getByRole("button", { name: "Select a camera" })
       .click();
-    await frigateApp.page.getByRole("switch", { name: "Backyard" }).click();
+    await frigateApp.page
+      .getByRole("menuitemradio", { name: "Backyard" })
+      .click();
     await expect(inputArgs("manual")).toBeChecked();
     await frigateApp.page
       .getByRole("button", { name: "Select a camera" })
       .click();
-    await frigateApp.page.getByRole("switch", { name: "Front Door" }).click();
+    await frigateApp.page
+      .getByRole("menuitemradio", { name: "Front Door" })
+      .click();
     await expect(inputArgs("inherit")).toBeChecked();
     await showOutputArgs(frigateApp);
     await expect(sameAsRecord).toBeChecked();

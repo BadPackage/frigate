@@ -40,7 +40,7 @@ test("WebRTC retries after a disconnected peer and a first-frame timeout @mobile
         window.peer = this;
       }
       async getStats() {
-        return [{ type: "inbound-rtp", kind: "video", framesDecoded: this.id === 2 ? 0 : Date.now() }];
+        return [{ type: "inbound-rtp", kind: "video", framesDecoded: this.id === 2 ? undefined : Date.now() }];
       }
     };
     function Camera() {

@@ -11,6 +11,7 @@
 import {
   Component,
   Suspense,
+  useEffect,
   type ComponentType,
   type ErrorInfo,
   type ReactNode,
@@ -83,6 +84,28 @@ function reloadPage() {
   window.location.reload();
 }
 
+// A reload gets a fresh entry point and clears the browser's failed imports.
+// Keep the guard across reloads, even if a different chunk fails next.
+function retryStalePage() {
+  if (!navigator.onLine) {
+    return;
+  }
+
+  const key = "frigate:lastAssetReload";
+  const now = Date.now();
+  try {
+    if (now - Number(sessionStorage.getItem(key)) < 60_000) {
+      return;
+    }
+    sessionStorage.setItem(key, String(now));
+  } catch {
+    // Without a persistent guard, leave recovery to the manual reload button.
+    return;
+  }
+
+  reloadPage();
+}
+
 function PagePanel({ failure }: PanelProps) {
   const { t } = useTranslation(["common"]);
 
@@ -91,6 +114,12 @@ function PagePanel({ failure }: PanelProps) {
   const stats = useAutoFrigateStats();
 
   const stale = isStaleAsset(failure);
+
+  useEffect(() => {
+    if (stale) {
+      retryStalePage();
+    }
+  }, [stale]);
 
   const onCopy = async () => {
     // copy() falls back to a prompt and resolves false when the clipboard is

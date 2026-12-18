@@ -8,12 +8,13 @@ mod timing;
 
 use std::process::Stdio;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
 use futures::StreamExt;
 use retina::client::{
-    Credentials, InitialTimestampPolicy, PlayOptions, Session, SessionOptions, SetupOptions,
-    TeardownPolicy, Transport,
+    Credentials, InitialTimestampPolicy, PlayOptions, ReceiverReportPolicy, Session,
+    SessionOptions, SetupOptions, TeardownPolicy, Transport,
 };
 use retina::codec::{CodecItem, FrameFormat, ParametersRef};
 
@@ -30,6 +31,7 @@ use crate::timeline::PtsSanitizer;
 use crate::{debug, info, warning};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+const UDP_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const READ_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Reconnects a source whose video stalls while its audio keeps flowing.
@@ -55,6 +57,96 @@ impl VideoWatch {
     }
 }
 
+/// Tracks absolute deadlines for receiving usable media so RTCP traffic or
+/// incomplete startup packets cannot keep a stalled RTSP session alive.
+struct MediaWatch {
+    has_video: bool,
+    connected: bool,
+    connect_timeout: Duration,
+    read_timeout: Duration,
+    connect_deadline: Instant,
+    last_media: Instant,
+    last_video: Instant,
+}
+
+impl MediaWatch {
+    fn new(
+        has_video: bool,
+        connect_timeout: Duration,
+        read_timeout: Duration,
+        now: Instant,
+    ) -> Self {
+        Self {
+            has_video,
+            connected: false,
+            connect_timeout,
+            read_timeout,
+            connect_deadline: now + connect_timeout,
+            last_media: now,
+            last_video: now,
+        }
+    }
+
+    fn next_wait(&self, now: Instant) -> Result<Duration, String> {
+        if !self.connected {
+            return self
+                .connect_deadline
+                .checked_duration_since(now)
+                .filter(|d| !d.is_zero())
+                .ok_or_else(|| format!("no data in {} seconds", self.connect_timeout.as_secs()));
+        }
+
+        let deadline = if self.has_video {
+            self.last_video + self.read_timeout
+        } else {
+            self.last_media + self.read_timeout
+        };
+
+        deadline
+            .checked_duration_since(now)
+            .filter(|d| !d.is_zero())
+            .ok_or_else(|| self.timeout_error(now))
+    }
+
+    fn on_timeout(&self, now: Instant) -> String {
+        self.timeout_error(now)
+    }
+
+    fn timeout_error(&self, now: Instant) -> String {
+        if !self.connected {
+            format!("no data in {} seconds", self.connect_timeout.as_secs())
+        } else if self.has_video
+            && now.saturating_duration_since(self.last_media) < self.read_timeout
+        {
+            format!("no video in {} seconds", self.read_timeout.as_secs())
+        } else {
+            format!("no data in {} seconds", self.read_timeout.as_secs())
+        }
+    }
+
+    fn saw_media(&mut self, kind: Kind, now: Instant) -> Result<(), String> {
+        self.last_media = now;
+        if kind == Kind::Video {
+            self.last_video = now;
+        } else if self.connected
+            && self.has_video
+            && now.saturating_duration_since(self.last_video) >= self.read_timeout
+        {
+            return Err(format!(
+                "no video in {} seconds",
+                self.read_timeout.as_secs()
+            ));
+        }
+        Ok(())
+    }
+
+    fn mark_connected(&mut self, now: Instant) {
+        self.connected = true;
+        self.last_media = now;
+        self.last_video = now;
+    }
+}
+
 /// The source of the Birdseye restream, which the outputs publish into.
 pub const BIRDSEYE_SOURCE: &str = "birdseye:";
 
@@ -62,7 +154,7 @@ pub const BIRDSEYE_SOURCE: &str = "birdseye:";
 pub enum Source {
     Rtsp {
         url: String,
-        transport: RtspTransport,
+        transport: Option<RtspTransport>,
     },
     Ffmpeg(FfmpegSource),
     /// A command that publishes RTSP to `{output}`.
@@ -88,6 +180,7 @@ pub struct FfmpegSource {
     pub hardware: Option<Option<String>>,
     pub width: Option<u32>,
     pub height: Option<u32>,
+    pub transport: Option<RtspTransport>,
     pub raw: Vec<String>,
 }
 
@@ -170,6 +263,13 @@ pub fn parse(source: &str) -> Source {
                 }
                 "width" => ffmpeg.width = value.parse().ok(),
                 "height" => ffmpeg.height = value.parse().ok(),
+                "transport" => {
+                    ffmpeg.transport = match value {
+                        "udp" => Some(RtspTransport::Udp),
+                        "tcp" => Some(RtspTransport::Tcp),
+                        _ => None,
+                    };
+                }
                 // go2rtc splits a raw value on spaces: #raw=-vf transpose=1
                 "raw" => ffmpeg.raw.extend(split_command(value)),
                 _ => {}
@@ -184,8 +284,9 @@ pub fn parse(source: &str) -> Source {
 
     if target.starts_with("rtsp://") {
         let transport = match options.iter().find(|(k, _)| *k == "transport") {
-            Some((_, "udp")) => RtspTransport::Udp,
-            _ => RtspTransport::Tcp,
+            Some((_, "udp")) => Some(RtspTransport::Udp),
+            Some((_, "tcp")) => Some(RtspTransport::Tcp),
+            _ => None,
         };
         return Source::Rtsp {
             url: target.to_string(),
@@ -241,22 +342,102 @@ const NATIVE_SHORT_FAILURES: u32 = 3;
 
 /// A session the camera fell behind in is replaced at most this often, so a
 /// camera whose reports drift on their own can't keep interrupting it.
-const BEHIND_COOLDOWN: Duration = Duration::from_secs(600);
+const BEHIND_COOLDOWN: Duration = Duration::from_secs(60);
 
-/// Nor is it replaced while the camera sees motion, which the gap would miss.
-const BEHIND_MOTION_HOLD: Duration = Duration::from_secs(30);
+/// Nor is it replaced while the camera sees motion, unless the delay is already
+/// severe enough that waiting for quiet would leave live view and detection stale.
+const BEHIND_MOTION_HOLD: Duration = Duration::from_secs(10);
+const SEVERE_BEHIND_SECS: f64 = 1.5;
 
+/// If an unspecified-transport RTSP source repeatedly queues video over TCP
+/// within this window, try UDP so the camera's TCP send queue cannot hold old
+/// frames behind live. Falls back to TCP immediately if UDP does not deliver.
+const TCP_BEHIND_UDP_WINDOW: Duration = Duration::from_secs(1800);
+const TCP_BEHIND_UDP_COUNT: usize = 2;
+
+const AUDIO_CONVERSION_QUEUE: usize = 64;
+
+#[derive(Debug, PartialEq)]
 enum SourceEnd {
     Ended,
     /// The camera queued video behind its own sender reports; replace the
     /// connection immediately without waiting `retry_interval` or failing over
     /// to another source.
     Behind(f64),
+    /// An automatically promoted UDP attempt did not work; retry on TCP at once.
+    UdpFallback(String),
+}
+
+fn choose_transport(
+    explicit: Option<RtspTransport>,
+    source: &str,
+    prefer_udp: &std::collections::HashSet<String>,
+    udp_failed: &std::collections::HashSet<String>,
+) -> (RtspTransport, bool) {
+    match explicit {
+        Some(t) => (t, false),
+        None if prefer_udp.contains(source) && !udp_failed.contains(source) => {
+            (RtspTransport::Udp, true)
+        }
+        None => (RtspTransport::Tcp, false),
+    }
+}
+
+fn record_tcp_behind(
+    source: &str,
+    explicit: Option<RtspTransport>,
+    transport: RtspTransport,
+    behind_events: &mut std::collections::HashMap<String, Vec<Instant>>,
+    prefer_udp: &mut std::collections::HashSet<String>,
+    udp_failed: &std::collections::HashSet<String>,
+) -> bool {
+    if explicit.is_some() || transport != RtspTransport::Tcp || udp_failed.contains(source) {
+        return false;
+    }
+    let now = Instant::now();
+    let events = behind_events.entry(source.to_string()).or_default();
+    events.retain(|at| now.duration_since(*at) <= TCP_BEHIND_UDP_WINDOW);
+    events.push(now);
+    if events.len() >= TCP_BEHIND_UDP_COUNT {
+        events.clear();
+        prefer_udp.insert(source.to_string());
+        return true;
+    }
+    false
+}
+
+fn maybe_udp_fallback(
+    auto_udp: bool,
+    source: &str,
+    connected: bool,
+    elapsed: Duration,
+    result: &mut Result<SourceEnd, String>,
+    prefer_udp: &mut std::collections::HashSet<String>,
+    udp_failed: &mut std::collections::HashSet<String>,
+) -> bool {
+    if !auto_udp || (connected && elapsed >= NATIVE_SHORT_SESSION) {
+        return false;
+    }
+
+    let reason = match result {
+        Err(e) => e.clone(),
+        Ok(SourceEnd::Ended) if !connected => "stream closed before sending media".to_string(),
+        Ok(SourceEnd::Ended) => "stream closed shortly after connecting".to_string(),
+        Ok(SourceEnd::Behind(_) | SourceEnd::UdpFallback(_)) => return false,
+    };
+
+    prefer_udp.remove(source);
+    udp_failed.insert(source.to_string());
+    *result = Ok(SourceEnd::UdpFallback(reason));
+    true
 }
 
 pub async fn run(stream: Arc<Stream>) {
     let mut ffmpeg_only = std::collections::HashSet::new();
     let mut short_failures = std::collections::HashMap::<String, u32>::new();
+    let mut behind_events = std::collections::HashMap::<String, Vec<Instant>>::new();
+    let mut prefer_udp = std::collections::HashSet::<String>::new();
+    let mut udp_failed = std::collections::HashSet::<String>::new();
     let mut behind_at = None;
 
     loop {
@@ -266,11 +447,36 @@ pub async fn run(stream: Arc<Stream>) {
             loop {
                 debug!("Connecting {} to {shown}", stream.name);
 
-                let result = match parse(&source) {
+                let (result, explicit_transport, used_transport) = match parse(&source) {
                     Source::Rtsp { url, transport } => {
-                        read_rtsp(&stream, &url, transport, NativeAudio::Copy, &mut behind_at).await
+                        let (chosen, auto_udp) =
+                            choose_transport(transport, &source, &prefer_udp, &udp_failed);
+                        let before = stream.connections();
+                        let started = Instant::now();
+                        let mut res = read_rtsp(
+                            &stream,
+                            &url,
+                            chosen,
+                            auto_udp,
+                            NativeAudio::Copy,
+                            &mut behind_at,
+                        )
+                        .await;
+                        maybe_udp_fallback(
+                            auto_udp,
+                            &source,
+                            stream.connections() > before,
+                            started.elapsed(),
+                            &mut res,
+                            &mut prefer_udp,
+                            &mut udp_failed,
+                        );
+                        (res, transport, chosen)
                     }
                     Source::Ffmpeg(ffmpeg) => {
+                        let explicit = ffmpeg.transport;
+                        let (chosen, auto_udp) =
+                            choose_transport(explicit, &source, &prefer_udp, &udp_failed);
                         let native = ffmpeg.native().filter(|_| !ffmpeg_only.contains(&source));
                         let mut result = Err(String::new());
                         // a native session that ran and then ended is retried
@@ -279,28 +485,39 @@ pub async fn run(stream: Arc<Stream>) {
 
                         if let Some((url, audio)) = native {
                             let before = stream.connections();
-                            let started = std::time::Instant::now();
+                            let started = Instant::now();
                             result =
-                                read_rtsp(&stream, url, RtspTransport::Tcp, audio, &mut behind_at)
+                                read_rtsp(&stream, url, chosen, auto_udp, audio, &mut behind_at)
                                     .await;
-                            let failures = short_failures.entry(source.clone()).or_default();
 
-                            if result.is_err() && started.elapsed() < NATIVE_SHORT_SESSION {
-                                *failures += 1;
-                            } else {
-                                *failures = 0;
-                            }
+                            if !maybe_udp_fallback(
+                                auto_udp,
+                                &source,
+                                stream.connections() > before,
+                                started.elapsed(),
+                                &mut result,
+                                &mut prefer_udp,
+                                &mut udp_failed,
+                            ) {
+                                let failures = short_failures.entry(source.clone()).or_default();
 
-                            if let Err(e) = &result
-                                && (stream.connections() == before
-                                    || *failures >= NATIVE_SHORT_FAILURES)
-                            {
-                                debug!(
-                                    "{}: reading {shown} directly failed ({}); trying ffmpeg",
-                                    stream.name,
-                                    masked(e)
-                                );
-                                fall_back = true;
+                                if result.is_err() && started.elapsed() < NATIVE_SHORT_SESSION {
+                                    *failures += 1;
+                                } else {
+                                    *failures = 0;
+                                }
+
+                                if let Err(e) = &result
+                                    && (stream.connections() == before
+                                        || *failures >= NATIVE_SHORT_FAILURES)
+                                {
+                                    debug!(
+                                        "{}: reading {shown} directly failed ({}); trying ffmpeg",
+                                        stream.name,
+                                        masked(e)
+                                    );
+                                    fall_back = true;
+                                }
                             }
                         }
 
@@ -321,17 +538,21 @@ pub async fn run(stream: Arc<Stream>) {
                             }
                         }
 
-                        result
+                        (result, explicit, chosen)
                     }
-                    Source::Exec(command) => read_child(&stream, split_command(&command))
-                        .await
-                        .map(|()| SourceEnd::Ended),
+                    Source::Exec(command) => (
+                        read_child(&stream, split_command(&command))
+                            .await
+                            .map(|()| SourceEnd::Ended),
+                        None,
+                        RtspTransport::Tcp,
+                    ),
                     Source::Birdseye => {
                         // the outputs encode Birdseye into this stream while this
                         // runs, which is while it has consumers
                         let _demand = crate::output::birdseye::RestreamDemand::join();
                         std::future::pending::<()>().await;
-                        Ok(SourceEnd::Ended)
+                        (Ok(SourceEnd::Ended), None, RtspTransport::Tcp)
                     }
                 };
 
@@ -340,7 +561,30 @@ pub async fn run(stream: Arc<Stream>) {
                         let reason = format!(
                             "the camera sent video {behind:.1} s later than when it connected"
                         );
-                        warning!("{}: {shown}: {reason}; reconnecting", stream.name);
+                        if record_tcp_behind(
+                            &source,
+                            explicit_transport,
+                            used_transport,
+                            &mut behind_events,
+                            &mut prefer_udp,
+                            &udp_failed,
+                        ) {
+                            warning!(
+                                "{}: {shown}: {reason}; switching to UDP to avoid TCP queueing",
+                                stream.name
+                            );
+                        } else {
+                            warning!("{}: {shown}: {reason}; reconnecting", stream.name);
+                        }
+                        stream.disconnected(&shown, Some(reason));
+                        continue;
+                    }
+                    Ok(SourceEnd::UdpFallback(reason)) => {
+                        let reason = masked(&reason);
+                        info!(
+                            "{}: {shown} did not work over UDP ({reason}); returning to TCP",
+                            stream.name
+                        );
                         stream.disconnected(&shown, Some(reason));
                         continue;
                     }
@@ -363,10 +607,73 @@ pub async fn run(stream: Arc<Stream>) {
     }
 }
 
+struct AudioWork {
+    tracks: Arc<Tracks>,
+    pts: i64,
+    wall: f64,
+    data: Vec<u8>,
+}
+
+struct AudioConverter {
+    tx: std::sync::mpsc::SyncSender<AudioWork>,
+    cancelled: Arc<AtomicBool>,
+}
+
+impl AudioConverter {
+    fn try_send(&self, work: AudioWork) -> Result<(), std::sync::mpsc::TrySendError<AudioWork>> {
+        self.tx.try_send(work)
+    }
+}
+
+impl Drop for AudioConverter {
+    fn drop(&mut self) {
+        self.cancelled.store(true, Ordering::Release);
+    }
+}
+
+fn spawn_audio_converter(stream: Arc<Stream>, mut conversion: AudioConversion) -> AudioConverter {
+    let (tx, rx) = std::sync::mpsc::sync_channel::<AudioWork>(AUDIO_CONVERSION_QUEUE);
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let worker_cancelled = cancelled.clone();
+    let name = format!("audio-{}", stream.name);
+    let _ = std::thread::Builder::new().name(name).spawn(move || {
+        while let Ok(work) = rx.recv() {
+            if worker_cancelled.load(Ordering::Acquire) {
+                break;
+            }
+            match conversion.convert(work.pts, &work.data) {
+                Ok(converted) => {
+                    for (pts, packet) in converted {
+                        if worker_cancelled.load(Ordering::Acquire) {
+                            return;
+                        }
+                        if !stream.publish_session(Frame {
+                            tracks: work.tracks.clone(),
+                            kind: Kind::Audio,
+                            pts,
+                            cts: 0,
+                            key: true,
+                            data: packet.into(),
+                            wall: work.wall,
+                        }) {
+                            return;
+                        }
+                    }
+                }
+                Err(e) => {
+                    debug!("{}: skipped unconvertible audio: {e}", stream.name);
+                }
+            }
+        }
+    });
+    AudioConverter { tx, cancelled }
+}
+
 async fn read_rtsp(
     stream: &Arc<Stream>,
     source: &str,
     transport: RtspTransport,
+    auto_udp: bool,
     audio_mode: NativeAudio,
     behind_at: &mut Option<Instant>,
 ) -> Result<SourceEnd, String> {
@@ -379,11 +686,17 @@ async fn read_rtsp(
     let _ = url.set_username("");
     let _ = url.set_password(None);
 
+    let connect_timeout = if auto_udp {
+        UDP_CONNECT_TIMEOUT
+    } else {
+        CONNECT_TIMEOUT
+    };
     let options = SessionOptions::default()
         .creds(creds)
         .user_agent("Frigate".into())
+        .receiver_reports(ReceiverReportPolicy::Always)
         .teardown(TeardownPolicy::Auto);
-    let mut session = tokio::time::timeout(CONNECT_TIMEOUT, Session::describe(url, options))
+    let mut session = tokio::time::timeout(connect_timeout, Session::describe(url, options))
         .await
         .map_err(|_| "timed out connecting".to_string())?
         .map_err(|e| e.to_string())?;
@@ -417,35 +730,47 @@ async fn read_rtsp(
     };
 
     for index in video.iter().chain(audio.iter()) {
-        session
-            .setup(
+        tokio::time::timeout(
+            connect_timeout,
+            session.setup(
                 *index,
                 SetupOptions::default()
                     .transport(transport.clone())
                     .frame_format(FrameFormat::MP4),
-            )
-            .await
-            .map_err(|e| e.to_string())?;
+            ),
+        )
+        .await
+        .map_err(|_| "timed out setting up stream".to_string())?
+        .map_err(|e| e.to_string())?;
     }
 
-    let playing = session
-        .play(PlayOptions::default().initial_timestamp(InitialTimestampPolicy::Permissive))
-        .await
-        .map_err(|e| e.to_string())?;
+    let playing = tokio::time::timeout(
+        connect_timeout,
+        session.play(PlayOptions::default().initial_timestamp(InitialTimestampPolicy::Permissive)),
+    )
+    .await
+    .map_err(|_| "timed out starting stream".to_string())?
+    .map_err(|e| e.to_string())?;
     let mut demuxed = playing.demuxed().map_err(|e| e.to_string())?;
     let session_id = stream.ctx().new_session();
     let mut tracks: Option<Arc<Tracks>> = None;
-    let mut timeout = CONNECT_TIMEOUT;
-    let mut conversion: Option<AudioConversion> = None;
+    let mut audio_converter: Option<AudioConverter> = None;
+    let mut converted_audio_track: Option<Track> = None;
     let mut audio_dropped = false;
     let mut video_pts: Option<PtsSanitizer> = None;
     let mut audio_pts: Option<PtsSanitizer> = None;
-    let mut video_watch = VideoWatch::new();
+    let mut media_watch = MediaWatch::new(
+        video.is_some(),
+        connect_timeout,
+        READ_TIMEOUT,
+        Instant::now(),
+    );
     let mut timing = timing::Timing::default();
 
     loop {
-        let item = match tokio::time::timeout(timeout, demuxed.next()).await {
-            Err(_) => return Err(format!("no data in {} seconds", timeout.as_secs())),
+        let wait = media_watch.next_wait(Instant::now())?;
+        let item = match tokio::time::timeout(wait, demuxed.next()).await {
+            Err(_) => return Err(media_watch.on_timeout(Instant::now())),
             Ok(None) => return Ok(SourceEnd::Ended),
             Ok(Some(Err(e))) => return Err(e.to_string()),
             Ok(Some(Ok(item))) => item,
@@ -491,9 +816,10 @@ async fn read_rtsp(
                         ts.elapsed_secs(),
                         sr.ntp_timestamp().0,
                     );
-                    if behind_at.is_none_or(|at| at.elapsed() >= BEHIND_COOLDOWN)
-                        && !stream.moved_within(BEHIND_MOTION_HOLD)
-                        && let Some(behind) = timing.behind()
+                    if let Some(behind) = timing.behind()
+                        && behind_at.is_none_or(|at| at.elapsed() >= BEHIND_COOLDOWN)
+                        && (behind >= SEVERE_BEHIND_SECS
+                            || !stream.moved_within(BEHIND_MOTION_HOLD))
                     {
                         *behind_at = Some(Instant::now());
                         return Ok(SourceEnd::Behind(behind));
@@ -504,7 +830,7 @@ async fn read_rtsp(
             _ => continue,
         };
 
-        video_watch.saw(kind, video.is_some(), timeout)?;
+        media_watch.saw_media(kind, ready)?;
 
         if tracks.is_none() || new_parameters {
             let streams = demuxed.streams();
@@ -541,11 +867,21 @@ async fn read_rtsp(
             };
 
             if let (NativeAudio::Convert(target), Some(source_track)) = (audio_mode, &audio)
-                && conversion.is_none()
+                && audio_converter.is_none()
                 && !audio_dropped
             {
-                match AudioConversion::new(source_track, target) {
-                    Ok(converted) => conversion = Some(converted),
+                let source_track_clone = source_track.clone();
+                let created = tokio::task::spawn_blocking(move || {
+                    AudioConversion::new(&source_track_clone, target)
+                })
+                .await
+                .map_err(|e| e.to_string())
+                .and_then(|res| res);
+                match created {
+                    Ok(converted) => {
+                        converted_audio_track = Some(converted.track.clone());
+                        audio_converter = Some(spawn_audio_converter(stream.clone(), converted));
+                    }
                     Err(e) => {
                         warning!(
                             "{}: can't convert {} audio to {}, leaving it out: {e}",
@@ -560,8 +896,8 @@ async fn read_rtsp(
 
             if audio_dropped {
                 audio = None;
-            } else if let Some(conversion) = &conversion {
-                audio = Some(conversion.track.clone());
+            } else if let Some(track) = &converted_audio_track {
+                audio = Some(track.clone());
             }
 
             let first = tracks.is_none();
@@ -578,7 +914,7 @@ async fn read_rtsp(
                     new.medias().join("; ")
                 );
                 stream.connected(&shown, new.clone());
-                timeout = READ_TIMEOUT;
+                media_watch.mark_connected(Instant::now());
             }
 
             tracks = Some(new);
@@ -612,28 +948,19 @@ async fn read_rtsp(
             );
         }
 
-        if kind == Kind::Audio && conversion.is_some() {
-            let Some(conversion) = &mut conversion else {
-                continue;
-            };
-            let converted = match conversion.convert(pts, &data) {
-                Ok(converted) => converted,
-                Err(e) => {
-                    debug!("{}: skipped unconvertible audio: {e}", stream.name);
-                    continue;
-                }
-            };
-
-            for (pts, packet) in converted {
-                stream.publish(Frame {
-                    tracks: tracks.clone(),
-                    kind,
-                    pts,
-                    cts: 0,
-                    key: true,
-                    data: packet.into(),
-                    wall,
-                });
+        if kind == Kind::Audio
+            && let Some(converter) = &audio_converter
+        {
+            if let Err(std::sync::mpsc::TrySendError::Full(_)) = converter.try_send(AudioWork {
+                tracks,
+                pts,
+                wall,
+                data,
+            }) {
+                debug!(
+                    "{}: audio conversion fell behind; dropping audio frame",
+                    stream.name
+                );
             }
         } else {
             stream.publish(Frame {
@@ -717,7 +1044,11 @@ pub fn ffmpeg_command(ctx: &Context, source: &FfmpegSource) -> Result<Vec<String
     }
 
     if input.starts_with("rtsp") {
-        args.extend(["-rtsp_transport", "tcp", "-timeout", "5000000"].map(String::from));
+        let rtsp_transport = match source.transport {
+            Some(RtspTransport::Udp) => "udp",
+            _ => "tcp",
+        };
+        args.extend(["-rtsp_transport", rtsp_transport, "-timeout", "5000000"].map(String::from));
     } else if input.starts_with('/') {
         // a file plays in real time, looped
         args.extend(["-re", "-stream_loop", "-1"].map(String::from));
@@ -981,14 +1312,234 @@ mod tests {
     }
 
     #[test]
+    fn media_watch_enforces_absolute_startup_deadline_even_with_rtcp() {
+        let t0 = Instant::now();
+        let mut watch = MediaWatch::new(true, Duration::from_secs(5), Duration::from_secs(10), t0);
+
+        // Simulated RTCP traffic never resets the startup deadline.
+        assert_eq!(
+            watch.next_wait(t0 + Duration::from_secs(2)).unwrap(),
+            Duration::from_secs(3)
+        );
+        assert_eq!(
+            watch.next_wait(t0 + Duration::from_secs(4)).unwrap(),
+            Duration::from_secs(1)
+        );
+        // Even audio arriving before video parameters establish tracks does not
+        // extend the startup deadline.
+        assert!(
+            watch
+                .saw_media(Kind::Audio, t0 + Duration::from_secs(4))
+                .is_ok()
+        );
+        assert_eq!(
+            watch.next_wait(t0 + Duration::from_secs(4)).unwrap(),
+            Duration::from_secs(1)
+        );
+        assert_eq!(
+            watch.next_wait(t0 + Duration::from_secs(5)).unwrap_err(),
+            "no data in 5 seconds"
+        );
+    }
+
+    #[test]
+    fn media_watch_times_out_when_connected_video_stalls_under_rtcp_or_audio() {
+        let t0 = Instant::now();
+        let mut watch = MediaWatch::new(true, Duration::from_secs(5), Duration::from_secs(10), t0);
+        let t_conn = t0 + Duration::from_secs(1);
+        watch.mark_connected(t_conn);
+
+        // RTCP packets do not advance last_video, so remaining wait shrinks.
+        assert_eq!(
+            watch.next_wait(t_conn + Duration::from_secs(6)).unwrap(),
+            Duration::from_secs(4)
+        );
+        assert_eq!(
+            watch
+                .next_wait(t_conn + Duration::from_secs(10))
+                .unwrap_err(),
+            "no data in 10 seconds"
+        );
+
+        // Audio without video reports a video stall.
+        let t_video = t_conn + Duration::from_secs(12);
+        watch.saw_media(Kind::Video, t_video).unwrap();
+        watch
+            .saw_media(Kind::Audio, t_video + Duration::from_secs(9))
+            .unwrap();
+        assert_eq!(
+            watch
+                .saw_media(Kind::Audio, t_video + Duration::from_secs(10))
+                .unwrap_err(),
+            "no video in 10 seconds"
+        );
+    }
+
+    #[test]
+    fn media_watch_tracks_audio_only_streams_without_rtcp_resets() {
+        let t0 = Instant::now();
+        let mut watch = MediaWatch::new(false, Duration::from_secs(5), Duration::from_secs(10), t0);
+        let t_conn = t0 + Duration::from_secs(1);
+        watch.mark_connected(t_conn);
+
+        watch
+            .saw_media(Kind::Audio, t_conn + Duration::from_secs(4))
+            .unwrap();
+        assert_eq!(
+            watch.next_wait(t_conn + Duration::from_secs(10)).unwrap(),
+            Duration::from_secs(4)
+        );
+        assert_eq!(
+            watch
+                .next_wait(t_conn + Duration::from_secs(14))
+                .unwrap_err(),
+            "no data in 10 seconds"
+        );
+    }
+
+    #[test]
     fn rtsp_sources_are_read_natively() {
         assert_eq!(
             parse("rtsp://cam/stream#transport=udp"),
             Source::Rtsp {
                 url: "rtsp://cam/stream".into(),
-                transport: RtspTransport::Udp
+                transport: Some(RtspTransport::Udp),
             }
         );
+        assert_eq!(
+            parse("rtsp://cam/stream"),
+            Source::Rtsp {
+                url: "rtsp://cam/stream".into(),
+                transport: None,
+            }
+        );
+        let Source::Ffmpeg(ffmpeg) =
+            parse("ffmpeg:rtsp://cam/h265Preview_01_main#video=copy#audio=aac#transport=udp")
+        else {
+            panic!("not ffmpeg");
+        };
+        assert_eq!(ffmpeg.transport, Some(RtspTransport::Udp));
+        assert_eq!(
+            ffmpeg.native(),
+            Some((
+                "rtsp://cam/h265Preview_01_main",
+                NativeAudio::Convert(Codec::Aac)
+            ))
+        );
+    }
+
+    #[test]
+    fn repeated_tcp_behind_promotes_to_udp_unless_pinned_or_failed() {
+        let mut behind_events = std::collections::HashMap::new();
+        let mut prefer_udp = std::collections::HashSet::new();
+        let mut udp_failed = std::collections::HashSet::new();
+        let src = "ffmpeg:rtsp://cam/main#video=copy#audio=aac";
+
+        // Explicit TCP never promotes.
+        assert!(!record_tcp_behind(
+            src,
+            Some(RtspTransport::Tcp),
+            RtspTransport::Tcp,
+            &mut behind_events,
+            &mut prefer_udp,
+            &udp_failed,
+        ));
+        assert_eq!(
+            choose_transport(Some(RtspTransport::Tcp), src, &prefer_udp, &udp_failed),
+            (RtspTransport::Tcp, false)
+        );
+
+        // First behind keeps TCP; second promotes to auto-UDP.
+        assert!(!record_tcp_behind(
+            src,
+            None,
+            RtspTransport::Tcp,
+            &mut behind_events,
+            &mut prefer_udp,
+            &udp_failed,
+        ));
+        assert_eq!(
+            choose_transport(None, src, &prefer_udp, &udp_failed),
+            (RtspTransport::Tcp, false)
+        );
+        assert!(record_tcp_behind(
+            src,
+            None,
+            RtspTransport::Tcp,
+            &mut behind_events,
+            &mut prefer_udp,
+            &udp_failed,
+        ));
+        assert_eq!(
+            choose_transport(None, src, &prefer_udp, &udp_failed),
+            (RtspTransport::Udp, true)
+        );
+
+        // Once UDP fails, stays on TCP.
+        udp_failed.insert(src.to_string());
+        assert_eq!(
+            choose_transport(None, src, &prefer_udp, &udp_failed),
+            (RtspTransport::Tcp, false)
+        );
+    }
+
+    #[test]
+    fn premature_clean_udp_disconnect_falls_back_to_tcp() {
+        let src = "rtsp://cam/main";
+
+        // Clean disconnect before usable media arrives falls back to TCP.
+        let mut prefer_udp = std::collections::HashSet::from([src.to_string()]);
+        let mut udp_failed = std::collections::HashSet::new();
+        let mut result = Ok(SourceEnd::Ended);
+        assert!(maybe_udp_fallback(
+            true,
+            src,
+            false,
+            Duration::from_secs(1),
+            &mut result,
+            &mut prefer_udp,
+            &mut udp_failed,
+        ));
+        assert!(matches!(result, Ok(SourceEnd::UdpFallback(_))));
+        assert!(!prefer_udp.contains(src));
+        assert!(udp_failed.contains(src));
+        assert_eq!(
+            choose_transport(None, src, &prefer_udp, &udp_failed),
+            (RtspTransport::Tcp, false)
+        );
+
+        // Clean disconnect shortly after connecting also falls back to TCP.
+        let mut prefer_udp = std::collections::HashSet::from([src.to_string()]);
+        let mut udp_failed = std::collections::HashSet::new();
+        let mut result = Ok(SourceEnd::Ended);
+        assert!(maybe_udp_fallback(
+            true,
+            src,
+            true,
+            Duration::from_secs(5),
+            &mut result,
+            &mut prefer_udp,
+            &mut udp_failed,
+        ));
+        assert!(matches!(result, Ok(SourceEnd::UdpFallback(_))));
+        assert!(udp_failed.contains(src));
+
+        // Clean disconnect after a long, stable UDP session keeps UDP.
+        let mut prefer_udp = std::collections::HashSet::from([src.to_string()]);
+        let mut udp_failed = std::collections::HashSet::new();
+        let mut result = Ok(SourceEnd::Ended);
+        assert!(!maybe_udp_fallback(
+            true,
+            src,
+            true,
+            NATIVE_SHORT_SESSION,
+            &mut result,
+            &mut prefer_udp,
+            &mut udp_failed,
+        ));
+        assert_eq!(result, Ok(SourceEnd::Ended));
+        assert!(prefer_udp.contains(src));
+        assert!(!udp_failed.contains(src));
     }
 
     #[test]
